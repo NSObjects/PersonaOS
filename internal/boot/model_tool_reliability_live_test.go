@@ -98,12 +98,21 @@ func TestLiveModelToolReliability(t *testing.T) {
 			if err != nil || client == nil {
 				t.Fatalf("configure evaluation model: %v", err)
 			}
-			if extra["enable_thinking"] != false {
-				t.Fatal("evaluation requires enable_thinking=false")
+			if !selectionEvalNonThinking(extra) {
+				t.Fatal("evaluation requires explicit non-thinking configuration")
 			}
 			evaluateToolSelection(t, ctx, client)
 		})
 	}
+}
+
+// DeepSeek and Qwen use different provider-specific non-thinking fields.
+func selectionEvalNonThinking(extra map[string]any) bool {
+	if extra["enable_thinking"] == false {
+		return true
+	}
+	thinking, ok := extra["thinking"].(map[string]any)
+	return ok && thinking["type"] == "disabled"
 }
 
 type selectionEvalResult struct {
