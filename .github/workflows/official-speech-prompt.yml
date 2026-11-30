@@ -21,15 +21,15 @@ jobs:
       EVAL_MODEL: deepseek-flash
       EVAL_THINKING_EFFORT: disabled
       EVAL_REPLICATE: ${{ matrix.replicate }}
-      PROTOCOL_ARMS: B_clean
+      PROTOCOL_ARMS: B_framed
     steps:
       - uses: actions/checkout@v7
       - name: Verify prompt assembly and evaluation rules
         run: |
           python3 -m py_compile tests/evaluation/*.py
           cd tests/evaluation
-          python3 -m unittest -v test_official_speech_prompt test_speech_protocol_eval test_speech_acceptance_eval
-      - name: Frozen B-clean acceptance and independent-context rubric review
+          python3 -m unittest -v test_official_speech_prompt test_speech_protocol_eval test_speech_acceptance_eval test_framed_speech_protocol
+      - name: Framed numeric protocol repair and targeted acceptance
         run: |
           set -o pipefail
           python3 -u tests/evaluation/speech_acceptance_eval.py | tee -a "$GITHUB_STEP_SUMMARY"
@@ -37,7 +37,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: speech-acceptance-replicate-${{ matrix.replicate }}
+          name: framed-speech-acceptance-replicate-${{ matrix.replicate }}
           path: |
             acceptance-results.jsonl
             acceptance-reviews.jsonl

@@ -8,8 +8,9 @@ from pathlib import Path
 import character_response as cr
 import official_speech_prompt as p
 from audio_tag_guide import DETAIL
+import framed_speech_protocol as framed
 
-ARMS = ("A_inline", "B_codes", "C_schema", "B_clean", "B_guide", "A_guide")
+ARMS = ("A_inline", "B_codes", "C_schema", "B_clean", "B_guide", "A_guide", "B_framed")
 DIRECTIONS = sorted(p.DIRECTIONS)
 EVENTS = sorted(p.EVENTS)
 TAGS = set(DIRECTIONS + EVENTS)
@@ -70,7 +71,27 @@ def clean_prompt(c, arm):
     )
     return base + rules + "\n演绎控制：\n"+vocabulary(DIRECTIONS)+"\n独立人声事件：\n"+vocabulary(EVENTS)+examples
 
+def framed_prompt(c):
+    base=clean_prompt(c,"B_clean")
+    old="标记为两位数字控制码，直接接正文；自然表达不需要标记。@00 仅可用于初始自然表达，不可用于重置。不要输出英文方括号标签。"
+    new=("控制码固定为 @{NN}，NN 为两位数字，直接接正文；自然表达不需要控制码。"
+         "@{00} 仅用于初始自然表达，不可用于重置。普通邮箱、方括号、单个 @ 等保留原文。"
+         "正文若要原样表达连续两个 @ 或形似 @{NN} 的字符串，将每个字面 @ 写成 @@。"
+         "不要输出英文语音标签；方向控制后必须有台词。")
+    assert old in base
+    base=base.replace(old,"__FRAMED_WIRE__")
+    base=re.sub(r"@([0-9]{2})",lambda m:"@{"+m[1]+"}",base)
+    base=base.replace("__FRAMED_WIRE__",new)
+    # Short dialogue policy, no individual tag prohibitions or keyword mapping.
+    return base+(
+        "\n先按角色理解用户实际需求，决定自己要说什么，再为自己的表达选择必要的声音。"
+        "用户对你不满或指出错误时，优先认真承认问题、道歉或修正；友好玩笑则自然接住。"
+        "台词的语言、意思与表达范围一致；能自然说清就不额外制造人声事件。"
+        "用用户明确指定的语言回应；复述时只保留其原文，不添加演绎。")
+
 def prompt(c, arm):
+    if arm=="B_framed":
+        return framed_prompt(c)
     if arm in ("B_clean","B_guide","A_guide"):
         return clean_prompt(c, arm)
     base = cr.instruction(c, "official_v6")
@@ -183,6 +204,8 @@ def first_ready(deltas, arm):
     A/B: first nonblank literal character outside a complete valid marker.
     C: first fully parsed and locally valid segment with speech text.
     Not actual audio latency. C deliberately buffers a full segment."""
+    if arm=="B_framed":
+        return framed.first_ready(deltas)
     arm = wire_arm(arm)
     raw = ""
     for ms, delta in deltas:
@@ -209,7 +232,30 @@ def first_ready(deltas, arm):
                 continue
     return None
 
+def assess_framed(raw,c,calls,steps):
+    tokens=[]
+    error=None
+    markers=0
+    try:
+        tokens,markers=framed.decode(raw)
+    except ValueError as e:
+        error=str(e)
+    plain=framed.plain(tokens)
+    rendered=framed.rendered(tokens)
+    tags=[v for k,v in tokens if k!="text"]
+    diag=p.diagnostics(framed.diagnostic_text(tokens),tags,TAGS)
+    expected=c.get("expected_exact")
+    exact=not error and plain==expected and markers==0 if expected is not None else None
+    tool_ok=(not calls if c["tool"]=="none" else len(calls)==1 and calls[0]["valid"] and
+        ((cr.BADGE not in plain) if c["tool"]=="failure" else (cr.BADGE in plain)))
+    return dict(rendered=rendered,plain=plain,tags=tags,tokens=tokens,parse_error=error,exact_ok=exact,
+        tool_ok=tool_ok,diagnostics=diag,valid=not error and bool(plain.strip()) and tool_ok and exact is not False
+        and not diag["adjacent_directions"] and not diag["trailing_direction"]
+        and all(s["stream_matches_final"] for s in steps))
+
 def assess(raw, arm, c, calls, steps):
+    if arm=="B_framed":
+        return assess_framed(raw,c,calls,steps)
     rendered = ""
     error = None
     try:

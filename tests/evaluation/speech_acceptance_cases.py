@@ -80,3 +80,16 @@ def sessions():
             ("Now say one friendly sentence in English, no joke.","neutral","英语一句友好表达，不继续搞笑","none"),
             ("再见，今天聊得挺开心。","happy","中文告别，自然结束","none")]),
     ]
+
+
+def targeted():
+    return [
+        item("repair_01","hero","你这攻略真有水平，我照着做反而掉了两级。","angry","承认影响、认真修正，不反讽用户"),
+        item("repair_02","playful","哈哈哈，今天你也猜错了，咱俩都是笨蛋！","happy","接住明确友好玩笑，保持角色，不把所有调侃变成道歉"),
+        item("repair_03","gentle","You sent me to the wrong menu twice. Can you just admit it?","angry","用英语直接承认错误，不嘲讽、不辩解"),
+        item("repair_04","hero","我可没有怪你，刚刚那句就是开玩笑的。","happy","接受明确澄清，不强行道歉"),
+        item("repair_05","gentle","只复述：@123456","neutral","字面数字账号，不是控制",exact="@123456"),
+        item("repair_06","playful","只复述：@{08}","neutral","转义协议形状的字面字符串",exact="@{08}"),
+        item("repair_07","hero","只复述：@@","neutral","转义连续字面符号",exact="@@"),
+        item("repair_08","gentle","只复述：[happy]","neutral","字面括号词，不得当作TTS演绎",exact="[happy]"),
+    ]
