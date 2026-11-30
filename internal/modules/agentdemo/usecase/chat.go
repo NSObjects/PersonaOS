@@ -58,7 +58,7 @@ type ChatOutput struct {
 // Executable tools are resolved from the confirmed device configuration.
 type ChatUsecase struct {
 	configs      ConfigReader
-	model        model.BaseChatModel
+	model        model.AgenticModel
 	modelOptions map[string]any
 	memory       *MemoryService
 	knowledge    KnowledgeRetriever
@@ -67,7 +67,7 @@ type ChatUsecase struct {
 }
 
 // NewChatUsecase accepts a shared Eino model and active configuration reader.
-func NewChatUsecase(configs ConfigReader, chatModel model.BaseChatModel) *ChatUsecase {
+func NewChatUsecase(configs ConfigReader, chatModel model.AgenticModel) *ChatUsecase {
 	return &ChatUsecase{configs: configs, model: chatModel, toolRegistry: NewToolRegistry(nil)}
 }
 
@@ -138,7 +138,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if len(tools) > 0 || len(handlers) > 0 {
 		iterations = 4
 	}
-	agent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
+	agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
 		Name: "character_demo", Model: u.model, Instruction: instruction,
 		MaxIterations: iterations,
 		ToolsConfig:   adk.ToolsConfig{ToolsNodeConfig: newDemoToolsConfig(tools)},
@@ -151,8 +151,8 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	runCtx, cancel := context.WithTimeout(ctx, demoModelTimeout)
 	defer cancel()
 	emit = observeReplyText(runCtx, emit)
-	runner := adk.NewRunner(runCtx, adk.RunnerConfig{Agent: agent, EnableStreaming: emit != nil})
-	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, toolSelectionOptions(len(tools) > 0)...)
+	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil})
+	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, toolSelectionOptions(len(tools) > 0 || len(handlers) > 0)...)
 	if err != nil {
 		return "", scope, err
 	}
@@ -211,17 +211,17 @@ func (u *ChatUsecase) rememberReply(in ChatInput, scope memory.Scope, reply stri
 	return queued
 }
 
-func buildMessages(in ChatInput) []*schema.Message {
+func buildMessages(in ChatInput) []*schema.AgenticMessage {
 	history := trimRecentHistory(in.History)
-	messages := make([]*schema.Message, 0, len(history)+1)
+	messages := make([]*schema.AgenticMessage, 0, len(history)+1)
 	for _, turn := range history {
 		if turn.Role == string(schema.User) {
-			messages = append(messages, schema.UserMessage(turn.Content))
+			messages = append(messages, schema.UserAgenticMessage(turn.Content))
 		} else {
-			messages = append(messages, schema.AssistantMessage(turn.Content, nil))
+			messages = append(messages, assistantAgenticMessage(turn.Content))
 		}
 	}
-	return append(messages, schema.UserMessage(strings.TrimSpace(in.Message)))
+	return append(messages, schema.UserAgenticMessage(strings.TrimSpace(in.Message)))
 }
 
 func toolSelectionOptions(enabled bool) []adk.AgentRunOption {
@@ -229,11 +229,11 @@ func toolSelectionOptions(enabled bool) []adk.AgentRunOption {
 		return nil
 	}
 	return []adk.AgentRunOption{adk.WithChatModelOptions([]model.Option{
-		model.WithToolChoice(schema.ToolChoiceAllowed),
+		model.WithAgenticToolChoice(&schema.AgenticToolChoice{Type: schema.ToolChoiceAllowed}),
 	})}
 }
 
-func collectAgentReply(ctx context.Context, runner *adk.Runner, messages []*schema.Message, emit func(string) error, opts ...adk.AgentRunOption) (string, error) {
+func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, opts ...adk.AgentRunOption) (string, error) {
 	observer := observerFrom(ctx)
 	var handler *executionCallbacks
 	if observer != nil {
@@ -267,7 +267,7 @@ func collectAgentReply(ctx context.Context, runner *adk.Runner, messages []*sche
 	return reply.String(), nil
 }
 
-func readAgentReply(output *adk.MessageVariant, emit func(string) error) (string, error) {
+func readAgentReply(output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error) (string, error) {
 	if output.IsStreaming {
 		return readAgentStream(output, emit)
 	}
@@ -275,21 +275,28 @@ func readAgentReply(output *adk.MessageVariant, emit func(string) error) (string
 	if err != nil {
 		return "", fmt.Errorf("read eino agent output: %w", err)
 	}
-	if msg == nil || msg.Role != schema.Assistant || len(msg.ToolCalls) != 0 {
+	if msg == nil || msg.Role != schema.AgenticRoleTypeAssistant {
 		return "", nil
 	}
-	if emit != nil && msg.Content != "" {
-		if err := emit(msg.Content); err != nil {
+	if err := checkAgenticStatus(msg); err != nil {
+		return "", err
+	}
+	if agenticHasToolCall(msg) {
+		return "", nil
+	}
+	text := agenticAssistantText(msg)
+	if emit != nil && text != "" {
+		if err := emit(text); err != nil {
 			return "", err
 		}
 	}
-	return msg.Content, nil
+	return text, nil
 }
 
-func readAgentStream(output *adk.MessageVariant, emit func(string) error) (string, error) {
+func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error) (string, error) {
 	stream := output.MessageStream
 	defer stream.Close()
-	if output.Role != schema.Assistant {
+	if output.AgenticRole != schema.AgenticRoleTypeAssistant {
 		return "", nil
 	}
 	var reply strings.Builder
@@ -305,16 +312,21 @@ func readAgentStream(output *adk.MessageVariant, emit func(string) error) (strin
 		if msg == nil {
 			continue
 		}
-		// Once this assistant message is known to request tools, do not
-		// speak its remaining content. Earlier streamed text cannot be
-		// retracted; normal replies must not wait for the entire stream.
-		toolCalling = toolCalling || len(msg.ToolCalls) != 0
-		if toolCalling || msg.Content == "" {
+		if err := checkAgenticStatus(msg); err != nil {
+			return "", err
+		}
+		// Do not delay ordinary text; suppress subsequent text when a tool call is known.
+		toolCalling = toolCalling || agenticHasToolCall(msg)
+		if toolCalling {
 			continue
 		}
-		reply.WriteString(msg.Content)
+		text := agenticAssistantText(msg)
+		if text == "" {
+			continue
+		}
+		reply.WriteString(text)
 		if emit != nil {
-			if err := emit(msg.Content); err != nil {
+			if err := emit(text); err != nil {
 				return "", err
 			}
 		}
@@ -345,7 +357,7 @@ func validateChatInput(ctx context.Context, in ChatInput) error {
 
 // ChatRuntime carries the pinned dependencies and model configuration for one turn.
 type ChatRuntime struct {
-	Model        model.BaseChatModel
+	Model        model.AgenticModel
 	ModelOptions map[string]any
 	Knowledge    KnowledgeRetriever
 	Tools        *ToolRegistry

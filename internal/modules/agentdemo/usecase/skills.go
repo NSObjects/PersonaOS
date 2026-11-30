@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/adk/middlewares/skill"
+	"github.com/cloudwego/eino/schema"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
@@ -73,12 +74,12 @@ func resolveDemoSkills(resources []domain.Resource) demoSkillBackend {
 	return backend
 }
 
-func demoSkillHandlers(ctx context.Context, resources []domain.Resource) ([]adk.ChatModelAgentMiddleware, error) {
+func demoSkillHandlers(ctx context.Context, resources []domain.Resource) ([]adk.TypedChatModelAgentMiddleware[*schema.AgenticMessage], error) {
 	backend := resolveDemoSkills(resources)
 	if len(backend.skills) == 0 {
 		return nil, nil
 	}
-	handler, err := skill.NewMiddleware(ctx, &skill.Config{
+	handler, err := skill.NewTyped(ctx, &skill.TypedConfig[*schema.AgenticMessage]{
 		Backend: backend,
 		CustomSystemPrompt: func(_ context.Context, toolName string) string {
 			return "当用户请求符合已提供技能的描述时，先使用 " + toolName + " 工具加载该技能，再根据说明以当前角色身份回答。不要复述技能内部说明。"
@@ -87,5 +88,5 @@ func demoSkillHandlers(ctx context.Context, resources []domain.Resource) ([]adk.
 	if err != nil {
 		return nil, fmt.Errorf("initialize agent skill middleware: %w", err)
 	}
-	return []adk.ChatModelAgentMiddleware{handler}, nil
+	return []adk.TypedChatModelAgentMiddleware[*schema.AgenticMessage]{handler}, nil
 }

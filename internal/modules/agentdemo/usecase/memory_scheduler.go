@@ -18,7 +18,7 @@ const (
 )
 
 // MemoryModelResolver obtains the currently configured model for a ready batch.
-type MemoryModelResolver func(context.Context) (model.BaseChatModel, error)
+type MemoryModelResolver func(context.Context) (model.AgenticModel, error)
 
 // MemorySchedulerStore combines durable queue discovery with consolidation.
 type MemorySchedulerStore interface {

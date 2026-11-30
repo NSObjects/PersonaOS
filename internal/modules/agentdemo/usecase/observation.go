@@ -67,26 +67,21 @@ func ObserveConfiguredModelOptions(ctx context.Context, extra map[string]any) {
 	if o == nil {
 		return
 	}
-	thinking := "not set"
-	if value, exists := extra["enable_thinking"]; exists {
-		thinking = "unrecorded value"
-		if enabled, ok := value.(bool); ok {
-			thinking = fmt.Sprint(enabled)
-		}
-	}
 	effort := "not set"
-	if value, exists := extra["reasoning_effort"]; exists {
+	if value, exists := extra["reasoning"]; exists {
 		effort = "unrecorded value"
-		if level, ok := value.(string); ok {
-			switch level {
-			case "none", "minimal", "low", "medium", "high", "xhigh":
-				effort = level
+		if reasoning, ok := value.(map[string]any); ok {
+			if level, ok := reasoning["effort"].(string); ok {
+				switch level {
+				case "none", "minimal", "low", "medium", "high", "xhigh":
+					effort = level
+				}
 			}
 		}
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.modelOptions = fmt.Sprintf("Configured enable_thinking: %s\nConfigured reasoning_effort: %s", thinking, effort)
+	o.modelOptions = fmt.Sprintf("Configured reasoning.effort: %s", effort)
 }
 
 func (o *executionObserver) start(kind, name, input string) ExecutionEvent {
@@ -177,7 +172,7 @@ type executionCallbacks struct {
 }
 
 func (h *executionCallbacks) Needed(_ context.Context, info *callbacks.RunInfo, timing callbacks.CallbackTiming) bool {
-	return info != nil && (info.Component == components.ComponentOfChatModel || info.Component == components.ComponentOfTool) &&
+	return info != nil && (info.Component == components.ComponentOfAgenticModel || info.Component == components.ComponentOfTool) &&
 		timing != callbacks.TimingOnStartWithStreamInput
 }
 
@@ -188,7 +183,7 @@ func (h *executionCallbacks) OnStart(ctx context.Context, info *callbacks.RunInf
 		if in := tool.ConvCallbackInput(input); in != nil {
 			detail = in.ArgumentsInJSON
 		}
-	} else if in := model.ConvCallbackInput(input); in != nil {
+	} else if in := model.ConvAgenticCallbackInput(input); in != nil {
 		detail = modelInputDetail(in)
 		if in.Config != nil && in.Config.Model != "" {
 			name = in.Config.Model
@@ -197,14 +192,9 @@ func (h *executionCallbacks) OnStart(ctx context.Context, info *callbacks.RunInf
 	return context.WithValue(ctx, componentEventKey{}, h.observer.start(kind, name, detail))
 }
 
-func modelInputDetail(in *model.CallbackInput) string {
+func modelInputDetail(in *model.AgenticCallbackInput) string {
 	var detail strings.Builder
 	fmt.Fprintf(&detail, "%d messages, %d tools", len(in.Messages), len(in.Tools))
-	choice := "unspecified"
-	if in.ToolChoice != nil {
-		choice = string(*in.ToolChoice)
-	}
-	fmt.Fprintf(&detail, "\nEino tool_choice: %s", choice)
 	names := make([]string, 0, len(in.Tools))
 	for _, info := range in.Tools {
 		if info != nil {
@@ -257,7 +247,7 @@ func (h *executionCallbacks) OnEndWithStreamOutput(ctx context.Context, _ *callb
 				return
 			}
 			part, current, reason := componentOutput(value)
-			if reason != "" {
+			if reason != "" && (finishReason != "tool_calls" || reason != "stop") {
 				finishReason = reason
 			}
 			if !first && strings.TrimSpace(part) != "" {
@@ -288,7 +278,7 @@ func (h *executionCallbacks) complete(ctx context.Context, output callbacks.Call
 }
 
 func componentOutput(value callbacks.CallbackOutput) (string, *schema.TokenUsage, string) {
-	if out := model.ConvCallbackOutput(value); out != nil {
+	if out := model.ConvAgenticCallbackOutput(value); out != nil {
 		var usage *schema.TokenUsage
 		if out.TokenUsage != nil {
 			usage = &schema.TokenUsage{
@@ -300,18 +290,24 @@ func componentOutput(value callbacks.CallbackOutput) (string, *schema.TokenUsage
 		if out.Message == nil {
 			return "", usage, ""
 		}
-		var reason string
-		if out.Message.ResponseMeta != nil {
-			reason = out.Message.ResponseMeta.FinishReason
-			if reported := out.Message.ResponseMeta.Usage; usage == nil && reported != nil {
-				copy := *reported
-				usage = &copy
-			}
+		if usage == nil && out.Message.ResponseMeta != nil && out.Message.ResponseMeta.TokenUsage != nil {
+			copy := *out.Message.ResponseMeta.TokenUsage
+			usage = &copy
 		}
-		detail := out.Message.Content
-		for _, call := range out.Message.ToolCalls {
-			if call.Function.Name != "" {
-				detail += "\nTool: " + call.Function.Name
+		// Normalize Responses terminal status for the existing execution trace.
+		reason := agenticResponseStatus(out.Message)
+		if reason == "completed" {
+			reason = "stop"
+		} else if reason == "in_progress" || reason == "queued" {
+			reason = ""
+		}
+		detail := agenticAssistantText(out.Message)
+		for _, block := range out.Message.ContentBlocks {
+			if block != nil && block.FunctionToolCall != nil {
+				reason = "tool_calls"
+				if block.FunctionToolCall.Name != "" {
+					detail += "\nTool: " + block.FunctionToolCall.Name
+				}
 			}
 		}
 		return detail, usage, reason

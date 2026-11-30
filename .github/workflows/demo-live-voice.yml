@@ -2,6 +2,8 @@ name: Demo live voice (paid)
 
 on:
   push:
+    branches-ignore:
+      - feat/responses-native-runtime
     paths:
       - 'internal/modules/agentdemo/**'
       - 'internal/modules/catalog/**'
