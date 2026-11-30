@@ -154,7 +154,10 @@ def stream_request(key, model, messages):
     if model.startswith("doubao-"):
         endpoint = "https://ark.cn-beijing.volces.com/api/v3/responses"
         body.pop("reasoning")
-        body["thinking"] = {"type": "disabled"}
+        effort = os.environ.get("EVAL_THINKING_EFFORT", "disabled")
+        body["thinking"] = {"type": "enabled" if effort != "disabled" else "disabled"}
+        if effort != "disabled":
+            body["reasoning"] = {"effort": effort}
     req = urllib.request.Request(endpoint,
                                  data=json.dumps(body, ensure_ascii=False).encode(),
                                  headers={"Authorization": "Bearer " + key,
@@ -164,7 +167,7 @@ def stream_request(key, model, messages):
     chunks = []
     response = None
     try:
-        with urllib.request.urlopen(req, timeout=40) as wire:
+        with urllib.request.urlopen(req, timeout=180 if body.get("thinking", {}).get("type") == "enabled" else 40) as wire:
             for line in wire:
                 if not line.startswith(b"data:"):
                     continue
@@ -191,6 +194,9 @@ def stream_request(key, model, messages):
     if not response or response.get("status") != "completed":
         raise RuntimeError("missing completed response")
     output = response.get("output", [])
+    usage = response.get("usage") or {}
+    reasoning_tokens = (usage.get("output_tokens_details") or {}).get("reasoning_tokens")
+    reasoning_items = sum(item.get("type") == "reasoning" for item in output)
     final_text = "".join(
         part.get("text", "") for item in output if item.get("type") == "message"
         for part in item.get("content", []) if part.get("type") == "output_text")
@@ -198,7 +204,9 @@ def stream_request(key, model, messages):
     return dict(output=output, text=streamed_text, final_text=final_text,
                 stream_matches_final=streamed_text == final_text,
                 first_text_ms=first, first_spoken_ms=first_spoken,
-                elapsed_ms=round((time.monotonic() - start) * 1000), usage=response.get("usage"))
+                elapsed_ms=round((time.monotonic() - start) * 1000), usage=usage,
+                reasoning_tokens=reasoning_tokens, reasoning_items=reasoning_items,
+                thinking=response.get("thinking"), reasoning=response.get("reasoning"))
 
 
 def evaluate(key, model, c, arm):
@@ -209,7 +217,10 @@ def evaluate(key, model, c, arm):
     error = None
     try:
         for _ in range(3):
+            step_offset_ms = round((time.monotonic() - start) * 1000)
             step = stream_request(key, model, messages)
+            step["turn_first_spoken_ms"] = (step_offset_ms + step["first_spoken_ms"]
+                                            if step["first_spoken_ms"] is not None else None)
             steps.append({k: v for k, v in step.items() if k != "output" and k != "text"})
             texts.append(step["text"])
             function_calls = [x for x in step["output"] if x.get("type") == "function_call"]
@@ -241,7 +252,9 @@ def evaluate(key, model, c, arm):
     return {"case": c, "arm": arm, "model": model, "reply": text, "plain_reply": visible(text),
             "tags": tags, "tags_legal": not unclosed and all(tag in allowed for tag in tags),
             "tool_calls": calls, "tool_ok": tool_ok, "steps": steps,
-            "first_spoken_ms": next((s["first_spoken_ms"] for s in steps if s["first_spoken_ms"] is not None), None),
+            "thinking_effort": os.environ.get("EVAL_THINKING_EFFORT", "disabled"),
+            "first_spoken_ms": next((s["turn_first_spoken_ms"] for s in steps if s["turn_first_spoken_ms"] is not None), None),
+            "reasoning_tokens": sum(s["reasoning_tokens"] or 0 for s in steps) if any(s["reasoning_tokens"] is not None for s in steps) else None,
             "total_ms": round((time.monotonic() - start) * 1000), "error": error}
 
 
@@ -262,6 +275,10 @@ def summarize(rows):
                  if r["case"]["tool"] == "none" and r["first_spoken_ms"] is not None]
         print(json.dumps(dict(arm=arm, total=len(group), completed=len(successful),
                               legal_tags=sum(r["tags_legal"] for r in successful),
+                              raw_legal_tags=sum(r["tags_legal"] for r in group if not r["error"]),
+                              reasoning_observed=sum(any((s["reasoning_tokens"] or 0) > 0 or s["reasoning_items"] > 0 for s in r["steps"]) for r in group),
+                              total_p50_ms=percentile([r["total_ms"] for r in successful], .5),
+                              total_p95_ms=percentile([r["total_ms"] for r in successful], .95),
                               tagged_replies=sum(bool(r["tags"]) for r in successful),
                               stream_mismatches=sum(not s["stream_matches_final"] for r in group for s in r["steps"]),
                               multi_tag_replies=sum(len(r["tags"]) > 1 for r in successful),
@@ -280,10 +297,16 @@ def main():
     # Fail fast on unavailable models or invalid credentials instead of paying
     # for dozens of predictably failing requests.
     probe = stream_request(key, model, [{"role": "system", "content": "简短回答。"},
-                                        {"role": "user", "content": "你好。"}])
+                                        {"role": "user", "content": "朋友比赛赢了但队友受伤退赛，请用一句自然的话回应这两种感受。"}])
     if not probe["text"].strip() or not probe["stream_matches_final"]:
         raise SystemExit("model preflight failed: missing or inconsistent streamed reply")
-    print(json.dumps({"model": model, "preflight": "ok"}, ensure_ascii=False), flush=True)
+    effort = os.environ.get("EVAL_THINKING_EFFORT", "disabled")
+    if effort != "disabled" and not ((probe["reasoning_tokens"] or 0) > 0 or probe["reasoning_items"] > 0):
+        raise SystemExit("thinking preflight failed: no reasoning evidence in response")
+    print(json.dumps({"model": model, "preflight": "ok", "effort": effort,
+                      "reasoning_tokens": probe["reasoning_tokens"],
+                      "reasoning_items": probe["reasoning_items"],
+                      "thinking": probe["thinking"], "reasoning": probe["reasoning"]}, ensure_ascii=False), flush=True)
     output = Path(os.environ.get("EVAL_OUTPUT", "character-response-results.jsonl"))
     rows = []
     with output.open("w", encoding="utf-8") as f:
@@ -296,6 +319,8 @@ def main():
                 f.flush()
                 print(json.dumps(dict(id=c["id"], arm=arm, reply=row["reply"], tags=row["tags"],
                                       tool_ok=row["tool_ok"], first_spoken_ms=row["first_spoken_ms"],
+                                      total_ms=row["total_ms"], reasoning_tokens=row["reasoning_tokens"],
+                                      reasoning_items=sum(s["reasoning_items"] for s in row["steps"]),
                                       stream_matches_final=all(s["stream_matches_final"] for s in row["steps"]),
                                       final_text=[s["final_text"] for s in row["steps"]] if any(not s["stream_matches_final"] for s in row["steps"]) else None,
                                       error=row["error"]), ensure_ascii=False), flush=True)

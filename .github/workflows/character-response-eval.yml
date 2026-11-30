@@ -14,20 +14,21 @@ permissions:
 jobs:
   evaluate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        model: [doubao-seed-character-260628, doubao-seed-2-1-lite-260915]
+        model: [doubao-seed-character-260628]
     env:
       ARK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_ARK_API_KEY || secrets.ARK_API_KEY || secrets.PERSONAOS_EMBEDDING_API_KEY }}
       EVAL_MODEL: ${{ matrix.model }}
+      EVAL_THINKING_EFFORT: high
       EVAL_OUTPUT: character-response-results.jsonl
     steps:
       - uses: actions/checkout@v7
       - name: Compile evaluation
         run: python3 -m py_compile tests/evaluation/character_response.py
-      - name: Compare V1 V2 V3 character-response prompts
+      - name: Compare V1 V2 V3 with high reasoning
         run: |
           set -o pipefail
           python3 -u tests/evaluation/character_response.py | tee -a "$GITHUB_STEP_SUMMARY"
@@ -35,6 +36,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: character-response-${{ matrix.model }}
+          name: character-response-high-${{ matrix.model }}
           path: character-response-results.jsonl
           if-no-files-found: warn
