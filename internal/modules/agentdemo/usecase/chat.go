@@ -242,6 +242,7 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 	}
 	events := runner.Run(ctx, messages, opts...)
 	var reply strings.Builder
+	var correctingArguments bool
 	for {
 		event, ok := events.Next()
 		if !ok {
@@ -253,7 +254,23 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue
 		}
-		part, err := readAgentReply(event.Output.MessageOutput, emit)
+		output := event.Output.MessageOutput
+		if output.AgenticRole == schema.AgenticRoleTypeUser {
+			correction, err := readArgumentCorrection(output)
+			if err != nil {
+				return "", err
+			}
+			correctingArguments = correctingArguments || correction
+			continue
+		}
+		var part string
+		var err error
+		if correctingArguments && output.IsStreaming {
+			part, err = readAgentStream(output, emit, true)
+		} else {
+			part, err = readAgentReply(output, emit)
+		}
+		correctingArguments = false
 		if err != nil {
 			return "", err
 		}
@@ -267,9 +284,36 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 	return reply.String(), nil
 }
 
+// Tool result events are user-role AgenticMessages, not spoken assistant text.
+// Only our explicit schema rejection activates buffering of the next model event.
+func readArgumentCorrection(output *adk.TypedMessageVariant[*schema.AgenticMessage]) (bool, error) {
+	msg, err := output.GetMessage()
+	if err != nil {
+		return false, fmt.Errorf("read eino tool result: %w", err)
+	}
+	if msg == nil {
+		return false, nil
+	}
+	for _, block := range msg.ContentBlocks {
+		if block == nil || block.FunctionToolResult == nil {
+			continue
+		}
+		var result strings.Builder
+		for _, part := range block.FunctionToolResult.Content {
+			if part != nil && part.Text != nil {
+				result.WriteString(part.Text.Text)
+			}
+		}
+		if result.String() == httpToolArgumentFeedback {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func readAgentReply(output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error) (string, error) {
 	if output.IsStreaming {
-		return readAgentStream(output, emit)
+		return readAgentStream(output, emit, false)
 	}
 	msg, err := output.GetMessage()
 	if err != nil {
@@ -293,7 +337,7 @@ func readAgentReply(output *adk.TypedMessageVariant[*schema.AgenticMessage], emi
 	return text, nil
 }
 
-func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error) (string, error) {
+func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, bufferCorrection bool) (string, error) {
 	stream := output.MessageStream
 	defer stream.Close()
 	if output.AgenticRole != schema.AgenticRoleTypeAssistant {
@@ -304,6 +348,14 @@ func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], em
 	for {
 		msg, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
+			if bufferCorrection && toolCalling {
+				return "", nil
+			}
+			if bufferCorrection && emit != nil && reply.Len() > 0 {
+				if err := emit(reply.String()); err != nil {
+					return "", err
+				}
+			}
 			return reply.String(), nil
 		}
 		if err != nil {
@@ -315,7 +367,8 @@ func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], em
 		if err := checkAgenticStatus(msg); err != nil {
 			return "", err
 		}
-		// Do not delay ordinary text; suppress subsequent text when a tool call is known.
+		// Ordinary turns stream immediately. A correction round is buffered until
+		// we know whether it contains another tool call.
 		toolCalling = toolCalling || agenticHasToolCall(msg)
 		if toolCalling {
 			continue
@@ -325,7 +378,7 @@ func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], em
 			continue
 		}
 		reply.WriteString(text)
-		if emit != nil {
+		if emit != nil && !bufferCorrection {
 			if err := emit(text); err != nil {
 				return "", err
 			}

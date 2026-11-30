@@ -230,3 +230,49 @@ func TestVoiceFeedbackCoversModelAfterTool(t *testing.T) {
 	})
 	assertFeedbackVoice(t, out, err, spoken.String(), stream.flushes, true, false)
 }
+
+type correctionPreambleModel struct {
+	httpCallingModel
+}
+
+func (m *correctionPreambleModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
+	msg, err := m.Generate(ctx, messages, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if m.corrected && agenticHasToolCall(msg) {
+		preamble := testAssistantMessage("抱歉，我刚才参数传错了，再试一次。", nil)
+		preamble.ContentBlocks[0].StreamingMeta = &schema.StreamingMeta{Index: 0}
+		msg.ContentBlocks[0].StreamingMeta = &schema.StreamingMeta{Index: 1}
+		return schema.StreamReaderFromArray([]*schema.AgenticMessage{preamble, msg}), nil
+	}
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{msg}), nil
+}
+
+func TestVoiceCorrectionPreambleDoesNotCancelWaitingFeedback(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	voice, chat, stream := feedbackTestRuntime(server.URL)
+	chat.model = &correctionPreambleModel{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var spoken strings.Builder
+	out, err := voice.StreamReply(ctx, chat, ChatInput{DeviceTypeID: 7, Message: httpFixtureQuestion}, func(chunk audio.Chunk) error {
+		if spoken.Len() == 0 {
+			if string(chunk.Data) != feedbackTestWaiting {
+				t.Errorf("first audio=%q", chunk.Data)
+			}
+			close(release)
+		}
+		spoken.Write(chunk.Data)
+		return nil
+	})
+	assertFeedbackVoice(t, out, err, spoken.String(), stream.flushes, true, true)
+}
