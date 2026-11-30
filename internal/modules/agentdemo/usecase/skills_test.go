@@ -41,29 +41,28 @@ type skillCallingModel struct {
 	loaded bool
 }
 
-func (m *skillCallingModel) Generate(_ context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+func (m *skillCallingModel) Generate(_ context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
 	last := messages[len(messages)-1]
-	if last.Role == schema.Tool {
-		m.loaded = strings.Contains(last.Content, storytellingInstructions[:30])
-		return schema.AssistantMessage("从前有一只小兔子。", nil), nil
+	if firstToolResult(last) != nil {
+		m.loaded = strings.Contains(testMessageText(last), storytellingInstructions[:30])
+		return testAssistantMessage("从前有一只小兔子。", nil), nil
 	}
 	for _, info := range model.GetCommonOptions(nil, opts...).Tools {
 		if info.Name == "skill" && strings.Contains(info.Desc, storytellingSkillName) {
-			return schema.AssistantMessage("", []schema.ToolCall{{
-				ID: "skill-call", Type: testToolCallType,
-				Function: schema.FunctionCall{Name: "skill", Arguments: "{\"skill\":\"storytelling\"}"},
+			return testAssistantMessage("", []schema.FunctionToolCall{{
+				CallID: "skill-call", Name: "skill", Arguments: "{\"skill\":\"storytelling\"}",
 			}}), nil
 		}
 	}
-	return schema.AssistantMessage("没有可用技能。", nil), nil
+	return testAssistantMessage("没有可用技能。", nil), nil
 }
 
-func (m *skillCallingModel) Stream(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *skillCallingModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err
 	}
-	return schema.StreamReaderFromArray([]*schema.Message{msg}), nil
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{msg}), nil
 }
 
 func TestAgentLoadsPublishedSkillInTextAndVoice(t *testing.T) {

@@ -40,7 +40,7 @@ func TestMemorySchedulerWaitsForNewWorkAfterFailure(t *testing.T) {
 	store.batch.Exchanges[0].User = strings.Repeat("甲", memory.ConsolidationIdleMinimum)
 	extractor := &consolidationModelStub{result: `{"action": "noop"}`}
 	resolutions := 0
-	scheduler := NewMemoryScheduler(store, func(context.Context) (model.BaseChatModel, error) {
+	scheduler := NewMemoryScheduler(store, func(context.Context) (model.AgenticModel, error) {
 		resolutions++
 		return extractor, nil
 	})
@@ -82,7 +82,7 @@ func TestMemorySchedulerAdvancesPageAndRestartsScan(t *testing.T) {
 	}
 	store.batch.Exchanges = nil
 	last := store.scopes[len(store.scopes)-1].Scope
-	scheduler := NewMemoryScheduler(store, func(context.Context) (model.BaseChatModel, error) {
+	scheduler := NewMemoryScheduler(store, func(context.Context) (model.AgenticModel, error) {
 		t.Error("empty batch unexpectedly resolved model")
 		return nil, errors.New("unexpected resolution")
 	})
@@ -111,7 +111,7 @@ func TestMemorySchedulerSkipsTinyIdleScopes(t *testing.T) {
 			UserChars:     memory.ConsolidationIdleMinimum - 1,
 		}},
 	}
-	scheduler := NewMemoryScheduler(store, func(context.Context) (model.BaseChatModel, error) {
+	scheduler := NewMemoryScheduler(store, func(context.Context) (model.AgenticModel, error) {
 		t.Error("tiny idle batch resolved model")
 		return nil, errors.New("unexpected model resolution")
 	})

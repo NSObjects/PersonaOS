@@ -35,12 +35,12 @@ const groups: Group[] = [
     fields: [{ name: 'api_key', label: 'API Key', secret: true }],
   },
   {
-    id: 'llm', title: 'OpenAI 兼容模型服务',
+    id: 'llm', title: 'Responses API 模型服务', description: '使用支持 Responses API 的模型及服务地址。',
     fields: [
       { name: 'api_key', label: 'API Key', secret: true },
       { name: 'model', label: 'Model' },
       { name: 'base_url', label: 'Base URL（可选）', placeholder: '使用默认服务地址' },
-      { name: 'extra_fields', label: '额外请求参数（JSON，可选）', placeholder: '{"enable_thinking":false}' },
+      { name: 'extra_fields', label: '额外请求参数（JSON，可选）', placeholder: '{"reasoning":{"effort":"none"}}' },
     ],
   },
 ];
@@ -118,7 +118,7 @@ const ProviderCard: React.FC<{
               </>
             ) : (
               <Form.Item name={field.name} label={field.label}
-                extra={field.name === 'extra_fields' ? '按模型厂商文档填写 JSON 对象。留空使用厂商默认参数，不要填入凭据。' : undefined}>
+                extra={field.name === 'extra_fields' ? '按模型厂商的 Responses API 文档填写 JSON 对象。留空使用厂商默认参数，不要填入凭据。' : undefined}>
                 {field.name === 'provider' ? (
                   <Select options={[
                     { value: '', label: '未启用' },

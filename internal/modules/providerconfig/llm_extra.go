@@ -27,7 +27,9 @@ func ParseLLMExtraFields(raw string) (map[string]any, error) {
 		switch key {
 		case "", "model", "messages", "tools", "tool_choice", "functions", "function_call",
 			"stream", "stream_options", "parallel_tool_calls", "n", "response_format",
-			"modalities", "audio", "api_key", "authorization", "base_url":
+			"modalities", "audio", "api_key", "authorization", "base_url",
+			"input", "instructions", "previous_response_id", "conversation", "store",
+			"background", "max_tool_calls", "truncation", "include":
 			return nil, errors.New("LLM extra fields cannot override runtime-managed fields")
 		}
 	}

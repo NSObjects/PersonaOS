@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/cloudwego/eino-ext/components/model/openai"
+	"github.com/cloudwego/eino-ext/components/model/agenticopenai"
 	"github.com/cloudwego/eino/components/model"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/adapters/redisrag"
@@ -33,7 +33,7 @@ func chatRuntime(store *providerconfig.Store, bundle *Resources, endpoints map[s
 	}
 }
 
-func configuredChatModel(ctx context.Context, get func(string) string) (model.BaseChatModel, map[string]any, error) {
+func configuredChatModel(ctx context.Context, get func(string) string) (model.AgenticModel, map[string]any, error) {
 	key, name := get("PERSONAOS_LLM_API_KEY"), get("PERSONAOS_LLM_MODEL")
 	if key == "" || name == "" {
 		return nil, nil, nil
@@ -42,15 +42,17 @@ func configuredChatModel(ctx context.Context, get func(string) string) (model.Ba
 	if err != nil {
 		return nil, nil, err
 	}
-	chatModel, err := openai.NewChatModel(ctx, &openai.ChatModelConfig{
+	timeout, retries, store := 40*time.Second, 0, false
+	chatModel, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
 		APIKey: key, Model: name, BaseURL: get("PERSONAOS_LLM_BASE_URL"),
-		Timeout: 40 * time.Second, ExtraFields: extra,
+		Timeout: &timeout, MaxRetries: &retries, Store: &store,
+		ExtraFields: extra,
 	})
 	return chatModel, extra, err
 }
 
 func memoryModelRuntime(store *providerconfig.Store) agentdemousecase.MemoryModelResolver {
-	return func(ctx context.Context) (model.BaseChatModel, error) {
+	return func(ctx context.Context) (model.AgenticModel, error) {
 		snapshot, err := store.Snapshot(ctx)
 		if err != nil {
 			return nil, err

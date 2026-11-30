@@ -24,7 +24,7 @@ describe('trajectory projection', () => {
   });
 
   it('preserves model diagnostics through the streaming lifecycle', () => {
-    const start = { id: 3, kind: 'model', name: 'LLM', phase: 'start' as const, time_ms: 100, input: 'Configured enable_thinking: false\nTools: get_weather' };
+    const start = { id: 3, kind: 'model', name: 'LLM', phase: 'start' as const, time_ms: 100, input: 'Configured reasoning.effort: none\nTools: get_weather' };
     const rows = applyExecutionEvent([], 1, start);
     const partial = applyExecutionEvent(rows, 1, { ...start, phase: 'first_output', time_ms: 125 });
     const done = applyExecutionEvent(partial, 1, {

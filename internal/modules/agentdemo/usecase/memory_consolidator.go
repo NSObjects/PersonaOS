@@ -55,11 +55,11 @@ type consolidationInput struct {
 // Consolidate processes at most one ordered batch. Force permits a previously
 // admitted scope or explicitly requested flush below the usual threshold. A true
 // result means a batch completed successfully, including a noop.
-func (c *MemoryConsolidator) Consolidate(ctx context.Context, scope memory.Scope, chatModel model.BaseChatModel, force bool) (bool, error) {
+func (c *MemoryConsolidator) Consolidate(ctx context.Context, scope memory.Scope, chatModel model.AgenticModel, force bool) (bool, error) {
 	if c == nil || c.store == nil || chatModel == nil {
 		return false, errors.New("memory consolidation is not configured")
 	}
-	return c.consolidate(ctx, scope, func(context.Context) (model.BaseChatModel, error) {
+	return c.consolidate(ctx, scope, func(context.Context) (model.AgenticModel, error) {
 		return chatModel, nil
 	}, force)
 }
@@ -142,14 +142,14 @@ func boundedConsolidationText(text string, limit int) string {
 	return string([]rune(text)[:keep]) + notice
 }
 
-func consolidateWithModel(ctx context.Context, chatModel model.BaseChatModel, input consolidationInput, old memory.CoreMemory) (memory.CoreMemory, error) {
+func consolidateWithModel(ctx context.Context, chatModel model.AgenticModel, input consolidationInput, old memory.CoreMemory) (memory.CoreMemory, error) {
 	data, err := json.Marshal(input)
 	if err != nil {
 		return old, fmt.Errorf("encode memory consolidation input: %w", err)
 	}
-	result, err := chatModel.Generate(ctx, []*schema.Message{
-		schema.SystemMessage(consolidationInstruction),
-		schema.UserMessage(string(data)),
+	result, err := chatModel.Generate(ctx, []*schema.AgenticMessage{
+		schema.SystemAgenticMessage(consolidationInstruction),
+		schema.UserAgenticMessage(string(data)),
 	})
 	if err != nil {
 		return old, fmt.Errorf("generate memory consolidation: %w", err)
@@ -157,7 +157,10 @@ func consolidateWithModel(ctx context.Context, chatModel model.BaseChatModel, in
 	if result == nil {
 		return old, errors.New("empty memory consolidation result")
 	}
-	return parseConsolidationResult(result.Content, old)
+	if err := checkAgenticStatus(result); err != nil {
+		return old, err
+	}
+	return parseConsolidationResult(agenticAssistantText(result), old)
 }
 
 func parseConsolidationResult(raw string, old memory.CoreMemory) (memory.CoreMemory, error) {

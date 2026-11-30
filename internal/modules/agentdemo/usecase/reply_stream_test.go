@@ -32,22 +32,22 @@ type incrementalModel struct {
 	started chan struct{}
 }
 
-func (m *incrementalModel) Stream(ctx context.Context, messages []*schema.Message, _ ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *incrementalModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, _ ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	m.last = messages
 	if m.started != nil {
 		close(m.started)
 	}
-	reader, writer := schema.Pipe[*schema.Message](1)
+	reader, writer := schema.Pipe[*schema.AgenticMessage](1)
 	go func() {
 		defer writer.Close()
-		if writer.Send(schema.AssistantMessage(streamTestFirstReply, nil), nil) {
+		if writer.Send(testAssistantMessage(streamTestFirstReply, nil), nil) {
 			return
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-m.release:
-			writer.Send(schema.AssistantMessage("欢迎你。", nil), nil)
+			writer.Send(testAssistantMessage("欢迎你。", nil), nil)
 		}
 	}()
 	return reader, nil
@@ -131,8 +131,8 @@ func TestVoiceReplyOverlapsHandshakeAndEmitsAudioBeforeModelCompletes(t *testing
 	if err != nil || out.Reply != streamTestFullReply || len(chunks) != 2 || chunks[0] != "你好！" || chunks[1] != "欢迎你。" {
 		t.Fatalf("streaming reply=%+v chunks=%v err=%v", out, chunks, err)
 	}
-	if len(chatModel.last) == 0 || !strings.Contains(chatModel.last[0].Content, streamTestPersona) ||
-		!strings.Contains(chatModel.last[0].Content, "仅输出适合直接朗读的纯文本") {
+	if len(chatModel.last) == 0 || !strings.Contains(testMessageText(chatModel.last[0]), streamTestPersona) ||
+		!strings.Contains(testMessageText(chatModel.last[0]), "只输出可朗读文本") {
 		t.Fatal("voice mode did not retain persona and spoken instructions")
 	}
 }

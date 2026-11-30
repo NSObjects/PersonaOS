@@ -54,7 +54,7 @@ func TestRecentContextUsesCharacterWatermarksAndWholeExchanges(t *testing.T) {
 		t.Fatalf("incorrect low watermark suffix: %d messages", len(got))
 	}
 	messages := buildMessages(ChatInput{History: history, Message: "继续"})
-	if len(messages) != len(got)+1 || messages[0].Role != schema.User || messages[len(messages)-1].Content != "继续" {
+	if len(messages) != len(got)+1 || messages[0].Role != schema.AgenticRoleTypeUser || testMessageText(messages[len(messages)-1]) != "继续" {
 		t.Fatalf("unexpected bounded model context: %d messages", len(messages))
 	}
 }

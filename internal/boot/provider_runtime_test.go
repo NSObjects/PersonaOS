@@ -3,6 +3,8 @@ package boot
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +12,11 @@ import (
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/providerconfig"
+)
+
+const (
+	responseReasoningNone = "none"
+	responseReasoningOff  = `{"reasoning":{"effort":"none"}}`
 )
 
 func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
@@ -21,36 +28,50 @@ func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if body["enable_thinking"] != false || body["stream"] != true || body["model"] != modelName {
-			t.Errorf("unexpected model request: %v", body)
+		reasoning, ok := body["reasoning"].(map[string]any)
+		if !ok || r.URL.Path != "/responses" || reasoning["effort"] != responseReasoningNone || body["stream"] != true ||
+			body["model"] != modelName || body["store"] != false || body["previous_response_id"] != nil ||
+			body["conversation"] != nil || body["messages"] != nil || body["input"] == nil {
+			t.Errorf("unexpected Responses request: %v", body)
 		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		if _, err := w.Write([]byte("data: {\"id\":\"test\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hello\"}}]}\n\ndata: [DONE]\n\n")); err != nil {
-			t.Error(err)
-		}
+		writeProbeChunks(t, w,
+			`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"hello"}`,
+			`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`,
+		)
 	}))
 	defer server.Close()
 	env := map[string]string{
 		"PERSONAOS_LLM_API_KEY":          "test-key",
 		"PERSONAOS_LLM_MODEL":            modelName,
 		"PERSONAOS_LLM_BASE_URL":         server.URL,
-		providerconfig.EnvLLMExtraFields: `{"enable_thinking":false}`,
+		providerconfig.EnvLLMExtraFields: responseReasoningOff,
 	}
 	ctx := context.Background()
-	model, extra, err := configuredChatModel(ctx, func(key string) string { return env[key] })
+	mdl, extra, err := configuredChatModel(ctx, func(key string) string { return env[key] })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if extra["enable_thinking"] != false {
+	reasoning, ok := extra["reasoning"].(map[string]any)
+	if !ok || reasoning["effort"] != responseReasoningNone {
 		t.Fatalf("model options not preserved: %v", extra)
 	}
-	stream, err := model.Stream(ctx, []*schema.Message{schema.UserMessage("hi")})
+	stream, err := mdl.Stream(ctx, []*schema.AgenticMessage{schema.UserAgenticMessage("hi")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stream.Close()
 	msg, err := stream.Recv()
-	if err != nil || msg == nil || msg.Content != "hello" {
+	if err != nil || msg == nil || len(msg.ContentBlocks) != 1 ||
+		msg.ContentBlocks[0].AssistantGenText == nil || msg.ContentBlocks[0].AssistantGenText.Text != "hello" {
 		t.Fatalf("stream message=%v err=%v", msg, err)
+	}
+	for {
+		_, err := stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

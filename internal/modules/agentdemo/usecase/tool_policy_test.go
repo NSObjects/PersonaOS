@@ -12,14 +12,15 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const policyEmptyArgs = "{}"
+const policyEmptyArgs = emptyToolArguments
 
-func policyCall(id, args string) schema.ToolCall {
-	return schema.ToolCall{
-		ID: id, Type: testToolCallType,
-		Function: schema.FunctionCall{Name: httpFixtureToolName, Arguments: args},
+func policyCall(id, args string) schema.FunctionToolCall {
+	return schema.FunctionToolCall{
+		CallID: id, Name: httpFixtureToolName, Arguments: args,
 	}
 }
 
@@ -44,13 +45,13 @@ func verifyTurnToolPolicy(t *testing.T, status int) {
 	}))
 	defer server.Close()
 	tools := []tool.BaseTool{testHTTPFailureTool(t, server.URL, server.Client())}
-	node, err := compose.NewToolNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
+	node, err := compose.NewAgenticToolsNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := policyCall("first", `{"city":"上海"}`)
+	first := policyCall("first", httpFixtureCityArgs)
 	second := policyCall("second", `{ "city" : "上海" }`)
-	msg := schema.AssistantMessage("", []schema.ToolCall{first, second})
+	msg := testAssistantMessage("", []schema.FunctionToolCall{first, second})
 	results, err := node.Invoke(ctx, msg)
 	expected := httpFixtureReply
 	if status != http.StatusOK {
@@ -60,36 +61,36 @@ func verifyTurnToolPolicy(t *testing.T, status int) {
 		t.Fatalf("results=%v calls=%d err=%v", results, calls.Load(), err)
 	}
 	for i, result := range results {
-		if result.Content != expected || result.ToolCallID != msg.ToolCalls[i].ID {
+		if testMessageText(result) != expected || firstToolResult(result) == nil || firstToolResult(result).CallID != []schema.FunctionToolCall{first, second}[i].CallID {
 			t.Fatalf("unexpected tool result: %+v", result)
 		}
 	}
 	verifyPolicyStreamReuse(t, node, first, expected, &calls)
 
-	_, err = node.Invoke(ctx, schema.AssistantMessage("", []schema.ToolCall{policyCall("other", `{"city":"北京"}`)}))
+	_, err = node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("other", `{"city":"北京"}`)}))
 	if err != nil || calls.Load() != 2 {
 		t.Fatalf("distinct query calls=%d err=%v", calls.Load(), err)
 	}
-	fresh, err := compose.NewToolNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
+	fresh, err := compose.NewAgenticToolsNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fresh.Invoke(ctx, schema.AssistantMessage("", []schema.ToolCall{first}))
+	_, err = fresh.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{first}))
 	if err != nil || calls.Load() != 3 {
 		t.Fatalf("new turn calls=%d err=%v", calls.Load(), err)
 	}
 }
 
-func verifyPolicyStreamReuse(t *testing.T, node *compose.ToolsNode, first schema.ToolCall, expected string, calls *atomic.Int32) {
+func verifyPolicyStreamReuse(t *testing.T, node *compose.AgenticToolsNode, first schema.FunctionToolCall, expected string, calls *atomic.Int32) {
 	t.Helper()
 	ctx := context.Background()
-	stream, err := node.Stream(ctx, schema.AssistantMessage("", []schema.ToolCall{policyCall("third", first.Function.Arguments)}))
+	stream, err := node.Stream(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("third", first.Arguments)}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stream.Close()
 	chunk, err := stream.Recv()
-	if err != nil || len(chunk) != 1 || chunk[0].Content != expected || chunk[0].ToolCallID != "third" || calls.Load() != 1 {
+	if err != nil || len(chunk) != 1 || testMessageText(chunk[0]) != expected || firstToolResult(chunk[0]) == nil || firstToolResult(chunk[0]).CallID != "third" || calls.Load() != 1 {
 		t.Fatalf("stream=%v calls=%d err=%v", chunk, calls.Load(), err)
 	}
 }
@@ -127,5 +128,65 @@ func TestTurnToolPolicyBudgetAndCancellation(t *testing.T) {
 	feedback, err := cfg.UnknownToolsHandler(ctx, "missing", policyEmptyArgs)
 	if err != nil || feedback != unknownToolFeedback {
 		t.Fatalf("unknown tool result=%q err=%v", feedback, err)
+	}
+}
+
+func TestTurnToolPolicyNormalizesOnlyEmptyReadOnlyHTTPArguments(t *testing.T) {
+	ctx := context.Background()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query: %s", r.URL.RawQuery)
+		}
+		if _, err := fmt.Fprint(w, httpFixtureReply); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	entry, err := newHTTPTool(domain.Resource{
+		Code: httpFixtureToolName, Description: httpFixtureDescription, ToolConfig: httpFixtureNoArgsConfig,
+	}, server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := compose.NewAgenticToolsNode(ctx, ptrToolsConfig(newDemoToolsConfig([]tool.BaseTool{entry})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{`{ "arguments": {} }`, `{"{}":{}}`, `{"empty":{}}`, `{"params":{}}`, policyEmptyArgs, ""} {
+		results, err := node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("empty", args)}))
+		if err != nil || len(results) != 1 || testMessageText(results[0]) != httpFixtureReply || calls.Load() != 1 {
+			t.Fatalf("args=%q results=%v calls=%d err=%v", args, results, calls.Load(), err)
+		}
+	}
+	for _, args := range []string{`{"arguments":{"city":"上海"}}`, `{"{}":null}`, `{"arguments":{},"other":{}}`, `{"arguments":{},"arguments":{}}`, `{"empty":{"nested":{}}}`, `{"empty":[]}`, httpFixtureCityArgs} {
+		results, err := node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("invalid", args)}))
+		if err != nil || len(results) != 1 || testMessageText(results[0]) != httpToolArgumentFeedback || calls.Load() != 1 {
+			t.Fatalf("invalid args=%q results=%v calls=%d err=%v", args, results, calls.Load(), err)
+		}
+	}
+}
+
+func TestTurnToolPolicyDoesNotNormalizeParameterizedOrWriteTools(t *testing.T) {
+	ctx := context.Background()
+	for _, config := range []string{httpFixtureConfig, `{"method":"POST","input_schema":{"type":"object","properties":{}}}`} {
+		entry, err := newHTTPTool(domain.Resource{
+			Code: httpFixtureToolName, Description: httpFixtureDescription, ToolConfig: config,
+		}, "http://127.0.0.1", http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := newDemoToolsConfig([]tool.BaseTool{entry})
+		const malformed = `{ "{}": {} }`
+		run := cfg.ToolCallMiddlewares[0].Invokable(func(_ context.Context, input *compose.ToolInput) (*compose.ToolOutput, error) {
+			if input.Arguments != malformed {
+				t.Errorf("unexpected normalized arguments: %q", input.Arguments)
+			}
+			return &compose.ToolOutput{Result: httpToolArgumentFeedback}, nil
+		})
+		if _, err := run(ctx, &compose.ToolInput{Name: httpFixtureToolName, Arguments: malformed}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

@@ -17,6 +17,10 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
+const httpFixtureCityArgs = `{"city":"上海"}`
+
+const httpFixtureNoArgsConfig = `{"method":"GET","input_schema":{"type":"object","properties":{}}}`
+
 const (
 	httpFixtureQuestion    = "天气如何？"
 	httpFixtureDescription = "查询天气"
@@ -54,7 +58,7 @@ func TestRegistryBuildsConfiguredHTTPTool(t *testing.T) {
 	if err != nil || info.Name != resource.Code || info.Desc != resource.Description {
 		t.Fatalf("info=%+v err=%v", info, err)
 	}
-	got, err := invokable.InvokableRun(context.Background(), `{"city":"上海"}`)
+	got, err := invokable.InvokableRun(context.Background(), httpFixtureCityArgs)
 	if err != nil || got != "晴天" {
 		t.Fatalf("result=%q err=%v", got, err)
 	}
@@ -80,40 +84,38 @@ type httpCallingModel struct {
 	gotFailure bool
 }
 
-func (m *httpCallingModel) Generate(_ context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+func (m *httpCallingModel) Generate(_ context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
 	last := messages[len(messages)-1]
-	if last.Role == schema.Tool {
-		if last.Content == httpToolArgumentFeedback {
+	if firstToolResult(last) != nil {
+		if testMessageText(last) == httpToolArgumentFeedback {
 			m.corrected = true
-			return schema.AssistantMessage("", []schema.ToolCall{{
-				ID: "http-retry", Type: testToolCallType,
-				Function: schema.FunctionCall{Name: httpFixtureToolName, Arguments: `{"city":"上海"}`},
+			return testAssistantMessage("", []schema.FunctionToolCall{{
+				CallID: "http-retry", Name: httpFixtureToolName, Arguments: httpFixtureCityArgs,
 			}}), nil
 		}
-		if last.Content == networkFailure {
+		if testMessageText(last) == networkFailure {
 			m.gotFailure = true
-			return schema.AssistantMessage("暂时查不到天气。", nil), nil
+			return testAssistantMessage("暂时查不到天气。", nil), nil
 		}
-		m.gotResult = last.Content == httpFixtureReply
-		return schema.AssistantMessage(last.Content, nil), nil
+		m.gotResult = testMessageText(last) == httpFixtureReply
+		return testAssistantMessage(testMessageText(last), nil), nil
 	}
 	for _, info := range model.GetCommonOptions(nil, opts...).Tools {
 		if info.Name == httpFixtureToolName {
-			return schema.AssistantMessage("", []schema.ToolCall{{
-				ID: "http-call", Type: testToolCallType,
-				Function: schema.FunctionCall{Name: info.Name, Arguments: `{"city":1}`},
+			return testAssistantMessage("", []schema.FunctionToolCall{{
+				CallID: "http-call", Name: info.Name, Arguments: `{"city":1}`,
 			}}), nil
 		}
 	}
-	return schema.AssistantMessage("unavailable", nil), nil
+	return testAssistantMessage("unavailable", nil), nil
 }
 
-func (m *httpCallingModel) Stream(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *httpCallingModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err
 	}
-	return schema.StreamReaderFromArray([]*schema.Message{msg}), nil
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{msg}), nil
 }
 
 func TestAgentExecutesHTTPToolThroughEino(t *testing.T) {
@@ -176,7 +178,7 @@ func TestHTTPToolProviderFailureReturnsFeedback(t *testing.T) {
 			}))
 			defer server.Close()
 			entry := testHTTPFailureTool(t, server.URL, server.Client())
-			got, err := entry.InvokableRun(context.Background(), `{"city":"上海"}`)
+			got, err := entry.InvokableRun(context.Background(), httpFixtureCityArgs)
 			if err != nil || got != networkFailure || calls.Load() != 1 {
 				t.Fatalf("feedback=%q err=%v calls=%d", got, err, calls.Load())
 			}
@@ -198,7 +200,7 @@ func TestHTTPToolPreservesTurnCancellation(t *testing.T) {
 	}))
 	defer server.Close()
 	entry := testHTTPFailureTool(t, server.URL, server.Client())
-	got, err := entry.InvokableRun(ctx, `{"city":"上海"}`)
+	got, err := entry.InvokableRun(ctx, httpFixtureCityArgs)
 	if !errors.Is(err, context.Canceled) || got != "" {
 		t.Fatalf("cancellation result=%q err=%v", got, err)
 	}
@@ -216,7 +218,7 @@ func TestHTTPToolClientTimeoutReturnsFeedback(t *testing.T) {
 	client := server.Client()
 	client.Timeout = 50 * time.Millisecond
 	entry := testHTTPFailureTool(t, server.URL, client)
-	got, err := entry.InvokableRun(context.Background(), `{"city":"上海"}`)
+	got, err := entry.InvokableRun(context.Background(), httpFixtureCityArgs)
 	if err != nil || got != networkFailure {
 		t.Fatalf("timeout feedback=%q err=%v", got, err)
 	}
@@ -271,5 +273,40 @@ func TestAgentRecoversHTTPToolFailureThroughEino(t *testing.T) {
 		if streaming && spoken.String() != reply {
 			t.Fatalf("spoken=%q reply=%q", spoken.String(), reply)
 		}
+	}
+}
+
+func TestHTTPToolNoArgumentsRejectsUnexpectedFields(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query: %s", r.URL.RawQuery)
+		}
+		if _, err := w.Write([]byte(httpFixtureReply)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	entry, err := newHTTPTool(domain.Resource{
+		Code: httpFixtureToolName, Description: httpFixtureDescription, ToolConfig: httpFixtureNoArgsConfig,
+	}, server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	invokable, ok := entry.(tool.InvokableTool)
+	if !ok {
+		t.Fatal("expected native Eino invokable tool")
+	}
+	ctx := context.Background()
+	for _, args := range []string{`{"arguments":{}}`, httpFixtureCityArgs} {
+		got, err := invokable.InvokableRun(ctx, args)
+		if err != nil || got != httpToolArgumentFeedback || calls.Load() != 0 {
+			t.Fatalf("invalid args=%q result=%q calls=%d err=%v", args, got, calls.Load(), err)
+		}
+	}
+	got, err := invokable.InvokableRun(ctx, policyEmptyArgs)
+	if err != nil || got != httpFixtureReply || calls.Load() != 1 {
+		t.Fatalf("empty args result=%q calls=%d err=%v", got, calls.Load(), err)
 	}
 }
