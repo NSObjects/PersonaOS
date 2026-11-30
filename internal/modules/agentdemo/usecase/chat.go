@@ -44,6 +44,7 @@ type ChatInput struct {
 	SessionID    string    `json:"session_id"`
 	Remember     bool      `json:"remember"`
 	spoken       bool
+	expressive   bool
 }
 
 // ChatOutput is one real LLM reply, not a prerecorded or simulated answer.
@@ -118,6 +119,9 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		return "", scope, err
 	}
 	instruction := chatInstruction(active.Character, in.spoken)
+	if in.expressive {
+		instruction += expressiveSpeechInstruction
+	}
 	instruction += recalled
 	tools, err := u.toolRegistry.Resolve(ctx, active.Tools)
 	if err != nil {

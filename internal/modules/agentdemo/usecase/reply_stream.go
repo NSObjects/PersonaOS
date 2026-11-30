@@ -89,7 +89,12 @@ func (u *VoiceUsecase) replySynthesizer(provider string) (tts.DuplexSynthesizer,
 
 func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, duplex tts.DuplexSynthesizer, emit func(audio.Chunk) error) (speechReply, error) {
 	start := time.Now()
+	in.expressive = expressiveVoiceEnabled(active.Voice.Provider, duplex)
 	format := ttsOutputFormat(active.Voice.Provider, true)
+	request := tts.DuplexRequest{Voice: active.Voice.Reference, Format: format}
+	if in.expressive {
+		request.TextFormat = tts.TextInlineTag
+	}
 	ready := make(chan struct{})
 	var stream tts.DuplexStream
 	// Publish the opened stream exactly once. The LLM can start immediately
@@ -111,7 +116,7 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 		}
 	}()
 	finishOpen := observeStage(ctx, "audio", "Open TTS")
-	opened, err := duplex.OpenDuplex(ctx, tts.DuplexRequest{Voice: active.Voice.Reference, Format: format})
+	opened, err := duplex.OpenDuplex(ctx, request)
 	finishOpen(err)
 	if err != nil {
 		cancel()
@@ -171,6 +176,7 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	var timing speechInputTiming
 	var stream tts.DuplexStream
 	filter := newSpeechTextFilter()
+	var expressive expressiveReplyEncoder
 	var submitted strings.Builder
 	stage := startExecutionStage(ctx, "audio", "TTS submitted text", "")
 	send := func(text string, waiting bool) error {
@@ -201,7 +207,12 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		}
 		return nil
 	}
-	reply, scope, err := runChatWithToolFeedback(ctx, chat, in, active, func(text string) error { return send(text, true) }, func(delta string) error {
+	reply, scope, err := runChatWithToolFeedback(ctx, chat, in, active, func(text string) error {
+		if in.expressive {
+			text = safeInlineText(spokenText(text))
+		}
+		return send(text, true)
+	}, func(delta string) error {
 		size += len(delta)
 		if size > maxVoiceText {
 			return apperr.NewBadRequest("voice reply is too long")
@@ -209,11 +220,25 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		if firstText == 0 && strings.TrimSpace(delta) != "" {
 			firstText = time.Since(start)
 		}
+		if in.expressive {
+			return send(expressive.write(delta), false)
+		}
 		return send(filter.Write(delta), false)
 	})
 	timing.modelDone = time.Since(start)
 	if err == nil {
-		err = send(filter.Finish(), false)
+		if in.expressive {
+			err = send(expressive.finish(), false)
+			reply = expressive.plain.String()
+			if expressive.issues > 0 {
+				log.Warn().Int("speech_protocol_issues", expressive.issues).Msg("demo speech protocol recovered")
+			}
+			if err == nil && strings.TrimSpace(reply) == "" {
+				err = apperr.NewBadRequest("voice reply contains no spoken text")
+			}
+		} else {
+			err = send(filter.Finish(), false)
+		}
 	}
 	if err == nil {
 		if stream == nil {
