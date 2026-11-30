@@ -1,0 +1,45 @@
+name: Official speech prompt evaluation (paid)
+on:
+  push:
+    branches: [test/official-speech-prompt-eval]
+    paths:
+      - 'tests/evaluation/**'
+      - '.github/workflows/official-speech-prompt.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        effort: [disabled, high]
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+      EVAL_MODEL: deepseek-flash
+      EVAL_THINKING_EFFORT: ${{ matrix.effort }}
+      EVAL_ARMS: response_v2,official_v4,official_v5,official_v6
+      EVAL_OFFICIAL_HOLDOUT: "1"
+      EVAL_OUTPUT: official-results.jsonl
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify prompt assembly and evaluation rules
+        run: |
+          python3 -m py_compile tests/evaluation/*.py
+          cd tests/evaluation
+          python3 -m unittest -v test_official_speech_prompt
+      - name: Compare V2 and official adaptations
+        run: |
+          set -o pipefail
+          python3 -u tests/evaluation/character_response.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save raw outputs and rendered prompts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: official-speech-${{ matrix.effort }}
+          path: |
+            official-results.jsonl
+            rendered-prompts.json
+          if-no-files-found: warn

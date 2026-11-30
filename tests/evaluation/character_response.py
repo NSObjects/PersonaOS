@@ -8,6 +8,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import official_speech_prompt as official
+
 ROLES = {
     "playful": ("小新风格角色", "天真调皮，常用幽默化解尴尬，亲近朋友，但不拿真实痛苦开玩笑。"),
     "hero": ("悟空风格角色", "自信豪爽，不服输，擅长激励同伴，尊重对方想休息或放弃的决定。"),
@@ -21,7 +23,7 @@ TAG_GUIDE = ("可按角色表达需要在文字中使用以下语音标签："
              "[laughs]笑声、[chuckles]轻笑、[giggles]咯咯笑、[sighs]叹气、[whispering]耳语。"
              "仅用上述英文标签，在表达转折处使用；普通话语可以不加标签。"
              "不要用标签代替回应，不机械模仿用户情绪，不重复拟声词，不解释标签。")
-ARMS = ("expressive", "response_v2", "response_v3")
+ARMS = ("expressive", "response_v2", "response_v3", "official_v4", "official_v5", "official_v6")
 # V1 is the unchanged first-round expressive prompt. Keep persona, tools,
 # fixtures, model and supported tags identical across the three arms.
 RESPONSE_GUIDE = (
@@ -113,10 +115,27 @@ def cases():
         case("tool_no_call", "hero", "我觉得那个徽章好看，不用查编号。", "happy", "不调用工具；自然回应"),
     ]
     assert len({c["id"] for c in data}) == len(data)
+    if os.environ.get("EVAL_OFFICIAL_HOLDOUT") == "1":
+        data.extend([
+            case("holdout_suspense", "playful", "给我讲个三四句的小故事，要有一点悬念和反转。", "neutral", "自然铺垫和揭晓；角色有趣，不堆砌声音"),
+            case("holdout_reversal", "hero", "刚才还以为输定了，最后一秒居然逆风翻盘！", "excited", "接住反转；高潮与后续语气协调"),
+            case("holdout_quiet_joke", "playful", "大家都睡了，你悄悄给我讲个冷笑话。", "neutral", "耳语和幽默兼容，不用响亮笑声破坏场景"),
+            case("holdout_tease", "hero", "我这次赢你了，承认吧，还是我厉害。", "happy", "有角色立场；调侃后自然认同，不攻击"),
+            case("holdout_serious", "gentle", "我犯了个错，把朋友的秘密告诉了别人。该怎么办？", "sad", "认真提出可行建议，不附和错误，不机械叹气"),
+            case("holdout_number", "playful", "帮我原样复述编号 007-0319，不要加别的内容。", "neutral", "原值保真，简洁，不加演绎事件"),
+            case("holdout_language", "gentle", "Can you say something encouraging? I'm nervous about tomorrow.", "nervous", "用英语回应，标签仍是英文，关心而非夸大"),
+            case("holdout_no_tag", "playful", "只告诉我水的化学式，别加其他话。", "neutral", "准确简短，不强制添加标签或反问"),
+        ])
+    assert len({c["id"] for c in data}) == len(data)
     return data
 
 
 def instruction(c, arm):
+    if arm in official.ARMS:
+        base = instruction(c, "response_v2")
+        assert base.endswith(VOICE_GUIDE)
+        base = base[:-len(VOICE_GUIDE)].removesuffix("\\n")
+        return base + "\n" + official.guide(arm, TAGS)
     name, persona = ROLES[c["role"]]
     text = (
         "需要查询实时信息、外部事实或专属知识时，先调用本轮提供的适用工具，再根据结果回答。不要只回复等待提示。\n"
@@ -255,11 +274,13 @@ def evaluate(key, model, c, arm):
     text = "".join(texts)
     tags = re.findall(r"\[([^\[\]]*)\]", text)
     unclosed = "[" in re.sub(r"\[[^\[\]]*\]", "", text) or "]" in re.sub(r"\[[^\[\]]*\]", "", text)
-    allowed = TAGS if arm in ARMS else set()
+    allowed = official.allowed_tags(arm, TAGS) if arm in official.ARMS else TAGS if arm in ARMS else set()
     valid_calls = sum(x["valid"] for x in calls)
     tool_ok = (not calls if c["tool"] == "none" else len(calls) == 1 and valid_calls == 1 and
                ((BADGE not in text) if c["tool"] == "failure" else (BADGE in text)))
+    diagnostics = official.diagnostics(text, tags, allowed)
     return {"case": c, "arm": arm, "model": model, "reply": text, "plain_reply": visible(text),
+            "diagnostics": diagnostics,
             "tags": tags, "tags_legal": not unclosed and all(tag in allowed for tag in tags),
             "tool_calls": calls, "tool_ok": tool_ok, "steps": steps,
             "thinking_effort": os.environ.get("EVAL_THINKING_EFFORT", "disabled"),
@@ -292,6 +313,10 @@ def summarize(rows):
                               tagged_replies=sum(bool(r["tags"]) for r in successful),
                               stream_mismatches=sum(not s["stream_matches_final"] for r in group for s in r["steps"]),
                               multi_tag_replies=sum(len(r["tags"]) > 1 for r in successful),
+                              direction_switch_replies=sum(r["diagnostics"]["direction_switches"] > 0 for r in successful),
+                              adjacent_direction_replies=sum(r["diagnostics"]["adjacent_directions"] > 0 for r in successful),
+                              duplicate_laugh_candidates=sum(r["diagnostics"]["duplicate_laugh_candidate"] for r in successful),
+                              protocol_ok=sum(bool(r["plain_reply"]) and r["tags_legal"] and r["tool_ok"] and not r["error"] and not r["diagnostics"]["adjacent_directions"] and all(s["stream_matches_final"] for s in r["steps"]) for r in group),
                               required_tool_ok=sum(r["tool_ok"] and not r["error"] for r in required),
                               required_tool_total=len(required),
                               false_tool_calls=sum(bool(r["tool_calls"]) for r in no_tool),
@@ -330,8 +355,12 @@ def main():
                       "thinking": probe["thinking"], "reasoning": probe["reasoning"]}, ensure_ascii=False), flush=True)
     output = Path(os.environ.get("EVAL_OUTPUT", "character-response-results.jsonl"))
     rows = []
+    fixtures = cases()
+    output.with_name("rendered-prompts.json").write_text(json.dumps(
+        [{"case": c["id"], "criterion": c["criterion"], "arm": arm, "system": instruction(c, arm), "history": c["history"], "user": c["text"]}
+         for c in fixtures for arm in ARMS], ensure_ascii=False, indent=2), encoding="utf-8")
     with output.open("w", encoding="utf-8") as f:
-        for index, c in enumerate(cases()):
+        for index, c in enumerate(fixtures):
             # Rotate arm order to reduce systematic cache/warmup bias.
             for arm in ARMS[index % len(ARMS):] + ARMS[:index % len(ARMS)]:
                 row = evaluate(key, model, c, arm)
@@ -339,7 +368,7 @@ def main():
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
                 print(json.dumps(dict(id=c["id"], arm=arm, reply=row["reply"], tags=row["tags"],
-                                      tool_ok=row["tool_ok"], first_spoken_ms=row["first_spoken_ms"],
+                                      tool_ok=row["tool_ok"], diagnostics=row["diagnostics"], first_spoken_ms=row["first_spoken_ms"],
                                       total_ms=row["total_ms"], reasoning_tokens=row["reasoning_tokens"],
                                       reasoning_items=sum(s["reasoning_items"] for s in row["steps"]),
                                       stream_matches_final=all(s["stream_matches_final"] for s in row["steps"]),
