@@ -10,6 +10,7 @@ require (
 	github.com/cloudwego/eino-ext/components/indexer/redis v0.0.0-20260311025316-4c50dabf6b51
 	github.com/cloudwego/eino-ext/components/model/agenticopenai v0.2.6-0.20261125082806-48998f2f2934
 	github.com/cloudwego/eino-ext/components/retriever/redis v0.0.0-20260520075158-157485428197
+	github.com/eino-contrib/jsonschema v1.0.3
 	github.com/go-playground/validator/v10 v10.30.6
 	github.com/go-sql-driver/mysql v1.10.2
 	github.com/google/uuid v1.6.0
@@ -51,7 +52,6 @@ require (
 	github.com/cloudwego/eino-ext/libs/acl/openai v0.1.18-0.20260924031408-10df7cac3f6d // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
-	github.com/eino-contrib/jsonschema v1.0.3 // indirect
 	github.com/evanphx/json-patch v0.5.2 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect

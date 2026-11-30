@@ -17,6 +17,8 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
+const httpFixtureNoArgsConfig = `{"method":"GET","input_schema":{"type":"object","properties":{}}}`
+
 const (
 	httpFixtureQuestion    = "天气如何？"
 	httpFixtureDescription = "查询天气"
@@ -269,5 +271,40 @@ func TestAgentRecoversHTTPToolFailureThroughEino(t *testing.T) {
 		if streaming && spoken.String() != reply {
 			t.Fatalf("spoken=%q reply=%q", spoken.String(), reply)
 		}
+	}
+}
+
+func TestHTTPToolNoArgumentsRejectsUnexpectedFields(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query: %s", r.URL.RawQuery)
+		}
+		if _, err := w.Write([]byte(httpFixtureReply)); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	entry, err := newHTTPTool(domain.Resource{
+		Code: httpFixtureToolName, Description: httpFixtureDescription, ToolConfig: httpFixtureNoArgsConfig,
+	}, server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	invokable, ok := entry.(tool.InvokableTool)
+	if !ok {
+		t.Fatal("expected native Eino invokable tool")
+	}
+	ctx := context.Background()
+	for _, args := range []string{`{"arguments":{}}`, `{"city":"上海"}`} {
+		got, err := invokable.InvokableRun(ctx, args)
+		if err != nil || got != httpToolArgumentFeedback || calls.Load() != 0 {
+			t.Fatalf("invalid args=%q result=%q calls=%d err=%v", args, got, calls.Load(), err)
+		}
+	}
+	got, err := invokable.InvokableRun(ctx, policyEmptyArgs)
+	if err != nil || got != httpFixtureReply || calls.Load() != 1 {
+		t.Fatalf("empty args result=%q calls=%d err=%v", got, calls.Load(), err)
 	}
 }

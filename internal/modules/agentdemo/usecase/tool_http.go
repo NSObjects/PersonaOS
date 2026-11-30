@@ -13,6 +13,7 @@ import (
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
+	"github.com/eino-contrib/jsonschema"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
@@ -46,9 +47,15 @@ func newHTTPTool(resource domain.Resource, endpoint string, client *http.Client)
 	for _, name := range cfg.InputSchema.Required {
 		params[name].Required = true
 	}
+	parameterSchema, err := schema.NewParamsOneOfByParams(params).ToJSONSchema()
+	if err != nil {
+		return nil, fmt.Errorf("build HTTP tool parameter schema: %w", err)
+	}
+	// Match arguments(): fields outside the configured schema are rejected.
+	parameterSchema.AdditionalProperties = jsonschema.FalseSchema
 	info := &schema.ToolInfo{
 		Name: resource.Code, Desc: resource.Description,
-		ParamsOneOf: schema.NewParamsOneOfByParams(params),
+		ParamsOneOf: schema.NewParamsOneOfByJSONSchema(parameterSchema),
 	}
 	if len(params) == 0 {
 		info.Desc += " 无需参数，调用时传入空对象 {}。"

@@ -46,8 +46,9 @@ type toolProbeRequest struct {
 		Type       string `json:"type"`
 		Name       string `json:"name"`
 		Parameters struct {
-			Type       string                     `json:"type"`
-			Properties map[string]json.RawMessage `json:"properties"`
+			Type                 string                     `json:"type"`
+			Properties           map[string]json.RawMessage `json:"properties"`
+			AdditionalProperties *bool                      `json:"additionalProperties"`
 		} `json:"parameters"`
 	} `json:"tools"`
 	Input []struct {
@@ -109,7 +110,8 @@ func assertProbeToolSchema(t *testing.T, body toolProbeRequest) {
 		return
 	}
 	params := body.Tools[0].Parameters
-	if params.Type != "object" || len(params.Properties) != 0 || string(body.ToolChoice) != `"auto"` {
+	if params.Type != "object" || params.Properties == nil || len(params.Properties) != 0 ||
+		params.AdditionalProperties == nil || *params.AdditionalProperties || string(body.ToolChoice) != `"auto"` {
 		t.Errorf("unexpected tool schema or choice: %+v %s", params, body.ToolChoice)
 	}
 }
