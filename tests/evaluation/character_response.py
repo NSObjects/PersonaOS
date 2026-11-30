@@ -147,20 +147,27 @@ def visible(text):
     return re.sub(r"\[[^\[\]]*\]", "", text).strip()
 
 
-def stream_request(key, model, messages):
+def stream_request(key, model, messages, *, tools=True, text_format=None):
     body = {"model": model, "input": messages, "tools": [TOOL], "tool_choice": "auto",
             "reasoning": {"effort": "none"}, "store": False, "stream": True}
     effort = os.environ.get("EVAL_THINKING_EFFORT", "disabled")
-    if effort not in ("disabled", "low", "high", "max"):
+    if effort not in ("disabled", "low", "medium", "high", "xhigh", "max"):
         raise ValueError("unsupported evaluation thinking effort")
     endpoint = "https://api.deepseek.com/responses"
     body["reasoning"] = {"effort": "none" if effort == "disabled" else effort}
+    if model.startswith(("qwen", "kimi-", "glm-")):
+        endpoint = "https://dashscope.aliyuncs.com/compatible-mode/v1/responses"
     if model.startswith("doubao-"):
         endpoint = "https://ark.cn-beijing.volces.com/api/v3/responses"
         body.pop("reasoning")
         body["thinking"] = {"type": "enabled" if effort != "disabled" else "disabled"}
         if effort != "disabled":
             body["reasoning"] = {"effort": effort}
+    if not tools:
+        body.pop("tools")
+        body.pop("tool_choice")
+    if text_format is not None:
+        body["text"] = {"format": text_format}
     req = urllib.request.Request(endpoint,
                                  data=json.dumps(body, ensure_ascii=False).encode(),
                                  headers={"Authorization": "Bearer " + key,
@@ -292,9 +299,20 @@ def summarize(rows):
                               first_spoken_p95_ms=percentile(times, .95)), ensure_ascii=False), flush=True)
 
 
+def model_key(model):
+    name = ("ARK_API_KEY" if model.startswith("doubao-") else
+            "DASHSCOPE_API_KEY" if model.startswith(("qwen", "kimi-", "glm-")) else "DEEPSEEK_API_KEY")
+    return os.environ.get(name)
+
+
 def main():
+    global ARMS
+    selected = tuple(os.environ.get("EVAL_ARMS", ",".join(ARMS)).split(","))
+    if not selected or not set(selected) <= set(ARMS):
+        raise SystemExit("unsupported evaluation arms")
+    ARMS = selected
     model = os.environ.get("EVAL_MODEL", "deepseek-flash")
-    key = os.environ.get("ARK_API_KEY" if model.startswith("doubao-") else "DEEPSEEK_API_KEY")
+    key = model_key(model)
     if not key:
         raise SystemExit("missing model evaluation credential")
     # Fail fast on unavailable models or invalid credentials instead of paying
@@ -315,7 +333,7 @@ def main():
     with output.open("w", encoding="utf-8") as f:
         for index, c in enumerate(cases()):
             # Rotate arm order to reduce systematic cache/warmup bias.
-            for arm in ARMS[index % 3:] + ARMS[:index % 3]:
+            for arm in ARMS[index % len(ARMS):] + ARMS[:index % len(ARMS)]:
                 row = evaluate(key, model, c, arm)
                 rows.append(row)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")

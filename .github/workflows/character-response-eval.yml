@@ -1,10 +1,10 @@
-name: Character response evaluation (paid)
+name: Voice acting model and synthesis evaluation (paid)
 
 on:
   push:
     branches: [test/character-response-eval]
     paths:
-      - 'tests/evaluation/character_response.py'
+      - 'tests/evaluation/**'
       - '.github/workflows/character-response-eval.yml'
   workflow_dispatch:
 
@@ -17,25 +17,81 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        model: [deepseek-flash]
+        include:
+          - model: deepseek-v4-pro
+            effort: max
+          - model: qwen4-max
+            effort: max
+          - model: qwen3.8-flash
+            effort: high
+          - model: qwen3.8-max
+            effort: high
+          - model: kimi-k3.1-pro
+            effort: max
+          - model: glm-5.3
+            effort: max
     env:
       DEEPSEEK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+      DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
       EVAL_MODEL: ${{ matrix.model }}
-      EVAL_THINKING_EFFORT: high
+      EVAL_THINKING_EFFORT: ${{ matrix.effort }}
+      EVAL_ARMS: response_v2
       EVAL_OUTPUT: character-response-results.jsonl
     steps:
       - uses: actions/checkout@v7
       - name: Compile evaluation
-        run: python3 -m py_compile tests/evaluation/character_response.py
-      - name: Compare V1 V2 V3 with high reasoning
+        run: python3 -m py_compile tests/evaluation/*.py
+      - name: Compare same 32 dialogue scenarios
+        id: dialogue
         run: |
           set -o pipefail
           python3 -u tests/evaluation/character_response.py | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Save review evidence
+      - name: Fixed dialogue acting and independent director
+        if: ${{ !cancelled() && steps.dialogue.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          python3 -u tests/evaluation/voice_acting.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Save model evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: character-response-high-${{ matrix.model }}
-          path: character-response-results.jsonl
+          name: acting-${{ matrix.model }}
+          path: |
+            character-response-results.jsonl
+            acting-results.jsonl
+          if-no-files-found: warn
+
+  listening:
+    needs: evaluate
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: acting-*
+          path: acting-artifacts
+      - name: Prepare matched listening samples
+        run: python3 tests/evaluation/audio_manifest.py
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Synthesize matched WAV samples with Seed-TTS
+        env:
+          ACTING_AUDIO_DIR: ${{ github.workspace }}/acting-audio
+          VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
+          VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
+          VOLCENGINE_TTS_MODEL_ID: ${{ vars.VOLCENGINE_TTS_MODEL_ID }}
+        run: go test -count=1 -v -timeout=25m ./tests/evaluation/audio -run '^TestActingAudioLive$'
+      - name: Save audio and manifest
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seed-tts-listening-samples
+          path: acting-audio/
           if-no-files-found: warn
