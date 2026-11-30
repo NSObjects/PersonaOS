@@ -190,19 +190,19 @@ type delayedFeedbackModel struct {
 	release <-chan struct{}
 }
 
-func (m *delayedFeedbackModel) Stream(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *delayedFeedbackModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err
 	}
-	if len(msg.ToolCalls) == 0 {
+	if !agenticHasToolCall(msg) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-m.release:
 		}
 	}
-	return schema.StreamReaderFromArray([]*schema.Message{msg}), nil
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{msg}), nil
 }
 
 func TestVoiceFeedbackCoversModelAfterTool(t *testing.T) {

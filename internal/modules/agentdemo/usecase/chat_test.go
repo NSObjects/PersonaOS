@@ -23,19 +23,19 @@ func (f *fakeConfigReader) Get(_ context.Context, _ int64) (domain.PublishedDevi
 }
 
 type fakeChatModel struct {
-	last []*schema.Message
+	last []*schema.AgenticMessage
 	err  error
 }
 
-func (f *fakeChatModel) Generate(_ context.Context, messages []*schema.Message, _ ...model.Option) (*schema.Message, error) {
+func (f *fakeChatModel) Generate(_ context.Context, messages []*schema.AgenticMessage, _ ...model.Option) (*schema.AgenticMessage, error) {
 	f.last = messages
 	if f.err != nil {
 		return nil, f.err
 	}
-	return schema.AssistantMessage("我是演示角色。", nil), nil
+	return testAssistantMessage("我是演示角色。", nil), nil
 }
 
-func (f *fakeChatModel) Stream(_ context.Context, _ []*schema.Message, _ ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (f *fakeChatModel) Stream(_ context.Context, _ []*schema.AgenticMessage, _ ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	return nil, errors.New("stream is not used in this Demo")
 }
 
@@ -58,16 +58,16 @@ func TestChatUsesConfirmedCharacterAndBrowserHistory(t *testing.T) {
 	if got.CharacterName != "演示角色" || got.Reply != "我是演示角色。" {
 		t.Fatalf("unexpected response: %+v", got)
 	}
-	if len(chatModel.last) != 4 || chatModel.last[0].Role != schema.System ||
-		chatModel.last[1].Role != schema.User || chatModel.last[2].Role != schema.Assistant ||
-		chatModel.last[3].Content != "你是谁？" {
+	if len(chatModel.last) != 4 || chatModel.last[0].Role != schema.AgenticRoleTypeSystem ||
+		chatModel.last[1].Role != schema.AgenticRoleTypeUser || chatModel.last[2].Role != schema.AgenticRoleTypeAssistant ||
+		testMessageText(chatModel.last[3]) != "你是谁？" {
 		t.Fatalf("unexpected Eino messages: %+v", chatModel.last)
 	}
-	if !strings.Contains(chatModel.last[0].Content, config.value.Character.Persona) {
+	if !strings.Contains(testMessageText(chatModel.last[0]), config.value.Character.Persona) {
 		t.Fatal("system instruction missing character persona")
 	}
-	assertToolSelectionGuidance(t, chatModel.last[0].Content)
-	if strings.Contains(chatModel.last[0].Content, "当前是实时语音对话") {
+	assertToolSelectionGuidance(t, testMessageText(chatModel.last[0]))
+	if strings.Contains(testMessageText(chatModel.last[0]), "当前是实时语音对话") {
 		t.Fatal("text chat unexpectedly received spoken-only instructions")
 	}
 }

@@ -79,33 +79,32 @@ type knowledgeCallingModel struct {
 	sawUnavailable bool
 }
 
-func (m *knowledgeCallingModel) Generate(_ context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+func (m *knowledgeCallingModel) Generate(_ context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
 	last := messages[len(messages)-1]
-	if last.Role == schema.Tool {
+	if firstToolResult(last) != nil {
 		if m.unavailable {
-			m.sawUnavailable = last.Content == knowledgeUnavailable
-			return schema.AssistantMessage(knowledgeFixtureFallback, nil), nil
+			m.sawUnavailable = testMessageText(last) == knowledgeUnavailable
+			return testAssistantMessage(knowledgeFixtureFallback, nil), nil
 		}
-		m.grounded = strings.Contains(last.Content, knowledgeFixtureFact)
-		return schema.AssistantMessage(knowledgeFixtureFact, nil), nil
+		m.grounded = strings.Contains(testMessageText(last), knowledgeFixtureFact)
+		return testAssistantMessage(knowledgeFixtureFact, nil), nil
 	}
 	for _, info := range model.GetCommonOptions(nil, opts...).Tools {
 		if info.Name == knowledgeToolName {
-			return schema.AssistantMessage("", []schema.ToolCall{{
-				ID: "knowledge-call", Type: testToolCallType,
-				Function: schema.FunctionCall{Name: knowledgeToolName, Arguments: knowledgeFixtureArgs},
+			return testAssistantMessage("", []schema.FunctionToolCall{{
+				CallID: "knowledge-call", Name: knowledgeToolName, Arguments: knowledgeFixtureArgs,
 			}}), nil
 		}
 	}
-	return schema.AssistantMessage("没有知识库。", nil), nil
+	return testAssistantMessage("没有知识库。", nil), nil
 }
 
-func (m *knowledgeCallingModel) Stream(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *knowledgeCallingModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err
 	}
-	return schema.StreamReaderFromArray([]*schema.Message{msg}), nil
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{msg}), nil
 }
 
 func TestAgentRetrievesKnowledgeInTextAndVoice(t *testing.T) {

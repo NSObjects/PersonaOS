@@ -80,40 +80,38 @@ type httpCallingModel struct {
 	gotFailure bool
 }
 
-func (m *httpCallingModel) Generate(_ context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+func (m *httpCallingModel) Generate(_ context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
 	last := messages[len(messages)-1]
-	if last.Role == schema.Tool {
-		if last.Content == httpToolArgumentFeedback {
+	if firstToolResult(last) != nil {
+		if testMessageText(last) == httpToolArgumentFeedback {
 			m.corrected = true
-			return schema.AssistantMessage("", []schema.ToolCall{{
-				ID: "http-retry", Type: testToolCallType,
-				Function: schema.FunctionCall{Name: httpFixtureToolName, Arguments: `{"city":"上海"}`},
+			return testAssistantMessage("", []schema.FunctionToolCall{{
+				CallID: "http-retry", Name: httpFixtureToolName, Arguments: `{"city":"上海"}`,
 			}}), nil
 		}
-		if last.Content == networkFailure {
+		if testMessageText(last) == networkFailure {
 			m.gotFailure = true
-			return schema.AssistantMessage("暂时查不到天气。", nil), nil
+			return testAssistantMessage("暂时查不到天气。", nil), nil
 		}
-		m.gotResult = last.Content == httpFixtureReply
-		return schema.AssistantMessage(last.Content, nil), nil
+		m.gotResult = testMessageText(last) == httpFixtureReply
+		return testAssistantMessage(testMessageText(last), nil), nil
 	}
 	for _, info := range model.GetCommonOptions(nil, opts...).Tools {
 		if info.Name == httpFixtureToolName {
-			return schema.AssistantMessage("", []schema.ToolCall{{
-				ID: "http-call", Type: testToolCallType,
-				Function: schema.FunctionCall{Name: info.Name, Arguments: `{"city":1}`},
+			return testAssistantMessage("", []schema.FunctionToolCall{{
+				CallID: "http-call", Name: info.Name, Arguments: `{"city":1}`,
 			}}), nil
 		}
 	}
-	return schema.AssistantMessage("unavailable", nil), nil
+	return testAssistantMessage("unavailable", nil), nil
 }
 
-func (m *httpCallingModel) Stream(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *httpCallingModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err
 	}
-	return schema.StreamReaderFromArray([]*schema.Message{msg}), nil
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{msg}), nil
 }
 
 func TestAgentExecutesHTTPToolThroughEino(t *testing.T) {

@@ -31,7 +31,7 @@ type countedMemoryChatModel struct {
 	calls atomic.Int32
 }
 
-func (m *countedMemoryChatModel) Generate(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+func (m *countedMemoryChatModel) Generate(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
 	m.calls.Add(1)
 	return m.fakeChatModel.Generate(ctx, messages, opts...)
 }
@@ -57,8 +57,8 @@ func TestAgentCoreMemoryReadsCacheAndQueuesWithoutExtraction(t *testing.T) {
 		if err != nil || !out.MemoryQueued {
 			t.Fatalf("chat did not enqueue: %+v err=%v", out, err)
 		}
-		if !strings.Contains(dialog.last[0].Content, store.values[scope].Stable) ||
-			!strings.Contains(dialog.last[0].Content, store.values[scope].Dynamic) {
+		if !strings.Contains(testMessageText(dialog.last[0]), store.values[scope].Stable) ||
+			!strings.Contains(testMessageText(dialog.last[0]), store.values[scope].Dynamic) {
 			t.Fatal("published memory missing from agent instruction")
 		}
 		assertQueuedCoreExchange(t, pending.queued, scope, in, out.Reply)

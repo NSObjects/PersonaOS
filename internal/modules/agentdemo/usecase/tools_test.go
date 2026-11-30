@@ -40,37 +40,36 @@ type toolCallingModel struct {
 	sawResult bool
 }
 
-func (m *toolCallingModel) Generate(_ context.Context, messages []*schema.Message, opts ...model.Option) (*schema.Message, error) {
+func (m *toolCallingModel) Generate(_ context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
 	last := messages[len(messages)-1]
-	if last.Role == schema.Tool {
+	if firstToolResult(last) != nil {
 		var result struct {
 			UTC string `json:"utc"`
 		}
-		if err := json.Unmarshal([]byte(last.Content), &result); err != nil {
+		if err := json.Unmarshal([]byte(testMessageText(last)), &result); err != nil {
 			return nil, err
 		}
 		if _, err := time.Parse(time.RFC3339, result.UTC); err != nil {
 			return nil, err
 		}
 		m.sawResult = true
-		return schema.AssistantMessage("现在的 UTC 时间是 "+result.UTC, nil), nil
+		return testAssistantMessage("现在的 UTC 时间是 "+result.UTC, nil), nil
 	}
 	options := model.GetCommonOptions(nil, opts...)
 	if len(options.Tools) == 1 && options.Tools[0].Name == currentTimeToolName {
-		return schema.AssistantMessage("", []schema.ToolCall{{
-			ID: "time-call", Type: testToolCallType,
-			Function: schema.FunctionCall{Name: currentTimeToolName, Arguments: "{}"},
+		return testAssistantMessage("", []schema.FunctionToolCall{{
+			CallID: "time-call", Name: currentTimeToolName, Arguments: "{}",
 		}}), nil
 	}
-	return schema.AssistantMessage("当前没有可用时间工具。", nil), nil
+	return testAssistantMessage("当前没有可用时间工具。", nil), nil
 }
 
-func (m *toolCallingModel) Stream(ctx context.Context, messages []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+func (m *toolCallingModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	msg, err := m.Generate(ctx, messages, opts...)
 	if err != nil {
 		return nil, err
 	}
-	return schema.StreamReaderFromArray([]*schema.Message{msg}), nil
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{msg}), nil
 }
 
 func TestAgentExecutesPublishedToolAndReturnsResult(t *testing.T) {
