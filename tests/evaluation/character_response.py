@@ -189,7 +189,7 @@ def visible(text):
     return re.sub(r"\[[^\[\]]*\]", "", text).strip()
 
 
-def stream_request(key, model, messages, *, tools=True, text_format=None):
+def stream_request(key, model, messages, *, tools=True, text_format=None, capture_deltas=False):
     body = {"model": model, "input": messages, "tools": [TOOL], "tool_choice": "auto",
             "reasoning": {"effort": "none"}, "store": False, "stream": True}
     effort = os.environ.get("EVAL_THINKING_EFFORT", "disabled")
@@ -217,6 +217,7 @@ def stream_request(key, model, messages, *, tools=True, text_format=None):
     start = time.monotonic()
     first = first_spoken = None
     chunks = []
+    timed_deltas = []
     response = None
     try:
         with urllib.request.urlopen(req, timeout=180 if effort != "disabled" else 40) as wire:
@@ -233,6 +234,8 @@ def stream_request(key, model, messages, *, tools=True, text_format=None):
                     if delta and first is None:
                         first = round((time.monotonic() - start) * 1000)
                     chunks.append(delta)
+                    if capture_deltas and delta:
+                        timed_deltas.append((round((time.monotonic() - start) * 1000), delta))
                     if first_spoken is None:
                         candidate = re.sub(r"\[[^\]]*\]?", "", "".join(chunks)).strip()
                         if candidate:
@@ -258,7 +261,8 @@ def stream_request(key, model, messages, *, tools=True, text_format=None):
                 first_text_ms=first, first_spoken_ms=first_spoken,
                 elapsed_ms=round((time.monotonic() - start) * 1000), usage=usage,
                 reasoning_tokens=reasoning_tokens, reasoning_items=reasoning_items,
-                thinking=response.get("thinking"), reasoning=response.get("reasoning"))
+                thinking=response.get("thinking"), reasoning=response.get("reasoning"),
+                **({"timed_deltas": timed_deltas} if capture_deltas else {}))
 
 
 def evaluate(key, model, c, arm):

@@ -21,7 +21,7 @@ jobs:
       EVAL_MODEL: deepseek-flash
       EVAL_THINKING_EFFORT: disabled
       EVAL_REPLICATE: ${{ matrix.replicate }}
-      EVAL_ARMS: official_v6,official_v6_2,official_v6_3
+      PROTOCOL_ARMS: A_inline,B_codes,C_schema
       EVAL_OFFICIAL_HOLDOUT: "1"
       EVAL_V6_NEW_CASES: "1"
       EVAL_OUTPUT: official-results.jsonl
@@ -31,17 +31,17 @@ jobs:
         run: |
           python3 -m py_compile tests/evaluation/*.py
           cd tests/evaluation
-          python3 -m unittest -v test_official_speech_prompt
-      - name: Compare frozen V6 with concise V6.2 and example-guided V6.3
+          python3 -m unittest -v test_official_speech_prompt test_speech_protocol_eval
+      - name: Compare three output protocols
         run: |
           set -o pipefail
-          python3 -u tests/evaluation/character_response.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -u tests/evaluation/speech_protocol_eval.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save raw outputs and rendered prompts
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: official-speech-concise-replicate-${{ matrix.replicate }}
+          name: speech-protocol-replicate-${{ matrix.replicate }}
           path: |
-            official-results.jsonl
-            rendered-prompts.json
+            protocol-results.jsonl
+            protocol-prompts.json
           if-no-files-found: warn
