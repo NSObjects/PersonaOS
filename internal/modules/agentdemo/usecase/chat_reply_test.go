@@ -10,7 +10,7 @@ import (
 
 func TestReadAgentReplySuppressesKnownToolText(t *testing.T) {
 	call := schema.FunctionToolCall{
-		CallID: "weather-call", Name: weatherToolName, Arguments: `{"city":"上海"}`,
+		CallID: "weather-call", Name: weatherToolName, Arguments: httpFixtureCityArgs,
 	}
 	message := testAssistantMessage("我查查。", []schema.FunctionToolCall{call})
 	for _, streaming := range []bool{false, true} {

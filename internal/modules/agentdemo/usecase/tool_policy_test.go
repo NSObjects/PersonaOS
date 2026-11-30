@@ -47,7 +47,7 @@ func verifyTurnToolPolicy(t *testing.T, status int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := policyCall("first", `{"city":"上海"}`)
+	first := policyCall("first", httpFixtureCityArgs)
 	second := policyCall("second", `{ "city" : "上海" }`)
 	msg := testAssistantMessage("", []schema.FunctionToolCall{first, second})
 	results, err := node.Invoke(ctx, msg)

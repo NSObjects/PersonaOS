@@ -17,6 +17,8 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
+const httpFixtureCityArgs = `{"city":"上海"}`
+
 const httpFixtureNoArgsConfig = `{"method":"GET","input_schema":{"type":"object","properties":{}}}`
 
 const (
@@ -56,7 +58,7 @@ func TestRegistryBuildsConfiguredHTTPTool(t *testing.T) {
 	if err != nil || info.Name != resource.Code || info.Desc != resource.Description {
 		t.Fatalf("info=%+v err=%v", info, err)
 	}
-	got, err := invokable.InvokableRun(context.Background(), `{"city":"上海"}`)
+	got, err := invokable.InvokableRun(context.Background(), httpFixtureCityArgs)
 	if err != nil || got != "晴天" {
 		t.Fatalf("result=%q err=%v", got, err)
 	}
@@ -88,7 +90,7 @@ func (m *httpCallingModel) Generate(_ context.Context, messages []*schema.Agenti
 		if testMessageText(last) == httpToolArgumentFeedback {
 			m.corrected = true
 			return testAssistantMessage("", []schema.FunctionToolCall{{
-				CallID: "http-retry", Name: httpFixtureToolName, Arguments: `{"city":"上海"}`,
+				CallID: "http-retry", Name: httpFixtureToolName, Arguments: httpFixtureCityArgs,
 			}}), nil
 		}
 		if testMessageText(last) == networkFailure {
@@ -176,7 +178,7 @@ func TestHTTPToolProviderFailureReturnsFeedback(t *testing.T) {
 			}))
 			defer server.Close()
 			entry := testHTTPFailureTool(t, server.URL, server.Client())
-			got, err := entry.InvokableRun(context.Background(), `{"city":"上海"}`)
+			got, err := entry.InvokableRun(context.Background(), httpFixtureCityArgs)
 			if err != nil || got != networkFailure || calls.Load() != 1 {
 				t.Fatalf("feedback=%q err=%v calls=%d", got, err, calls.Load())
 			}
@@ -198,7 +200,7 @@ func TestHTTPToolPreservesTurnCancellation(t *testing.T) {
 	}))
 	defer server.Close()
 	entry := testHTTPFailureTool(t, server.URL, server.Client())
-	got, err := entry.InvokableRun(ctx, `{"city":"上海"}`)
+	got, err := entry.InvokableRun(ctx, httpFixtureCityArgs)
 	if !errors.Is(err, context.Canceled) || got != "" {
 		t.Fatalf("cancellation result=%q err=%v", got, err)
 	}
@@ -216,7 +218,7 @@ func TestHTTPToolClientTimeoutReturnsFeedback(t *testing.T) {
 	client := server.Client()
 	client.Timeout = 50 * time.Millisecond
 	entry := testHTTPFailureTool(t, server.URL, client)
-	got, err := entry.InvokableRun(context.Background(), `{"city":"上海"}`)
+	got, err := entry.InvokableRun(context.Background(), httpFixtureCityArgs)
 	if err != nil || got != networkFailure {
 		t.Fatalf("timeout feedback=%q err=%v", got, err)
 	}
@@ -297,7 +299,7 @@ func TestHTTPToolNoArgumentsRejectsUnexpectedFields(t *testing.T) {
 		t.Fatal("expected native Eino invokable tool")
 	}
 	ctx := context.Background()
-	for _, args := range []string{`{"arguments":{}}`, `{"city":"上海"}`} {
+	for _, args := range []string{`{"arguments":{}}`, httpFixtureCityArgs} {
 		got, err := invokable.InvokableRun(ctx, args)
 		if err != nil || got != httpToolArgumentFeedback || calls.Load() != 0 {
 			t.Fatalf("invalid args=%q result=%q calls=%d err=%v", args, got, calls.Load(), err)
