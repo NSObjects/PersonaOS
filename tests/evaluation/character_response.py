@@ -23,7 +23,7 @@ TAG_GUIDE = ("可按角色表达需要在文字中使用以下语音标签："
              "[laughs]笑声、[chuckles]轻笑、[giggles]咯咯笑、[sighs]叹气、[whispering]耳语。"
              "仅用上述英文标签，在表达转折处使用；普通话语可以不加标签。"
              "不要用标签代替回应，不机械模仿用户情绪，不重复拟声词，不解释标签。")
-ARMS = ("expressive", "response_v2", "response_v3", "official_v4", "official_v5", "official_v6", "official_v6_1")
+ARMS = ("expressive", "response_v2", "response_v3", "official_v4", "official_v5", "official_v6", "official_v6_1", "official_v6_2", "official_v6_3")
 # V1 is the unchanged first-round expressive prompt. Keep persona, tools,
 # fixtures, model and supported tags identical across the three arms.
 RESPONSE_GUIDE = (
@@ -344,6 +344,7 @@ def summarize(rows, cohort="all"):
                               trailing_direction_replies=sum(r["diagnostics"]["trailing_direction"] for r in successful),
                               exact_ok=sum(r["exact_ok"] is True for r in group),
                               exact_total=sum(r["exact_ok"] is not None for r in group),
+                              strict_protocol_ok=sum(bool(r["plain_reply"]) and r["tags_legal"] and r["tool_ok"] and not r["error"] and r["exact_ok"] is not False and not r["diagnostics"]["adjacent_directions"] and not r["diagnostics"]["trailing_direction"] and all(s["stream_matches_final"] for s in r["steps"]) for r in group),
                               protocol_ok=sum(bool(r["plain_reply"]) and r["tags_legal"] and r["tool_ok"] and not r["error"] and not r["diagnostics"]["adjacent_directions"] and all(s["stream_matches_final"] for s in r["steps"]) for r in group),
                               required_tool_ok=sum(r["tool_ok"] and not r["error"] for r in required),
                               required_tool_total=len(required),

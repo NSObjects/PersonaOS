@@ -18,6 +18,20 @@ class PromptTest(unittest.TestCase):
         self.assertTrue(cr.instruction(c, "official_v6").startswith(cr.instruction(c, "official_v5")))
         self.assertTrue(cr.instruction(c, "official_v6_1").startswith(cr.instruction(c, "official_v6")))
         self.assertEqual(p.allowed_tags("official_v6", cr.TAGS), p.allowed_tags("official_v6_1", cr.TAGS))
+    def test_concise_arms(self):
+        import re
+        c = cr.cases()[0]
+        old = p.guide("official_v6", cr.TAGS)
+        short = p.guide("official_v6_2", cr.TAGS)
+        examples = p.guide("official_v6_3", cr.TAGS)
+        self.assertLess(len(short), len(old))
+        self.assertTrue(examples.startswith(short))
+        self.assertNotEqual(short, old)
+        for arm in ("official_v6_2", "official_v6_3"):
+            self.assertEqual(p.allowed_tags(arm, cr.TAGS), p.allowed_tags("official_v6", cr.TAGS))
+            guide = p.guide(arm, cr.TAGS)
+            self.assertEqual(set(re.findall(r"\[([^\[\]]+)\]", guide)), p.DIRECTIONS | p.EVENTS)
+            self.assertEqual(cr.instruction(c, arm).split("\n【对话】")[1], guide.split("【对话】")[1])
     def test_diagnostics(self):
         allowed = p.allowed_tags("official_v5", cr.TAGS)
         self.assertEqual(p.diagnostics("[laughs][excited]好！[sad]可惜。", ["laughs","excited","sad"], allowed)["direction_switches"], 1)
