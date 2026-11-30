@@ -93,7 +93,7 @@ func verifyPolicyStreamReuse(t *testing.T, node *compose.AgenticToolsNode, first
 	}
 }
 
-func ptrToolsConfig(cfg compose.ToolsNodeConfig) *compose.AgenticToolsNodeConfig {
+func ptrToolsConfig(cfg compose.ToolsNodeConfig) *compose.ToolsNodeConfig {
 	return &cfg
 }
 

@@ -19,15 +19,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Resolve official Responses dependency and lockfile
+      - name: Verify committed dependency lockfiles
         run: |
-          go get github.com/cloudwego/eino-ext/components/model/agenticopenai@48998f2f29341edb727da4e8ff4f94e1fe84c33f
           go mod tidy
-          git diff -- go.mod go.sum
+          git diff --exit-code -- go.mod go.sum
+          go mod verify
       - name: Format migration sources
         run: |
           gofmt -w $(git ls-files '*.go')
-          git diff -- '*.go'
+          git diff --exit-code -- '*.go'
       - name: Native Agentic runtime unit tests
         run: go test -count=1 ./internal/modules/agentdemo/usecase ./internal/boot ./internal/modules/providerconfig
       - name: Build

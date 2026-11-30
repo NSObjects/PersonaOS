@@ -42,15 +42,15 @@ func TestExecutionCallbacksStream(t *testing.T) {
 		"reasoning": map[string]any{"effort": "none"}, "private_key": "secret",
 	})
 	run := h.OnStart(ctx, info, &model.AgenticCallbackInput{
-		Messages:   []*schema.AgenticMessage{schema.UserAgenticMessage("stream input")},
-		Tools:      []*schema.ToolInfo{{Name: "get_weather", Desc: "Get city weather"}},
+		Messages: []*schema.AgenticMessage{schema.UserAgenticMessage("stream input")},
+		Tools:    []*schema.ToolInfo{{Name: "get_weather", Desc: "Get city weather"}},
 	})
 	output := schema.StreamReaderFromArray([]callbacks.CallbackOutput{
 		&model.AgenticCallbackOutput{Message: testAssistantMessage("stream", nil)},
 		&model.AgenticCallbackOutput{
 			Message: &schema.AgenticMessage{Role: schema.AgenticRoleTypeAssistant,
 				ContentBlocks: []*schema.ContentBlock{schema.NewContentBlock(&schema.AssistantGenText{Text: " world"})},
-				ResponseMeta: &schema.AgenticResponseMeta{OpenAIExtension: &schemaopenai.ResponseMetaExtension{Status: "completed"}}},
+				ResponseMeta:  &schema.AgenticResponseMeta{OpenAIExtension: &schemaopenai.ResponseMetaExtension{Status: "completed"}}},
 			TokenUsage: &model.TokenUsage{TotalTokens: 5, CompletionTokensDetails: model.CompletionTokensDetails{ReasoningTokens: 2}},
 		},
 		&model.AgenticCallbackOutput{Message: &schema.AgenticMessage{ResponseMeta: &schema.AgenticResponseMeta{}}},

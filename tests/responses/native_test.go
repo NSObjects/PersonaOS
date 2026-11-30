@@ -22,14 +22,14 @@ import (
 )
 
 const (
-	badgeName = "query_device_badge"
+	badgeName  = "query_device_badge"
 	badgeValue = "RP-7391"
 )
 
 // Record only the protocol invariants, never credentials or request contents.
 type responsesTransport struct {
-	base http.RoundTripper
-	mu sync.Mutex
+	base  http.RoundTripper
+	mu    sync.Mutex
 	calls int
 }
 
@@ -38,10 +38,10 @@ func (r *responsesTransport) RoundTrip(req *http.Request) (*http.Response, error
 		return nil, fmt.Errorf("unexpected model endpoint: %s", req.URL.Path)
 	}
 	var body struct {
-		Store *bool `json:"store"`
-		PreviousID string `json:"previous_response_id"`
+		Store        *bool           `json:"store"`
+		PreviousID   string          `json:"previous_response_id"`
 		Conversation json.RawMessage `json:"conversation"`
-		Reasoning struct {
+		Reasoning    struct {
 			Effort string `json:"effort"`
 		} `json:"reasoning"`
 	}
@@ -49,7 +49,9 @@ func (r *responsesTransport) RoundTrip(req *http.Request) (*http.Response, error
 		return nil, errors.New("missing replayable request body")
 	}
 	reader, err := req.GetBody()
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer reader.Close()
 	if err := json.NewDecoder(reader).Decode(&body); err != nil {
 		return nil, errors.New("invalid Responses request body")
@@ -75,8 +77,8 @@ type badgeTool struct {
 
 func (b *badgeTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{
-		Name: badgeName,
-		Desc: "查询设备专属徽章的真实编号，用户询问时必须调用。",
+		Name:        badgeName,
+		Desc:        "查询设备专属徽章的真实编号，用户询问时必须调用。",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{}),
 	}, nil
 }
@@ -99,22 +101,26 @@ func newLiveModel(t *testing.T, ctx context.Context) (model.AgenticModel, *respo
 	timeout, retries, store := 40*time.Second, 0, false
 	transport := &responsesTransport{base: http.DefaultTransport}
 	mdl, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
-		APIKey: key,
-		BaseURL: "https://api.deepseek.com",
-		Model: "deepseek-flash",
-		Timeout: &timeout,
-		MaxRetries: &retries,
-		Store: &store,
-		HTTPClient: &http.Client{Transport: transport},
+		APIKey:      key,
+		BaseURL:     "https://api.deepseek.com",
+		Model:       "deepseek-flash",
+		Timeout:     &timeout,
+		MaxRetries:  &retries,
+		Store:       &store,
+		HTTPClient:  &http.Client{Transport: transport},
 		ExtraFields: map[string]any{"reasoning": map[string]any{"effort": "none"}},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return mdl, transport
 }
 
 func textOf(msg *schema.AgenticMessage) string {
 	var text strings.Builder
-	if msg == nil { return "" }
+	if msg == nil {
+		return ""
+	}
 	for _, block := range msg.ContentBlocks {
 		if block != nil && block.AssistantGenText != nil {
 			text.WriteString(block.AssistantGenText.Text)
@@ -133,7 +139,9 @@ func TestNativeResponses(t *testing.T) {
 			schema.SystemAgenticMessage("用中文简短回答。"),
 			schema.UserAgenticMessage("你好！"),
 		})
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		if strings.TrimSpace(textOf(msg)) == "" || transport.count() != 1 {
 			t.Fatal("expected one stateless Responses request with a nonempty reply")
 		}
@@ -142,18 +150,20 @@ func TestNativeResponses(t *testing.T) {
 	t.Run("stream_tool_loop", func(t *testing.T) {
 		badge := &badgeTool{}
 		agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
-			Name: "responses_probe",
-			Description: "PersonaOS native Responses migration probe",
-			Instruction: "需要查询设备专属徽章编号时先调用工具，再依据结果回答。不要编造。用中文自然简短地回答。",
-			Model: mdl,
+			Name:          "responses_probe",
+			Description:   "PersonaOS native Responses migration probe",
+			Instruction:   "需要查询设备专属徽章编号时先调用工具，再依据结果回答。不要编造。用中文自然简短地回答。",
+			Model:         mdl,
 			MaxIterations: 4,
 			ToolsConfig: adk.ToolsConfig{ToolsNodeConfig: compose.ToolsNodeConfig{
 				Tools: []tool.BaseTool{badge},
 			}},
 		})
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{
-			Agent: agent,
+			Agent:           agent,
 			EnableStreaming: true,
 		})
 		before := transport.count()
@@ -162,16 +172,24 @@ func TestNativeResponses(t *testing.T) {
 		var reply string
 		for {
 			event, ok := iter.Next()
-			if !ok { break }
-			if event.Err != nil { t.Fatal(event.Err) }
-			if event.Output == nil || event.Output.MessageOutput == nil { continue }
+			if !ok {
+				break
+			}
+			if event.Err != nil {
+				t.Fatal(event.Err)
+			}
+			if event.Output == nil || event.Output.MessageOutput == nil {
+				continue
+			}
 			msg, err := event.Output.MessageOutput.GetMessage()
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			if value := textOf(msg); value != "" {
 				reply = value
 			}
 		}
-		calls := transport.count()-before
+		calls := transport.count() - before
 		if badge.calls.Load() != 1 || calls != 2 || !strings.Contains(reply, badgeValue) {
 			t.Fatalf("native tool loop: model_calls=%d tool_calls=%d reply=%q", calls, badge.calls.Load(), reply)
 		}
