@@ -1,0 +1,34 @@
+name: Responses migration validation
+on:
+  push:
+    branches:
+      - feat/responses-native-runtime
+    paths-ignore:
+      - 'tests/responses/**'
+      - '.github/workflows/responses-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Resolve official Responses dependency and lockfile
+        run: |
+          go get github.com/cloudwego/eino-ext/components/model/agenticopenai@48998f2f29341edb727da4e8ff4f94e1fe84c33f
+          go mod tidy
+          git diff -- go.mod go.sum
+      - name: Format migration sources
+        run: |
+          gofmt -w $(git ls-files '*.go')
+          git diff -- '*.go'
+      - name: Native Agentic runtime unit tests
+        run: go test -count=1 ./internal/modules/agentdemo/usecase ./internal/boot ./internal/modules/providerconfig
+      - name: Build
+        run: go build ./...

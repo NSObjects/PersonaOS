@@ -36,23 +36,25 @@ func (toolProbeConfig) Get(context.Context, int64) (domain.PublishedDeviceConfig
 }
 
 type toolProbeRequest struct {
-	Thinking   *bool           `json:"enable_thinking"`
+	Reasoning struct {
+		Effort string `json:"effort"`
+	} `json:"reasoning"`
+	Store      *bool           `json:"store"`
 	Stream     bool            `json:"stream"`
 	ToolChoice json.RawMessage `json:"tool_choice"`
 	Tools      []struct {
-		Function struct {
-			Name       string `json:"name"`
-			Parameters struct {
-				Type       string                     `json:"type"`
-				Properties map[string]json.RawMessage `json:"properties"`
-			} `json:"parameters"`
-		} `json:"function"`
+		Type       string `json:"type"`
+		Name       string `json:"name"`
+		Parameters struct {
+			Type       string                     `json:"type"`
+			Properties map[string]json.RawMessage `json:"properties"`
+		} `json:"parameters"`
 	} `json:"tools"`
-	Messages []struct {
-		Role       string `json:"role"`
-		Content    string `json:"content"`
-		ToolCallID string `json:"tool_call_id"`
-	} `json:"messages"`
+	Input []struct {
+		Type   string          `json:"type"`
+		CallID string          `json:"call_id"`
+		Output json.RawMessage `json:"output"`
+	} `json:"input"`
 }
 
 func writeProbeChunks(t *testing.T, w http.ResponseWriter, chunks ...string) {
@@ -63,9 +65,6 @@ func writeProbeChunks(t *testing.T, w http.ResponseWriter, chunks ...string) {
 			t.Error(err)
 			return
 		}
-	}
-	if _, err := fmt.Fprint(w, "data: [DONE]\n\n"); err != nil {
-		t.Error(err)
 	}
 }
 
@@ -78,32 +77,23 @@ func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if body.Thinking == nil || *body.Thinking || !body.Stream {
-			t.Error("expected streamed request with explicitly disabled thinking")
+		if r.URL.Path != "/responses" || body.Reasoning.Effort != "none" || body.Store == nil || *body.Store || !body.Stream {
+			t.Error("expected stateless streamed Responses request with reasoning disabled")
 		}
 		switch calls.Add(1) {
 		case 1:
 			assertProbeToolSchema(t, body)
-			if choice := string(body.ToolChoice); choice != `"auto"` {
-				t.Errorf("unexpected initial tool choice: %s", choice)
-			}
 			writeProbeChunks(t, w,
-				`{"id":"first","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"`+probeCallID+`","type":"function","function":{"name":"`+probeToolName+`","arguments":"{}"}}]}}]}`,
-				`{"id":"first","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+				`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"`+probeCallID+`","name":"`+probeToolName+`","arguments":"","status":"in_progress"}}`,
+				`{"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_1","delta":"{}"}`,
+				`{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"`+probeCallID+`","name":"`+probeToolName+`","arguments":"{}","status":"completed"}}`,
+				`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`,
 			)
 		case 2:
-			if len(body.Messages) == 0 {
-				t.Error("model follow-up has no messages")
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			last := body.Messages[len(body.Messages)-1]
-			if last.Role != "tool" || last.Content != probeToolResult || last.ToolCallID != probeCallID {
-				t.Errorf("tool result was not returned to model: %+v", last)
-			}
+			assertProbeResult(t, body)
 			writeProbeChunks(t, w,
-				`{"id":"second","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"`+probeToolResult+`"}}]}`,
-				`{"id":"second","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+				`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"`+probeToolResult+`"}`,
+				`{"type":"response.completed","response":{"id":"resp_2","status":"completed","output":[]}}`,
 			)
 		default:
 			t.Error("unexpected additional model invocation")
@@ -114,13 +104,24 @@ func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
 
 func assertProbeToolSchema(t *testing.T, body toolProbeRequest) {
 	t.Helper()
-	if len(body.Tools) != 1 || body.Tools[0].Function.Name != probeToolName {
-		t.Fatalf("unexpected tools: %+v", body.Tools)
+	if len(body.Tools) != 1 || body.Tools[0].Name != probeToolName || body.Tools[0].Type != "function" {
+		t.Errorf("unexpected tools: %+v", body.Tools)
+		return
 	}
-	params := body.Tools[0].Function.Parameters
-	if params.Type != "object" || len(params.Properties) != 0 {
-		t.Errorf("expected explicit empty object parameters: %+v", params)
+	params := body.Tools[0].Parameters
+	if params.Type != "object" || len(params.Properties) != 0 || string(body.ToolChoice) != `"auto"` {
+		t.Errorf("unexpected tool schema or choice: %+v %s", params, body.ToolChoice)
 	}
+}
+
+func assertProbeResult(t *testing.T, body toolProbeRequest) {
+	t.Helper()
+	for _, item := range body.Input {
+		if item.Type == "function_call_output" && item.CallID == probeCallID && strings.Contains(string(item.Output), probeToolResult) {
+			return
+		}
+	}
+	t.Errorf("missing correlated function_call_output: %+v", body.Input)
 }
 
 func TestNonThinkingStreamToolCalling(t *testing.T) {
@@ -138,7 +139,7 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 		"PERSONAOS_LLM_API_KEY":          "fixture-key",
 		"PERSONAOS_LLM_MODEL":            "fixture-model",
 		"PERSONAOS_LLM_BASE_URL":         modelServer.URL,
-		providerconfig.EnvLLMExtraFields: `{"enable_thinking":false}`,
+		providerconfig.EnvLLMExtraFields: responseReasoningOff,
 	}
 	chat := agentdemo.NewChatUsecase(toolProbeConfig{}, nil).
 		WithRuntimeResolver(func(ctx context.Context) (agentdemo.ChatRuntime, error) {
@@ -181,7 +182,7 @@ func assertProbeTrace(t *testing.T, events []agentdemo.ExecutionEvent) {
 	for _, event := range events {
 		if event.Kind == "model" && event.Phase == "start" {
 			modelStarts++
-			if !strings.Contains(event.Input, "Configured enable_thinking: false") || !strings.Contains(event.Input, probeToolName) {
+			if !strings.Contains(event.Input, "Configured reasoning.effort: none") || !strings.Contains(event.Input, probeToolName) {
 				t.Errorf("missing pinned model configuration: %q", event.Input)
 			}
 		}

@@ -253,9 +253,9 @@ def stream_reply(payload, output, *, tool_feedback=None, expect_no_tools=False):
         assert not any(item["kind"] == "tool" for item in traces), traces
     models = [item for item in traces if item["kind"] == "model" and item["phase"] == "end"]
     configured = json.loads(os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS") or "{}")
-    if configured.get("enable_thinking") is False:
+    if configured.get("reasoning", {}).get("effort") == "none":
         starts = [item for item in traces if item["kind"] == "model" and item["phase"] == "start"]
-        assert starts and all("Configured enable_thinking: false" in item.get("input", "")
+        assert starts and all("Configured reasoning.effort: none" in item.get("input", "")
                               for item in starts), starts
         print("PASS: non-thinking configuration observed on every model request", flush=True)
     print(f"Voice metrics: first bytes={first_ms} ms; first playable page={first_playable_ms} ms; "
@@ -465,8 +465,8 @@ def main():
     print("PASS: document upload creates new immutable version; active snapshot changes only on apply", flush=True)
 
 
-    if json.loads(os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS") or "{}").get("enable_thinking") is not False:
-        print("Non-thinking mode NOT VALIDATED: configure enable_thinking=false for a supported model.", flush=True)
+    if json.loads(os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS") or "{}").get("reasoning", {}).get("effort") != "none":
+        print("Non-thinking mode NOT VALIDATED: configure reasoning.effort=none for a supported model.", flush=True)
 
     print("PASS: authenticated Opus ASR → streaming Eino → duplex Opus TTS; "
           "decoded audio and MySQL memory recall verified.", flush=True)
