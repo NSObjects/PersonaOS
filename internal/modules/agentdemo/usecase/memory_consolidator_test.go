@@ -63,13 +63,13 @@ type consolidationModelStub struct {
 	calls  int
 }
 
-func (m *consolidationModelStub) Generate(_ context.Context, messages []*schema.Message, _ ...model.Option) (*schema.Message, error) {
+func (m *consolidationModelStub) Generate(_ context.Context, messages []*schema.AgenticMessage, _ ...model.Option) (*schema.AgenticMessage, error) {
 	m.calls++
 	m.last = messages
 	if m.err != nil {
 		return nil, m.err
 	}
-	return schema.AssistantMessage(m.result, nil), nil
+	return testAssistantMessage(m.result, nil), nil
 }
 
 func consolidationFixture() *consolidationStoreStub {

@@ -9,17 +9,16 @@ import (
 )
 
 func TestReadAgentReplySuppressesKnownToolText(t *testing.T) {
-	call := schema.ToolCall{
-		ID: "weather-call", Type: testToolCallType,
-		Function: schema.FunctionCall{Name: weatherToolName, Arguments: `{"city":"上海"}`},
+	call := schema.FunctionToolCall{
+		CallID: "weather-call", Name: weatherToolName, Arguments: `{"city":"上海"}`,
 	}
-	message := schema.AssistantMessage("我查查。", []schema.ToolCall{call})
+	message := testAssistantMessage("我查查。", []schema.FunctionToolCall{call})
 	for _, streaming := range []bool{false, true} {
-		output := &adk.MessageVariant{Role: schema.Assistant, IsStreaming: streaming, Message: message}
+		output := &adk.TypedMessageVariant[*schema.AgenticMessage]{AgenticRole: schema.AgenticRoleTypeAssistant, IsStreaming: streaming, Message: message}
 		if streaming {
 			output.Message = nil
-			output.MessageStream = schema.StreamReaderFromArray([]*schema.Message{
-				message, schema.AssistantMessage("等一下。", nil),
+			output.MessageStream = schema.StreamReaderFromArray([]*schema.AgenticMessage{
+				message, testAssistantMessage("等一下。", nil),
 			})
 		}
 		reply, err := readAgentReply(output, func(delta string) error {
@@ -33,16 +32,15 @@ func TestReadAgentReplySuppressesKnownToolText(t *testing.T) {
 }
 
 func TestReadAgentStreamPreservesAlreadyEmittedText(t *testing.T) {
-	call := schema.ToolCall{
-		ID: "late-call", Type: testToolCallType,
-		Function: schema.FunctionCall{Name: weatherToolName, Arguments: `{"city":"北京"}`},
+	call := schema.FunctionToolCall{
+		CallID: "late-call", Name: weatherToolName, Arguments: `{"city":"北京"}`,
 	}
-	output := &adk.MessageVariant{
-		Role: schema.Assistant, IsStreaming: true,
-		MessageStream: schema.StreamReaderFromArray([]*schema.Message{
-			schema.AssistantMessage("先看看。", nil),
-			schema.AssistantMessage("", []schema.ToolCall{call}),
-			schema.AssistantMessage("不应继续朗读。", nil),
+	output := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+		AgenticRole: schema.AgenticRoleTypeAssistant, IsStreaming: true,
+		MessageStream: schema.StreamReaderFromArray([]*schema.AgenticMessage{
+			testAssistantMessage("先看看。", nil),
+			testAssistantMessage("", []schema.FunctionToolCall{call}),
+			testAssistantMessage("不应继续朗读。", nil),
 		}),
 	}
 	var emitted strings.Builder
@@ -56,11 +54,11 @@ func TestReadAgentStreamPreservesAlreadyEmittedText(t *testing.T) {
 }
 
 func TestReadAgentStreamEmitsNormalChunksSeparately(t *testing.T) {
-	output := &adk.MessageVariant{
-		Role: schema.Assistant, IsStreaming: true,
-		MessageStream: schema.StreamReaderFromArray([]*schema.Message{
-			schema.AssistantMessage(streamTestMessage, nil),
-			schema.AssistantMessage("呀！", nil),
+	output := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+		AgenticRole: schema.AgenticRoleTypeAssistant, IsStreaming: true,
+		MessageStream: schema.StreamReaderFromArray([]*schema.AgenticMessage{
+			testAssistantMessage(streamTestMessage, nil),
+			testAssistantMessage("呀！", nil),
 		}),
 	}
 	var chunks []string

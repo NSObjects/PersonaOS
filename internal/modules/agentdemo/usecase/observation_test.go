@@ -11,6 +11,7 @@ import (
 	"github.com/cloudwego/eino/components"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
+	schemaopenai "github.com/cloudwego/eino/schema/openai"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
@@ -36,30 +37,30 @@ func TestExecutionCallbacksStream(t *testing.T) {
 	var events []ExecutionEvent
 	ctx := WithExecutionObserver(context.Background(), func(event ExecutionEvent) { events = append(events, event) })
 	h := &executionCallbacks{observer: observerFrom(ctx)}
-	info := &callbacks.RunInfo{Type: "fake", Component: components.ComponentOfChatModel}
+	info := &callbacks.RunInfo{Type: "fake", Component: components.ComponentOfAgenticModel}
 	ObserveConfiguredModelOptions(ctx, map[string]any{
-		"enable_thinking": false, "reasoning_effort": "low", "private_key": "secret",
+		"reasoning": map[string]any{"effort": "none"}, "private_key": "secret",
 	})
-	choice := schema.ToolChoiceAllowed
-	run := h.OnStart(ctx, info, &model.CallbackInput{
-		Messages:   []*schema.Message{schema.UserMessage("stream input")},
+	run := h.OnStart(ctx, info, &model.AgenticCallbackInput{
+		Messages:   []*schema.AgenticMessage{schema.UserAgenticMessage("stream input")},
 		Tools:      []*schema.ToolInfo{{Name: "get_weather", Desc: "Get city weather"}},
-		ToolChoice: &choice,
 	})
 	output := schema.StreamReaderFromArray([]callbacks.CallbackOutput{
-		&model.CallbackOutput{Message: schema.AssistantMessage("stream", nil)},
-		&model.CallbackOutput{
-			Message:    &schema.Message{Content: " world", ResponseMeta: &schema.ResponseMeta{FinishReason: "stop"}},
+		&model.AgenticCallbackOutput{Message: testAssistantMessage("stream", nil)},
+		&model.AgenticCallbackOutput{
+			Message: &schema.AgenticMessage{Role: schema.AgenticRoleTypeAssistant,
+				ContentBlocks: []*schema.ContentBlock{schema.NewContentBlock(&schema.AssistantGenText{Text: " world"})},
+				ResponseMeta: &schema.AgenticResponseMeta{OpenAIExtension: &schemaopenai.ResponseMetaExtension{Status: "completed"}}},
 			TokenUsage: &model.TokenUsage{TotalTokens: 5, CompletionTokensDetails: model.CompletionTokensDetails{ReasoningTokens: 2}},
 		},
-		&model.CallbackOutput{Message: &schema.Message{ResponseMeta: &schema.ResponseMeta{}}},
+		&model.AgenticCallbackOutput{Message: &schema.AgenticMessage{ResponseMeta: &schema.AgenticResponseMeta{}}},
 	})
 	h.OnEndWithStreamOutput(run, info, output)
 	h.streams.Wait()
 	if len(events) != 3 || events[1].Phase != executionFirst || events[1].ID != events[0].ID || events[2].Output != "stream world" || events[2].Usage == nil || events[2].Usage.TotalTokens != 5 {
 		t.Fatalf("events=%+v, want complete streamed response and usage", events)
 	}
-	for _, expected := range []string{"1 messages, 1 tools", "get_weather", "Get city weather", "Eino tool_choice: allowed", "Configured enable_thinking: false", "Configured reasoning_effort: low"} {
+	for _, expected := range []string{"1 messages, 1 tools", "get_weather", "Get city weather", "Configured reasoning.effort: none"} {
 		if !strings.Contains(events[0].Input, expected) {
 			t.Fatalf("missing %q in %q", expected, events[0].Input)
 		}

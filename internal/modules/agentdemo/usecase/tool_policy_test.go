@@ -16,10 +16,9 @@ import (
 
 const policyEmptyArgs = "{}"
 
-func policyCall(id, args string) schema.ToolCall {
-	return schema.ToolCall{
-		ID: id, Type: testToolCallType,
-		Function: schema.FunctionCall{Name: httpFixtureToolName, Arguments: args},
+func policyCall(id, args string) schema.FunctionToolCall {
+	return schema.FunctionToolCall{
+		CallID: id, Name: httpFixtureToolName, Arguments: args,
 	}
 }
 
@@ -44,13 +43,13 @@ func verifyTurnToolPolicy(t *testing.T, status int) {
 	}))
 	defer server.Close()
 	tools := []tool.BaseTool{testHTTPFailureTool(t, server.URL, server.Client())}
-	node, err := compose.NewToolNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
+	node, err := compose.NewAgenticToolsNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := policyCall("first", `{"city":"上海"}`)
 	second := policyCall("second", `{ "city" : "上海" }`)
-	msg := schema.AssistantMessage("", []schema.ToolCall{first, second})
+	msg := testAssistantMessage("", []schema.FunctionToolCall{first, second})
 	results, err := node.Invoke(ctx, msg)
 	expected := httpFixtureReply
 	if status != http.StatusOK {
@@ -60,41 +59,41 @@ func verifyTurnToolPolicy(t *testing.T, status int) {
 		t.Fatalf("results=%v calls=%d err=%v", results, calls.Load(), err)
 	}
 	for i, result := range results {
-		if result.Content != expected || result.ToolCallID != msg.ToolCalls[i].ID {
+		if testMessageText(result) != expected || firstToolResult(result) == nil || firstToolResult(result).CallID != []schema.FunctionToolCall{first, second}[i].CallID {
 			t.Fatalf("unexpected tool result: %+v", result)
 		}
 	}
 	verifyPolicyStreamReuse(t, node, first, expected, &calls)
 
-	_, err = node.Invoke(ctx, schema.AssistantMessage("", []schema.ToolCall{policyCall("other", `{"city":"北京"}`)}))
+	_, err = node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("other", `{"city":"北京"}`)}))
 	if err != nil || calls.Load() != 2 {
 		t.Fatalf("distinct query calls=%d err=%v", calls.Load(), err)
 	}
-	fresh, err := compose.NewToolNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
+	fresh, err := compose.NewAgenticToolsNode(ctx, ptrToolsConfig(newDemoToolsConfig(tools)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fresh.Invoke(ctx, schema.AssistantMessage("", []schema.ToolCall{first}))
+	_, err = fresh.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{first}))
 	if err != nil || calls.Load() != 3 {
 		t.Fatalf("new turn calls=%d err=%v", calls.Load(), err)
 	}
 }
 
-func verifyPolicyStreamReuse(t *testing.T, node *compose.ToolsNode, first schema.ToolCall, expected string, calls *atomic.Int32) {
+func verifyPolicyStreamReuse(t *testing.T, node *compose.AgenticToolsNode, first schema.FunctionToolCall, expected string, calls *atomic.Int32) {
 	t.Helper()
 	ctx := context.Background()
-	stream, err := node.Stream(ctx, schema.AssistantMessage("", []schema.ToolCall{policyCall("third", first.Function.Arguments)}))
+	stream, err := node.Stream(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("third", first.Arguments)}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stream.Close()
 	chunk, err := stream.Recv()
-	if err != nil || len(chunk) != 1 || chunk[0].Content != expected || chunk[0].ToolCallID != "third" || calls.Load() != 1 {
+	if err != nil || len(chunk) != 1 || testMessageText(chunk[0]) != expected || firstToolResult(chunk[0]) == nil || firstToolResult(chunk[0]).CallID != "third" || calls.Load() != 1 {
 		t.Fatalf("stream=%v calls=%d err=%v", chunk, calls.Load(), err)
 	}
 }
 
-func ptrToolsConfig(cfg compose.ToolsNodeConfig) *compose.ToolsNodeConfig {
+func ptrToolsConfig(cfg compose.ToolsNodeConfig) *compose.AgenticToolsNodeConfig {
 	return &cfg
 }
 

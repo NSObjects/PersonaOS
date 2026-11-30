@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	testToolCallType  = "function"
 	testCharacterName = "角色"
 )
 
