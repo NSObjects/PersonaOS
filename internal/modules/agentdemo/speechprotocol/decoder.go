@@ -17,7 +17,7 @@ const (
 
 // Token carries either literal UTF-8 text or an allowlisted control name.
 type Token struct {
-	Kind Kind
+	Kind  Kind
 	Value string
 }
 
@@ -25,13 +25,13 @@ type Token struct {
 type Issue string
 
 const (
-	UnknownCode Issue = "unknown_code"
-	MalformedCode Issue = "malformed_code"
-	IncompleteCode Issue = "incomplete_code"
-	UnsupportedReset Issue = "unsupported_reset"
+	UnknownCode       Issue = "unknown_code"
+	MalformedCode     Issue = "malformed_code"
+	IncompleteCode    Issue = "incomplete_code"
+	UnsupportedReset  Issue = "unsupported_reset"
 	AdjacentDirection Issue = "adjacent_direction"
 	TrailingDirection Issue = "trailing_direction"
-	PendingLimit Issue = "pending_limit"
+	PendingLimit      Issue = "pending_limit"
 )
 
 // The IDs are the frozen B-framed experiment vocabulary: never reorder.
@@ -57,11 +57,11 @@ const maxPending = 256
 // brackets remain literal text. Invalid controls are diagnosed and omitted,
 // not spoken or translated into another emotion.
 type Decoder struct {
-	prefix string
-	pending []Token
+	prefix       string
+	pending      []Token
 	pendingBytes int
-	active bool
-	closed bool
+	active       bool
+	closed       bool
 }
 
 // Write returns newly available tokens, in order, and any protocol issues.

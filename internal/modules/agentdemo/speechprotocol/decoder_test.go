@@ -37,9 +37,9 @@ func TestVocabulary(t *testing.T) {
 		t.Fatal("wrong vocabulary size")
 	}
 	want := map[string]string{
-		"01":"angry", "05":"excited", "08":"happy", "13":"sarcastic",
-		"16":"surprised", "17":"tired", "19":"whispering",
-		"20":"chuckles", "21":"clears throat", "28":"laughs", "31":"sighs", "36":"yawns",
+		"01": "angry", "05": "excited", "08": "happy", "13": "sarcastic",
+		"16": "surprised", "17": "tired", "19": "whispering",
+		"20": "chuckles", "21": "clears throat", "28": "laughs", "31": "sighs", "36": "yawns",
 	}
 	for code, name := range want {
 		tokens, issues := decode("@{" + code + "}好")
@@ -52,8 +52,8 @@ func TestVocabulary(t *testing.T) {
 func TestChunkBoundaries(t *testing.T) {
 	raw := "@{19}嘘。@{16}是你！@{28} demo@example.com 数组[0] @@{08} @@@@"
 	want := []Token{
-		{Direction,"whispering"}, {Text,"嘘。"}, {Direction,"surprised"},
-		{Text,"是你！"}, {Event,"laughs"}, {Text," demo@example.com 数组[0] @{08} @@"},
+		{Direction, "whispering"}, {Text, "嘘。"}, {Direction, "surprised"},
+		{Text, "是你！"}, {Event, "laughs"}, {Text, " demo@example.com 数组[0] @{08} @@"},
 	}
 	for i := 0; i <= len(raw); i++ {
 		tokens, issues := decode(raw[:i], raw[i:])
@@ -73,9 +73,9 @@ func TestChunkBoundaries(t *testing.T) {
 
 func TestLiteralText(t *testing.T) {
 	for raw, want := range map[string]string{
-		"demo@example.com":"demo@example.com", "数组[0]":"数组[0]",
-		"[happy]":"[happy]", "@123456":"@123456", "@@{08}":"@{08}",
-		"@@@@":"@@", "@":"@", "普通文本":"普通文本",
+		"demo@example.com": "demo@example.com", "数组[0]": "数组[0]",
+		"[happy]": "[happy]", "@123456": "@123456", "@@{08}": "@{08}",
+		"@@@@": "@@", "@": "@", "普通文本": "普通文本",
 	} {
 		tokens, issues := decode(raw)
 		if len(issues) != 0 || Plain(tokens) != want {
@@ -91,16 +91,16 @@ func TestLiteralText(t *testing.T) {
 
 func TestRecover(t *testing.T) {
 	for _, tc := range []struct{
-		raw string
+		raw   string
 		plain string
 		issue Issue
 	}{
-		{"前@{99}后","前后",UnknownCode},
-		{"前@{8}后","前后",MalformedCode},
-		{"前@{08","前",IncompleteCode},
-		{"前@{08}","前",TrailingDirection},
-		{"@{08}@{05}好","好",AdjacentDirection},
-		{"@{08}好@{00}继续","好继续",UnsupportedReset},
+		{"前@{99}后", "前后", UnknownCode},
+		{"前@{8}后", "前后", MalformedCode},
+		{"前@{08", "前", IncompleteCode},
+		{"前@{08}", "前", TrailingDirection},
+		{"@{08}@{05}好", "好", AdjacentDirection},
+		{"@{08}好@{00}继续", "好继续", UnsupportedReset},
 	} {
 		tokens, issues := decode(tc.raw)
 		if !reflect.DeepEqual(issues, []Issue{tc.issue}) || Plain(tokens) != tc.plain {
@@ -120,7 +120,7 @@ func TestDirectionWaitsForSpeech(t *testing.T) {
 		t.Fatalf("premature control: %#v %#v", tokens, issues)
 	}
 	tokens, issues = d.Finish()
-	if !reflect.DeepEqual(tokens, []Token{{Text,"  "},{Event,"sighs"}}) || !reflect.DeepEqual(issues, []Issue{TrailingDirection}) {
+	if !reflect.DeepEqual(tokens, []Token{{Text, "  "},{Event, "sighs"}}) || !reflect.DeepEqual(issues, []Issue{TrailingDirection}) {
 		t.Fatalf("finish: %#v %#v", tokens, issues)
 	}
 }
