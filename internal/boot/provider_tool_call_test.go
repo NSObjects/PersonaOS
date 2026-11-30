@@ -77,7 +77,7 @@ func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if r.URL.Path != "/responses" || body.Reasoning.Effort != "none" || body.Store == nil || *body.Store || !body.Stream {
+		if r.URL.Path != "/responses" || body.Reasoning.Effort != responseReasoningNone || body.Store == nil || *body.Store || !body.Stream {
 			t.Error("expected stateless streamed Responses request with reasoning disabled")
 		}
 		switch calls.Add(1) {

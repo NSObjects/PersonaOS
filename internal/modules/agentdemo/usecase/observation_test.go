@@ -48,9 +48,11 @@ func TestExecutionCallbacksStream(t *testing.T) {
 	output := schema.StreamReaderFromArray([]callbacks.CallbackOutput{
 		&model.AgenticCallbackOutput{Message: testAssistantMessage("stream", nil)},
 		&model.AgenticCallbackOutput{
-			Message: &schema.AgenticMessage{Role: schema.AgenticRoleTypeAssistant,
+			Message: &schema.AgenticMessage{
+				Role:          schema.AgenticRoleTypeAssistant,
 				ContentBlocks: []*schema.ContentBlock{schema.NewContentBlock(&schema.AssistantGenText{Text: " world"})},
-				ResponseMeta:  &schema.AgenticResponseMeta{OpenAIExtension: &schemaopenai.ResponseMetaExtension{Status: "completed"}}},
+				ResponseMeta:  &schema.AgenticResponseMeta{OpenAIExtension: &schemaopenai.ResponseMetaExtension{Status: schemaopenai.ResponseStatusCompleted}},
+			},
 			TokenUsage: &model.TokenUsage{TotalTokens: 5, CompletionTokensDetails: model.CompletionTokensDetails{ReasoningTokens: 2}},
 		},
 		&model.AgenticCallbackOutput{Message: &schema.AgenticMessage{ResponseMeta: &schema.AgenticResponseMeta{}}},

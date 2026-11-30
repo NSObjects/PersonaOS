@@ -3,6 +3,7 @@ package boot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,10 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/providerconfig"
 )
 
-const responseReasoningOff = `{"reasoning":{"effort":"none"}}`
+const (
+	responseReasoningNone = "none"
+	responseReasoningOff  = `{"reasoning":{"effort":"none"}}`
+)
 
 func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 	const modelName = "test-model"
@@ -24,8 +28,8 @@ func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		reasoning, _ := body["reasoning"].(map[string]any)
-		if r.URL.Path != "/responses" || reasoning["effort"] != "none" || body["stream"] != true ||
+		reasoning, ok := body["reasoning"].(map[string]any)
+		if !ok || r.URL.Path != "/responses" || reasoning["effort"] != responseReasoningNone || body["stream"] != true ||
 			body["model"] != modelName || body["store"] != false || body["previous_response_id"] != nil ||
 			body["conversation"] != nil || body["messages"] != nil || body["input"] == nil {
 			t.Errorf("unexpected Responses request: %v", body)
@@ -48,7 +52,7 @@ func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	reasoning, ok := extra["reasoning"].(map[string]any)
-	if !ok || reasoning["effort"] != "none" {
+	if !ok || reasoning["effort"] != responseReasoningNone {
 		t.Fatalf("model options not preserved: %v", extra)
 	}
 	stream, err := mdl.Stream(ctx, []*schema.AgenticMessage{schema.UserAgenticMessage("hi")})
@@ -63,7 +67,7 @@ func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 	}
 	for {
 		_, err := stream.Recv()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

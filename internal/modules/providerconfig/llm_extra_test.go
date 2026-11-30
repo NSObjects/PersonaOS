@@ -2,7 +2,7 @@ package providerconfig
 
 import "testing"
 
-const testThinkingOff = `{"enable_thinking":false}`
+const testThinkingOff = `{"reasoning":{"effort":"none"}}`
 
 func TestLLMExtraFields(t *testing.T) {
 	service, ok := Lookup("llm")
@@ -15,20 +15,13 @@ func TestLLMExtraFields(t *testing.T) {
 	}
 	view := service.Project(values, "database")
 	fields, err := ParseLLMExtraFields(view.Values[FieldLLMExtraFields])
-	if err != nil || fields["enable_thinking"] != false {
-		t.Fatalf("thinking option=%v err=%v", fields, err)
+	reasoning, ok := fields["reasoning"].(map[string]any)
+	if err != nil || !ok || reasoning["effort"] != "none" {
+		t.Fatalf("reasoning option=%v err=%v", fields, err)
 	}
 	cleared, err := service.Merge(values, Values{FieldLLMExtraFields: ""})
 	if err != nil || cleared[FieldLLMExtraFields] != "" {
 		t.Fatal("explicit clear failed")
-	}
-	responses, err := ParseLLMExtraFields(`{"reasoning":{"effort":"none"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reasoning, ok := responses["reasoning"].(map[string]any)
-	if !ok || reasoning["effort"] != "none" {
-		t.Fatalf("invalid Responses reasoning configuration: %v", responses)
 	}
 	for _, raw := range []string{"", "{}"} {
 		if _, err := ParseLLMExtraFields(raw); err != nil {

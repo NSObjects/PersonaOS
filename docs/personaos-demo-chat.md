@@ -18,7 +18,7 @@ PERSONAOS_LLM_BASE_URL=<responses-api-base-url>
 PERSONAOS_LLM_EXTRA_FIELDS='{"reasoning":{"effort":"none"}}'
 ```
 
-`PERSONAOS_LLM_EXTRA_FIELDS` 是可选的单行 JSON 对象；例如支持 Responses `reasoning.effort` 的模型可设置 `{"reasoning":{"effort":"none"}}` 关闭思考，其他厂商按其 Responses API 文档填写。旧 Chat Completions 配置（如 `enable_thinking`）需要按厂商的 Responses 协议重新配置。也可在第三方服务配置 → OpenAI 兼容模型服务 → 额外请求参数中保存，下一次请求生效。留空不发送额外参数，不允许覆盖模型、输入、工具、流式协议、`store`、`previous_response_id` 等运行时管理的字段，不要放入凭据。
+`PERSONAOS_LLM_EXTRA_FIELDS` 是可选的单行 JSON 对象；例如支持 Responses `reasoning.effort` 的模型可设置 `{"reasoning":{"effort":"none"}}` 关闭思考，其他厂商按其 Responses API 文档填写。旧 Chat Completions 配置（如 `enable_thinking`）需要按厂商的 Responses 协议重新配置。也可在第三方服务配置 → Responses API 模型服务 → 额外请求参数中保存，下一次请求生效。留空不发送额外参数，不允许覆盖模型、输入、工具、流式协议、`store`、`previous_response_id` 等运行时管理的字段，不要放入凭据。
 
 `PERSONAOS_LLM_BASE_URL` 是可选值，留空使用模型适配器的默认服务地址；使用其他服务时明确配置支持 `/responses` 的 API 基础地址，不填写 `/chat/completions` 或 `/responses` 路径。请求固定 `store=false`，历史和长期记忆仍由 PersonaOS 管理，不依赖服务端 Conversation 或 `previous_response_id`。密钥和模型名不完整时，后台仍可启动，但真实对话会返回未配置错误，不生成假回答。
 

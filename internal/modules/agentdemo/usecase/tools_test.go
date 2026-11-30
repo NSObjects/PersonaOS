@@ -57,7 +57,7 @@ func (m *toolCallingModel) Generate(_ context.Context, messages []*schema.Agenti
 	options := model.GetCommonOptions(nil, opts...)
 	if len(options.Tools) == 1 && options.Tools[0].Name == currentTimeToolName {
 		return testAssistantMessage("", []schema.FunctionToolCall{{
-			CallID: "time-call", Name: currentTimeToolName, Arguments: "{}",
+			CallID: "time-call", Name: currentTimeToolName, Arguments: policyEmptyArgs,
 		}}), nil
 	}
 	return testAssistantMessage("当前没有可用时间工具。", nil), nil

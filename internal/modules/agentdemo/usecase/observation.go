@@ -296,9 +296,10 @@ func componentOutput(value callbacks.CallbackOutput) (string, *schema.TokenUsage
 		}
 		// Normalize Responses terminal status for the existing execution trace.
 		reason := agenticResponseStatus(out.Message)
-		if reason == "completed" {
+		switch reason {
+		case "completed":
 			reason = "stop"
-		} else if reason == "in_progress" || reason == "queued" {
+		case "in_progress", "queued":
 			reason = ""
 		}
 		detail := agenticAssistantText(out.Message)

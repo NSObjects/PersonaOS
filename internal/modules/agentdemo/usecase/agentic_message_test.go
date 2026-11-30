@@ -60,7 +60,7 @@ func TestAssistantTextExcludesNonTextContent(t *testing.T) {
 	msg := assistantAgenticMessage("正式回答")
 	msg.ContentBlocks = append(msg.ContentBlocks,
 		schema.NewContentBlock(&schema.Reasoning{Text: "内部推理"}),
-		schema.NewContentBlock(&schema.FunctionToolCall{Name: "query", Arguments: "{}"}),
+		schema.NewContentBlock(&schema.FunctionToolCall{Name: "query", Arguments: policyEmptyArgs}),
 	)
 	if got := agenticAssistantText(msg); got != "正式回答" || !agenticHasToolCall(msg) {
 		t.Fatalf("assistant text=%q", got)

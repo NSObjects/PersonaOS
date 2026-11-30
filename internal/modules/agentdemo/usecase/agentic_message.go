@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/cloudwego/eino/schema"
+	schemaopenai "github.com/cloudwego/eino/schema/openai"
 )
 
 func assistantAgenticMessage(text string) *schema.AgenticMessage {
@@ -50,7 +51,7 @@ func agenticResponseStatus(msg *schema.AgenticMessage) string {
 
 func checkAgenticStatus(msg *schema.AgenticMessage) error {
 	switch status := agenticResponseStatus(msg); status {
-	case "failed", "incomplete", "cancelled":
+	case string(schemaopenai.ResponseStatusFailed), string(schemaopenai.ResponseStatusIncomplete), string(schemaopenai.ResponseStatusCancelled):
 		return fmt.Errorf("model response ended with status %s", status)
 	default:
 		return nil
