@@ -150,11 +150,14 @@ def visible(text):
 def stream_request(key, model, messages):
     body = {"model": model, "input": messages, "tools": [TOOL], "tool_choice": "auto",
             "reasoning": {"effort": "none"}, "store": False, "stream": True}
+    effort = os.environ.get("EVAL_THINKING_EFFORT", "disabled")
+    if effort not in ("disabled", "low", "high", "max"):
+        raise ValueError("unsupported evaluation thinking effort")
     endpoint = "https://api.deepseek.com/responses"
+    body["reasoning"] = {"effort": "none" if effort == "disabled" else effort}
     if model.startswith("doubao-"):
         endpoint = "https://ark.cn-beijing.volces.com/api/v3/responses"
         body.pop("reasoning")
-        effort = os.environ.get("EVAL_THINKING_EFFORT", "disabled")
         body["thinking"] = {"type": "enabled" if effort != "disabled" else "disabled"}
         if effort != "disabled":
             body["reasoning"] = {"effort": effort}
@@ -167,7 +170,7 @@ def stream_request(key, model, messages):
     chunks = []
     response = None
     try:
-        with urllib.request.urlopen(req, timeout=180 if body.get("thinking", {}).get("type") == "enabled" else 40) as wire:
+        with urllib.request.urlopen(req, timeout=180 if effort != "disabled" else 40) as wire:
             for line in wire:
                 if not line.startswith(b"data:"):
                     continue

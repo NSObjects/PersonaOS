@@ -18,9 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [doubao-seed-character-260628]
+        model: [deepseek-flash]
     env:
-      ARK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_ARK_API_KEY || secrets.ARK_API_KEY || secrets.PERSONAOS_EMBEDDING_API_KEY }}
+      DEEPSEEK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
       EVAL_MODEL: ${{ matrix.model }}
       EVAL_THINKING_EFFORT: high
       EVAL_OUTPUT: character-response-results.jsonl
