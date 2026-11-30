@@ -90,7 +90,7 @@ func TestLiteralText(t *testing.T) {
 }
 
 func TestRecover(t *testing.T) {
-	for _, tc := range []struct{
+	for _, tc := range []struct {
 		raw   string
 		plain string
 		issue Issue
@@ -120,7 +120,7 @@ func TestDirectionWaitsForSpeech(t *testing.T) {
 		t.Fatalf("premature control: %#v %#v", tokens, issues)
 	}
 	tokens, issues = d.Finish()
-	if !reflect.DeepEqual(tokens, []Token{{Text, "  "},{Event, "sighs"}}) || !reflect.DeepEqual(issues, []Issue{TrailingDirection}) {
+	if !reflect.DeepEqual(tokens, []Token{{Text, "  "}, {Event, "sighs"}}) || !reflect.DeepEqual(issues, []Issue{TrailingDirection}) {
 		t.Fatalf("finish: %#v %#v", tokens, issues)
 	}
 }
