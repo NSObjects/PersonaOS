@@ -21,7 +21,7 @@ jobs:
       EVAL_MODEL: deepseek-flash
       EVAL_THINKING_EFFORT: disabled
       EVAL_REPLICATE: ${{ matrix.replicate }}
-      PROTOCOL_ARMS: A_inline,B_codes,C_schema
+      PROTOCOL_ARMS: B_codes,B_clean,B_guide,A_guide
       EVAL_OFFICIAL_HOLDOUT: "1"
       EVAL_V6_NEW_CASES: "1"
       EVAL_OUTPUT: official-results.jsonl
@@ -32,7 +32,7 @@ jobs:
           python3 -m py_compile tests/evaluation/*.py
           cd tests/evaluation
           python3 -m unittest -v test_official_speech_prompt test_speech_protocol_eval
-      - name: Compare three output protocols
+      - name: Compare baseline, clean protocol and detailed acting semantics
         run: |
           set -o pipefail
           python3 -u tests/evaluation/speech_protocol_eval.py | tee -a "$GITHUB_STEP_SUMMARY"
@@ -40,7 +40,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: speech-protocol-replicate-${{ matrix.replicate }}
+          name: audio-tag-guide-replicate-${{ matrix.replicate }}
           path: |
             protocol-results.jsonl
             protocol-prompts.json

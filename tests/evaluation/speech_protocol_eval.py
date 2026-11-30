@@ -7,11 +7,13 @@ import time
 from pathlib import Path
 import character_response as cr
 import official_speech_prompt as p
+from audio_tag_guide import DETAIL
 
-ARMS = ("A_inline", "B_codes", "C_schema")
+ARMS = ("A_inline", "B_codes", "C_schema", "B_clean", "B_guide", "A_guide")
 DIRECTIONS = sorted(p.DIRECTIONS)
 EVENTS = sorted(p.EVENTS)
 TAGS = set(DIRECTIONS + EVENTS)
+assert set(DETAIL) == TAGS
 CODES = {f"@{i:02d}": t for i, t in enumerate(DIRECTIONS + EVENTS, 1)}
 REVERSE = {v:k for k,v in CODES.items()}
 # @00 is natural intent before any direction. It is NOT a vendor reset.
@@ -27,7 +29,50 @@ SCHEMA = {
     "required":["segments"],"additionalProperties":False}
 FORMAT = {"type":"json_schema","name":"speech_segments","schema":SCHEMA}
 
+def wire_arm(arm):
+    return {"B_clean":"B_codes","B_guide":"B_codes","A_guide":"A_inline"}.get(arm,arm)
+
+def clean_prompt(c, arm):
+    # Keep shared persona, perception, tool and dialogue constraints.
+    # Replace the V6 guide rather than append contradictory wire instructions.
+    old = cr.instruction(c, "official_v6")
+    old_guide = p.guide("official_v6", cr.TAGS)
+    assert old.endswith(old_guide)
+    base = old[:-len(old_guide)]
+    numeric = wire_arm(arm) == "B_codes"
+    detailed = arm in ("B_guide","A_guide")
+    def token(tag):
+        return REVERSE[tag] if numeric else "["+tag+"]"
+    def vocabulary(group):
+        return "\n".join(token(t)+" "+(DETAIL[t] if detailed else p.MEANINGS[t]) for t in group)
+    rules = (
+        "语音演绎：根据角色自身的意图、语义、潜台词与上下文写自然台词。"
+        "识别有依据的可听变化，在对应意群起点加入控制，表现真实层次；没有依据的局部自然说话。"
+        "控制作用于后续口播，直到下个控制或服务端自动切分；省略控制和插入人声事件均不保证恢复自然。"
+        "同一意群最多一个控制，只有表达变化才切换。没有自然重置能力，不自造重置。"
+        "人声事件独立发生在当前位置，必须与说话者意图一致，不重复拟声文字。"
+        "闲聊自然承接，不每轮追问；事实直接回答；用意群、短句、自然标点形成节奏。"
+        "按本轮语言回答，保留编号、前导零与明确要求的原文；不擅自查询或编造工具结果。"
+        "事实、用户需求与能力边界优先于演绎。\n"
+        "最终只输出可朗读正文与下列许可标记，不自造、不解释、不在工具参数内使用。"
+    )
+    if numeric:
+        rules += "标记为两位数字控制码，直接接正文；自然表达不需要标记。@00 仅可用于初始自然表达，不可用于重置。不要输出英文方括号标签。"
+    else:
+        rules += "标记为完整英文方括号标签，直接接正文；不要输出数字控制码。"
+    examples = (
+        "\n示例（仅表示演绎方法，不是固定回答）：\n"
+        + token("surprised")+"你真把那东西弄坏了？"+token("frustrated")+"我刚提醒过你要小心。\n"
+        + token("laughs")+token("excited")+"太好了！我们真的赶上了！\n"
+        + "我明白你的意思。"+token("sighs")+"这次的确有点难办。\n"
+        + token("whispering")+"别出声，他们就在门外。\n"
+        + "今天的安排是下午三点。"
+    )
+    return base + rules + "\n演绎控制：\n"+vocabulary(DIRECTIONS)+"\n独立人声事件：\n"+vocabulary(EVENTS)+examples
+
 def prompt(c, arm):
+    if arm in ("B_clean","B_guide","A_guide"):
+        return clean_prompt(c, arm)
     base = cr.instruction(c, "official_v6")
     if arm == "A_inline":
         return base
@@ -138,6 +183,7 @@ def first_ready(deltas, arm):
     A/B: first nonblank literal character outside a complete valid marker.
     C: first fully parsed and locally valid segment with speech text.
     Not actual audio latency. C deliberately buffers a full segment."""
+    arm = wire_arm(arm)
     raw = ""
     for ms, delta in deltas:
         raw += delta
@@ -167,7 +213,7 @@ def assess(raw, arm, c, calls, steps):
     rendered = ""
     error = None
     try:
-        rendered = PARSERS[arm](raw)
+        rendered = PARSERS[wire_arm(arm)](raw)
     except (ValueError,TypeError) as e:
         error = str(e)
     plain = cr.visible(rendered)
