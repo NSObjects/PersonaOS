@@ -67,7 +67,8 @@ func TestChatUsesConfirmedCharacterAndBrowserHistory(t *testing.T) {
 		t.Fatal("system instruction missing character persona")
 	}
 	assertToolSelectionGuidance(t, testMessageText(chatModel.last[0]))
-	if strings.Contains(testMessageText(chatModel.last[0]), "当前是实时语音对话") {
+	if strings.Contains(testMessageText(chatModel.last[0]), "当前是实时语音对话") ||
+		strings.Contains(testMessageText(chatModel.last[0]), voiceFirstSentenceGuidance) {
 		t.Fatal("text chat unexpectedly received spoken-only instructions")
 	}
 }
@@ -99,6 +100,7 @@ func TestVoiceInstructionKeepsToolSelectionProminent(t *testing.T) {
 	if !strings.Contains(instruction, character.Persona) ||
 		!strings.Contains(instruction, "当前是实时语音对话") ||
 		!strings.Contains(instruction, "只输出可朗读文本") ||
+		!strings.Contains(instruction, voiceFirstSentenceGuidance) ||
 		!strings.Contains(instruction, "不编造共同经历或记忆") {
 		t.Fatal("voice instruction lost persona, output or memory guidance")
 	}
