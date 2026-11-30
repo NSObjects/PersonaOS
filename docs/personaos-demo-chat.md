@@ -3,7 +3,7 @@
 ## 组成
 
 - **网页：** `@ant-design/x` 的 `Bubble.List` 与 `Sender`，页面路径 `/agent-demo`。
-- **Agent：** Eino `adk.NewChatModelAgent` + `adk.NewRunner`，模型通过 `eino-ext/components/model/openai` 使用 OpenAI 兼容协议。
+- **Agent：** Eino `adk.NewTypedChatModelAgent` + `adk.NewTypedRunner`，使用 `model.AgenticModel` 和 `schema.AgenticMessage`，通过 `eino-ext/components/model/agenticopenai` 接入原生 Responses API。
 - **配置：** 通过 `ActiveConfigUsecase.Get` 获取某个后台创建的设备类型已应用的快照。角色人格作为 Eino Agent 的 Instruction，用户输入和有限历史作为消息。
 - **API：** `POST /api/demo/chat`，使用后台现有登录/CSRF/RBAC 保护，复用 `device_type:read` 权限。此 API 不是设备公开接入协议。
 
@@ -14,13 +14,13 @@
 ```bash
 PERSONAOS_LLM_API_KEY=<server-side-token>
 PERSONAOS_LLM_MODEL=<model-name>
-PERSONAOS_LLM_BASE_URL=<openai-compatible-api-base-url>
-PERSONAOS_LLM_EXTRA_FIELDS='{"enable_thinking":false}'
+PERSONAOS_LLM_BASE_URL=<responses-api-base-url>
+PERSONAOS_LLM_EXTRA_FIELDS='{"reasoning":{"effort":"none"}}'
 ```
 
-`PERSONAOS_LLM_EXTRA_FIELDS` 是可选的单行 JSON 对象；例如支持 `enable_thinking` 的模型可设置 `{"enable_thinking":false}`，其他厂商按其 API 文档填写。也可在第三方服务配置 → OpenAI 兼容模型服务 → 额外请求参数中保存，下一次请求生效。留空不发送额外参数，不允许覆盖模型、消息、工具、流式协议等运行时管理的字段，不要放入凭据。
+`PERSONAOS_LLM_EXTRA_FIELDS` 是可选的单行 JSON 对象；例如支持 Responses `reasoning.effort` 的模型可设置 `{"reasoning":{"effort":"none"}}` 关闭思考，其他厂商按其 Responses API 文档填写。旧 Chat Completions 配置（如 `enable_thinking`）需要按厂商的 Responses 协议重新配置。也可在第三方服务配置 → OpenAI 兼容模型服务 → 额外请求参数中保存，下一次请求生效。留空不发送额外参数，不允许覆盖模型、输入、工具、流式协议、`store`、`previous_response_id` 等运行时管理的字段，不要放入凭据。
 
-`PERSONAOS_LLM_BASE_URL` 是可选值，留空使用模型适配器的默认服务地址；使用其他服务时明确配置，例如云厂商兼容地址。密钥和模型名不完整时，后台仍可启动，但真实对话会返回未配置错误，不生成假回答。
+`PERSONAOS_LLM_BASE_URL` 是可选值，留空使用模型适配器的默认服务地址；使用其他服务时明确配置支持 `/responses` 的 API 基础地址，不填写 `/chat/completions` 或 `/responses` 路径。请求固定 `store=false`，历史和长期记忆仍由 PersonaOS 管理，不依赖服务端 Conversation 或 `previous_response_id`。密钥和模型名不完整时，后台仍可启动，但真实对话会返回未配置错误，不生成假回答。
 
 ## 演示操作
 
@@ -31,7 +31,7 @@ PERSONAOS_LLM_EXTRA_FIELDS='{"enable_thinking":false}'
 
 ## Tool 执行
 
-Tool Registry 根据已生效的设备类型配置构建 Eino 原生 `[]tool.BaseTool`，由 Eino ToolsNode 负责实际调用、结果回传和循环。后台创建 Tool 资源时选择内置 Tool 或 HTTP Tool，再从服务端实际注册的执行器或批准的端点标识中选择。目前可用 `get_current_time`，返回服务器当前 UTC 时间（RFC3339）。将资源关联到设备类型并应用配置后，Eino 可自行调用该工具并根据返回值回答。未启用、未关联、未应用或没有注册执行器的资源不会暴露给模型。资源 reference 不作为脚本、URL 或命令执行。
+Tool Registry 根据已生效的设备类型配置构建 Eino 原生 `[]tool.BaseTool`，由 Eino 原生 AgenticToolsNode 负责实际调用、结果回传和循环。后台创建 Tool 资源时选择内置 Tool 或 HTTP Tool，再从服务端实际注册的执行器或批准的端点标识中选择。目前可用 `get_current_time`，返回服务器当前 UTC 时间（RFC3339）。将资源关联到设备类型并应用配置后，Eino 可自行调用该工具并根据返回值回答。未启用、未关联、未应用或没有注册执行器的资源不会暴露给模型。资源 reference 不作为脚本、URL 或命令执行。
 
 同一 Agent 运行逻辑同时用于文字和流式语音回复。Tool 结果由 Eino 回传模型，不作为用户回复或 TTS 文本。工具循环最多四次模型调用。
 
