@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// Kind distinguishes literal dialogue from a speech control.
+// Kind distinguishes literal dialog from a speech control.
 type Kind uint8
 
+// Token kinds distinguish text from the two types of speech controls.
 const (
 	Text Kind = iota
 	Direction
@@ -24,6 +25,7 @@ type Token struct {
 // Issue reports a rejected control. Issues are diagnostic, not spoken text.
 type Issue string
 
+// Protocol issues describe recoverable syntax or control errors.
 const (
 	UnknownCode       Issue = "unknown_code"
 	MalformedCode     Issue = "malformed_code"
@@ -116,39 +118,46 @@ func (d *Decoder) consume(delta string, final bool) ([]Token, []Issue) {
 			buf = buf[1:]
 			continue
 		}
-		// A reserved marker may span chunks. Hold only its possible prefix.
-		n := 2
-		for n < len(buf) && n < 4 && buf[n] >= '0' && buf[n] <= '9' {
-			n++
-		}
-		if n == len(buf) {
-			if final {
-				issues = append(issues, IncompleteCode)
-			} else {
-				d.prefix = buf
-			}
+		var waiting bool
+		buf, waiting = d.consumeMarker(buf, final, &out, &issues)
+		if waiting {
 			break
 		}
-		if n == 4 && buf[n] == '}' {
-			code := int(buf[2]-'0')*10 + int(buf[3]-'0')
-			d.control(code, &out, &issues)
-			buf = buf[5:]
-			continue
-		}
-		// Malformed reserved syntax: drop the introducer and its numeric
-		// prefix; consume a closing brace if present. Preserve remaining
-		// ordinary text rather than swallowing a whole reply.
-		issues = append(issues, MalformedCode)
-		if buf[n] == '}' {
-			n++
-		}
-		buf = buf[n:]
 	}
 	if final && len(d.pending) != 0 {
 		d.dropPendingDirection(&out)
 		issues = append(issues, TrailingDirection)
 	}
 	return out, issues
+}
+
+func (d *Decoder) consumeMarker(buf string, final bool, out *[]Token, issues *[]Issue) (string, bool) {
+	// A reserved marker may span chunks. Hold only its possible prefix.
+	n := 2
+	for n < len(buf) && n < 4 && buf[n] >= '0' && buf[n] <= '9' {
+		n++
+	}
+	if n == len(buf) {
+		if final {
+			*issues = append(*issues, IncompleteCode)
+		} else {
+			d.prefix = buf
+		}
+		return "", true
+	}
+	if n == 4 && buf[n] == '}' {
+		code := int(buf[2]-'0')*10 + int(buf[3]-'0')
+		d.control(code, out, issues)
+		return buf[5:], false
+	}
+	// Malformed reserved syntax: drop the introducer and its numeric
+	// prefix; consume a closing brace if present. Preserve remaining
+	// ordinary text rather than swallowing a whole reply.
+	*issues = append(*issues, MalformedCode)
+	if buf[n] == '}' {
+		n++
+	}
+	return buf[n:], false
 }
 
 func (d *Decoder) control(code int, out *[]Token, issues *[]Issue) {
@@ -213,7 +222,7 @@ func (d *Decoder) dropPendingDirection(out *[]Token) {
 	d.pendingBytes = 0
 }
 
-// Plain joins only literal dialogue for the UI, history and memory.
+// Plain joins only literal dialog for the UI, history and memory.
 func Plain(tokens []Token) string {
 	var b strings.Builder
 	for _, token := range tokens {

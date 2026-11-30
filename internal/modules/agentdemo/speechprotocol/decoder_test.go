@@ -52,8 +52,12 @@ func TestVocabulary(t *testing.T) {
 func TestChunkBoundaries(t *testing.T) {
 	raw := "@{19}嘘。@{16}是你！@{28} demo@example.com 数组[0] @@{08} @@@@"
 	want := []Token{
-		{Direction, "whispering"}, {Text, "嘘。"}, {Direction, "surprised"},
-		{Text, "是你！"}, {Event, "laughs"}, {Text, " demo@example.com 数组[0] @{08} @@"},
+		{Direction, "whispering"},
+		{Text, "嘘。"},
+		{Direction, "surprised"},
+		{Text, "是你！"},
+		{Event, "laughs"},
+		{Text, " demo@example.com 数组[0] @{08} @@"},
 	}
 	for i := 0; i <= len(raw); i++ {
 		tokens, issues := decode(raw[:i], raw[i:])
@@ -61,7 +65,7 @@ func TestChunkBoundaries(t *testing.T) {
 			t.Fatalf("split %d: %#v %#v", i, tokens, issues)
 		}
 	}
-	var chunks []string
+	chunks := make([]string, 0, len(raw))
 	for _, r := range raw {
 		chunks = append(chunks, string(r))
 	}
