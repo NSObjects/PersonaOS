@@ -154,13 +154,13 @@ func TestTurnToolPolicyNormalizesOnlyEmptyReadOnlyHTTPArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range []string{`{ "arguments": {} }`, `{"{}":{}}`, policyEmptyArgs, ""} {
+	for _, args := range []string{`{ "arguments": {} }`, `{"{}":{}}`, `{"empty":{}}`, `{"params":{}}`, policyEmptyArgs, ""} {
 		results, err := node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("empty", args)}))
 		if err != nil || len(results) != 1 || testMessageText(results[0]) != httpFixtureReply || calls.Load() != 1 {
 			t.Fatalf("args=%q results=%v calls=%d err=%v", args, results, calls.Load(), err)
 		}
 	}
-	for _, args := range []string{`{"arguments":{"city":"上海"}}`, `{"{}":null}`, `{"arguments":{},"other":{}}`, `{"arguments":{},"arguments":{}}`, httpFixtureCityArgs} {
+	for _, args := range []string{`{"arguments":{"city":"上海"}}`, `{"{}":null}`, `{"arguments":{},"other":{}}`, `{"arguments":{},"arguments":{}}`, `{"empty":{"nested":{}}}`, `{"empty":[]}`, httpFixtureCityArgs} {
 		results, err := node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("invalid", args)}))
 		if err != nil || len(results) != 1 || testMessageText(results[0]) != httpToolArgumentFeedback || calls.Load() != 1 {
 			t.Fatalf("invalid args=%q results=%v calls=%d err=%v", args, results, calls.Load(), err)

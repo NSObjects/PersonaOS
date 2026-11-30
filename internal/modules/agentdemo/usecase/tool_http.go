@@ -58,7 +58,7 @@ func newHTTPTool(resource domain.Resource, endpoint string, client *http.Client)
 		ParamsOneOf: schema.NewParamsOneOfByJSONSchema(parameterSchema),
 	}
 	if len(params) == 0 {
-		info.Desc += " 无需参数，调用时传入空对象 {}。"
+		info.Desc += " 该工具不接收任何参数，不要构造参数字段。"
 	}
 	return &httpTool{
 		info:     info,

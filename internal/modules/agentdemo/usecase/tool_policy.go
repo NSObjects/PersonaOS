@@ -85,9 +85,10 @@ func toolKey(input *compose.ToolInput) toolRequestKey {
 	return toolRequestKey{name: input.Name, args: args}
 }
 
-// normalizeEmptyHTTPToolArgs recognizes only empty, observed provider wrappers.
-// It must only be used for a registered zero-parameter HTTP GET tool.
-// Compact preserves duplicate keys and rejects malformed JSON.
+// normalizeEmptyHTTPToolArgs accepts an empty object or a single field containing
+// an empty object. It must only be used for a registered zero-parameter HTTP GET
+// tool: no actual parameter value may be discarded. Compact and token decoding
+// preserve duplicate keys, unlike decoding directly into a map.
 func normalizeEmptyHTTPToolArgs(args string) (string, bool) {
 	if strings.TrimSpace(args) == "" {
 		return emptyToolArguments, true
@@ -99,12 +100,24 @@ func normalizeEmptyHTTPToolArgs(args string) (string, bool) {
 	if err := json.Compact(&compact, []byte(args)); err != nil {
 		return args, false
 	}
-	switch compact.String() {
-	case emptyToolArguments, `{"arguments":{}}`, `{"{}":{}}`:
+	if compact.String() == emptyToolArguments {
 		return emptyToolArguments, args != emptyToolArguments
-	default:
+	}
+	decoder := json.NewDecoder(&compact)
+	open, err := decoder.Token()
+	if err != nil || open != json.Delim('{') {
 		return args, false
 	}
+	key, err := decoder.Token()
+	name, ok := key.(string)
+	if err != nil || !ok || name == "" {
+		return args, false
+	}
+	var value json.RawMessage
+	if err := decoder.Decode(&value); err != nil || string(value) != emptyToolArguments || decoder.More() {
+		return args, false
+	}
+	return emptyToolArguments, true
 }
 
 func (p *turnToolPolicy) wrap(next compose.InvokableToolEndpoint) compose.InvokableToolEndpoint {

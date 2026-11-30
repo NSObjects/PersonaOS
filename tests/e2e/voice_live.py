@@ -181,8 +181,14 @@ def verify_tool_feedback(mode, traces, early_audio, reply):
         assert spoken.count("我查查。") <= 1, spoken
         assert "HT-8396" in reply["reply"], reply
     else:
-        assert spoken.startswith("我查查。") and spoken.count("我查查。") == 1, spoken
-        assert complete_opus_audio(early_audio), "No playable Opus page received before tool completion"
+        assert spoken.startswith("我查查。") and spoken.count("我查查。") == 1, {
+            "spoken": spoken, "tools": tool,
+            "policy": [item for item in traces if item["kind"] == "tool_policy"],
+        }
+        assert complete_opus_audio(early_audio), {
+            "error": "No playable Opus page received before tool completion",
+            "tools": tool, "spoken": spoken,
+        }
         if mode == "slow":
             assert "HT-8396" in reply["reply"], reply
         else:
