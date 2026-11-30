@@ -1,33 +1,24 @@
 name: Native Responses integration (paid)
+
 on:
-  push:
-    branches:
-      - feat/responses-native-runtime
-    paths:
-      - 'tests/responses/**'
-      - '.github/workflows/responses-native.yml'
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   native:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: tests/responses
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
-      - name: Resolve pinned official adapter
-        run: |
-          go get github.com/cloudwego/eino-ext/components/model/agenticopenai@48998f2f29341edb727da4e8ff4f94e1fe84c33f
-          go mod tidy
-          go list -m github.com/cloudwego/eino github.com/cloudwego/eino-ext/components/model/agenticopenai
+      - name: Verify locked adapter dependencies
+        run: go mod verify
       - name: Native Responses Generate and streamed ADK tool loop
         env:
           DEEPSEEK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
-        run: go test -count=1 -v -timeout=3m .
+        run: go test -tags=responses_live -count=1 -v -timeout=3m ./tests/responses

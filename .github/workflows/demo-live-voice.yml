@@ -50,29 +50,14 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
+    # Stable Responses acceptance baseline; application configuration remains independent.
     env:
-      PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_LLM_API_KEY }}
-      PERSONAOS_LLM_MODEL: ${{ vars.PERSONAOS_LLM_MODEL }}
-      PERSONAOS_LLM_BASE_URL: ${{ vars.PERSONAOS_LLM_BASE_URL }}
-      PERSONAOS_LLM_EXTRA_FIELDS: ${{ vars.PERSONAOS_LLM_EXTRA_FIELDS }}
+      PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+      PERSONAOS_LLM_MODEL: deepseek-flash
+      PERSONAOS_LLM_BASE_URL: https://api.deepseek.com
+      PERSONAOS_LLM_EXTRA_FIELDS: '{"reasoning":{"effort":"none"}}'
     steps:
       - uses: actions/checkout@v7
-      - name: Configure Responses migration acceptance
-        if: github.ref_name == 'feat/responses-native-runtime'
-        env:
-          RESPONSES_TEST_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -z "$RESPONSES_TEST_KEY" ]; then
-            echo "::error::Missing DeepSeek Responses acceptance credential"
-            exit 1
-          fi
-          {
-            printf 'PERSONAOS_LLM_API_KEY=%s\n' "$RESPONSES_TEST_KEY"
-            printf 'PERSONAOS_LLM_MODEL=deepseek-flash\n'
-            printf 'PERSONAOS_LLM_BASE_URL=https://api.deepseek.com\n'
-            printf 'PERSONAOS_LLM_EXTRA_FIELDS=%s\n' '{"reasoning":{"effort":"none"}}'
-          } >> "$GITHUB_ENV"
       - name: Check required configuration
         env:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}

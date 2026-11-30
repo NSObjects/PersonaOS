@@ -1,3 +1,5 @@
+//go:build responses_live
+
 package responses_test
 
 import (
@@ -151,7 +153,7 @@ func TestNativeResponses(t *testing.T) {
 		badge := &badgeTool{}
 		agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
 			Name:          "responses_probe",
-			Description:   "PersonaOS native Responses migration probe",
+			Description:   "PersonaOS native Responses protocol probe",
 			Instruction:   "需要查询设备专属徽章编号时先调用工具，再依据结果回答。不要编造。用中文自然简短地回答。",
 			Model:         mdl,
 			MaxIterations: 4,
