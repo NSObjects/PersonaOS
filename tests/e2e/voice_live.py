@@ -270,6 +270,59 @@ def stream_reply(payload, output, *, tool_feedback=None, expect_no_tools=False):
     return reply, first_playable_ms, elapsed
 
 
+def live_voice_interrupt(device_id, directory):
+    session = str(uuid.uuid4())
+    payload = {
+        "device_type_id": device_id, "session_id": session,
+        "message": "我的设备专属徽章编号是多少？", "history": [],
+    }
+    token = next(cookie.value for cookie in COOKIE_JAR if cookie.name == "csrf_token")
+    req = urllib.request.Request(
+        BASE + "/api/demo/chat?trajectory=1&voice=1", method="POST",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Accept": "application/x-ndjson", "Content-Type": "application/json",
+                 "X-CSRF-Token": token},
+    )
+    audio = bytearray()
+    interrupted = False
+    terminal = None
+    with CLIENT.open(req, timeout=60) as response:
+        assert response.headers.get_content_type() == "application/x-ndjson"
+        for line in response:
+            event = json.loads(line)
+            if event["type"] == "audio" and not interrupted:
+                audio.extend(base64.b64decode(event["audio"], validate=True))
+                if complete_opus_audio(audio):
+                    # Keep the original response open: exercise server-side
+                    # cancellation rather than relying on client disconnect.
+                    stopped, elapsed = api("POST", f"/api/demo/sessions/{session}/interrupt", {})
+                    assert stopped["stopped"], stopped
+                    interrupted = True
+                    print(f"Voice interrupt acknowledged: {elapsed} ms", flush=True)
+            elif event["type"] in ("done", "error"):
+                assert terminal is None, event
+                terminal = event["type"]
+    assert interrupted and terminal == "error", (interrupted, terminal)
+    batch, _ = api("GET", f"/api/demo/sessions/{session}/events?after=0")
+    events = batch["events"]
+    assert not batch["gap"] and events[0]["type"] == "turn_start", batch
+    assert events[-1]["type"] == "turn_error", events[-1]
+    assert not any(item["type"] == "turn_done" for item in events), events
+    old_turn = events[-1]["turn"]
+    cursor = events[-1]["sequence"]
+    stream_reply({
+        "device_type_id": device_id, "session_id": session,
+        "message": "你好呀！", "history": [],
+    }, directory / "after-interrupt.ogg", expect_no_tools=True)
+    following, _ = api("GET", f"/api/demo/sessions/{session}/events?after={cursor}")
+    assert not following["gap"], following
+    assert following["events"][0]["type"] == "turn_start", following
+    assert following["events"][-1]["type"] == "turn_done", following
+    assert all(item["turn"] == old_turn + 1 for item in following["events"]), following
+    print("PASS: interrupt after playable audio; old turn canceled and same session resumed",
+          flush=True)
+
+
 def live_tool_feedback(device_id):
     # One deterministic local HTTP dependency; only Eino and TTS use real providers.
     # 2.5 seconds is above the feedback threshold and below the 3-second tool timeout.
@@ -288,7 +341,12 @@ def live_tool_feedback(device_id):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                # Expected when the interruption probe cancels the HTTP tool.
+                if mode != "interrupt":
+                    raise
 
         def log_message(self, *_args):
             pass
@@ -319,6 +377,12 @@ def live_tool_feedback(device_id):
                     with server.call_lock:
                         assert server.calls - before == 1, (mode, server.calls - before)
                     print(f"Tool voice {mode}: first playable page {first_ms} ms; total {total_ms} ms", flush=True)
+                server.mode = "interrupt"
+                with server.call_lock:
+                    before = server.calls
+                live_voice_interrupt(device_id, Path(directory))
+                with server.call_lock:
+                    assert server.calls - before == 1, server.calls - before
         finally:
             server.shutdown()
             thread.join(timeout=5)
