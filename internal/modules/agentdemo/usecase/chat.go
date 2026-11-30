@@ -348,15 +348,7 @@ func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], em
 	for {
 		msg, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			if bufferCorrection && toolCalling {
-				return "", nil
-			}
-			if bufferCorrection && emit != nil && reply.Len() > 0 {
-				if err := emit(reply.String()); err != nil {
-					return "", err
-				}
-			}
-			return reply.String(), nil
+			return finishAgentStream(reply.String(), emit, bufferCorrection, toolCalling)
 		}
 		if err != nil {
 			return "", fmt.Errorf("read eino agent stream: %w", err)
@@ -384,6 +376,18 @@ func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], em
 			}
 		}
 	}
+}
+
+func finishAgentStream(reply string, emit func(string) error, bufferCorrection, toolCalling bool) (string, error) {
+	if bufferCorrection && toolCalling {
+		return "", nil
+	}
+	if bufferCorrection && emit != nil && reply != "" {
+		if err := emit(reply); err != nil {
+			return "", err
+		}
+	}
+	return reply, nil
 }
 
 func validateChatInput(ctx context.Context, in ChatInput) error {
