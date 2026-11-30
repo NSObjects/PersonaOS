@@ -21,27 +21,25 @@ jobs:
       EVAL_MODEL: deepseek-flash
       EVAL_THINKING_EFFORT: disabled
       EVAL_REPLICATE: ${{ matrix.replicate }}
-      PROTOCOL_ARMS: B_codes,B_clean,B_guide,A_guide
-      EVAL_OFFICIAL_HOLDOUT: "1"
-      EVAL_V6_NEW_CASES: "1"
-      EVAL_OUTPUT: official-results.jsonl
+      PROTOCOL_ARMS: B_clean
     steps:
       - uses: actions/checkout@v7
       - name: Verify prompt assembly and evaluation rules
         run: |
           python3 -m py_compile tests/evaluation/*.py
           cd tests/evaluation
-          python3 -m unittest -v test_official_speech_prompt test_speech_protocol_eval
-      - name: Compare baseline, clean protocol and detailed acting semantics
+          python3 -m unittest -v test_official_speech_prompt test_speech_protocol_eval test_speech_acceptance_eval
+      - name: Frozen B-clean acceptance and independent-context rubric review
         run: |
           set -o pipefail
-          python3 -u tests/evaluation/speech_protocol_eval.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -u tests/evaluation/speech_acceptance_eval.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save raw outputs and rendered prompts
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: audio-tag-guide-replicate-${{ matrix.replicate }}
+          name: speech-acceptance-replicate-${{ matrix.replicate }}
           path: |
-            protocol-results.jsonl
-            protocol-prompts.json
+            acceptance-results.jsonl
+            acceptance-reviews.jsonl
+            acceptance-prompts.json
           if-no-files-found: warn
