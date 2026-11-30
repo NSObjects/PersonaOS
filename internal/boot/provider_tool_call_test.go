@@ -37,6 +37,9 @@ func (toolProbeConfig) Get(context.Context, int64) (domain.PublishedDeviceConfig
 
 type toolProbeRequest struct {
 	Thinking   *bool           `json:"enable_thinking"`
+	ThinkingMode struct {
+		Type string `json:"type"`
+	} `json:"thinking"`
 	Stream     bool            `json:"stream"`
 	ToolChoice json.RawMessage `json:"tool_choice"`
 	Tools      []struct {
@@ -69,7 +72,7 @@ func writeProbeChunks(t *testing.T, w http.ResponseWriter, chunks ...string) {
 	}
 }
 
-func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
+func probeModelHandler(t *testing.T, calls *atomic.Int32, deepseek bool) http.HandlerFunc {
 	t.Helper()
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body toolProbeRequest
@@ -78,7 +81,11 @@ func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if body.Thinking == nil || *body.Thinking || !body.Stream {
+		disabled := body.Thinking != nil && !*body.Thinking
+		if deepseek {
+			disabled = body.Thinking == nil && body.ThinkingMode.Type == "disabled"
+		}
+		if !disabled || !body.Stream {
 			t.Error("expected streamed request with explicitly disabled thinking")
 		}
 		switch calls.Add(1) {
@@ -115,7 +122,8 @@ func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
 func assertProbeToolSchema(t *testing.T, body toolProbeRequest) {
 	t.Helper()
 	if len(body.Tools) != 1 || body.Tools[0].Function.Name != probeToolName {
-		t.Fatalf("unexpected tools: %+v", body.Tools)
+		t.Errorf("unexpected tools: %+v", body.Tools)
+		return
 	}
 	params := body.Tools[0].Function.Parameters
 	if params.Type != "object" || len(params.Properties) != 0 {
@@ -124,8 +132,18 @@ func assertProbeToolSchema(t *testing.T, body toolProbeRequest) {
 }
 
 func TestNonThinkingStreamToolCalling(t *testing.T) {
+	t.Run("qwen", func(t *testing.T) {
+		testNonThinkingStreamToolCalling(t, false)
+	})
+	t.Run("deepseek", func(t *testing.T) {
+		testNonThinkingStreamToolCalling(t, true)
+	})
+}
+
+func testNonThinkingStreamToolCalling(t *testing.T, deepseek bool) {
+	t.Helper()
 	var modelCalls, toolCalls atomic.Int32
-	modelServer := httptest.NewServer(probeModelHandler(t, &modelCalls))
+	modelServer := httptest.NewServer(probeModelHandler(t, &modelCalls, deepseek))
 	defer modelServer.Close()
 	toolServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		toolCalls.Add(1)
@@ -139,6 +157,11 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 		"PERSONAOS_LLM_MODEL":            "fixture-model",
 		"PERSONAOS_LLM_BASE_URL":         modelServer.URL,
 		providerconfig.EnvLLMExtraFields: `{"enable_thinking":false}`,
+	}
+	marker := "Configured enable_thinking: false"
+	if deepseek {
+		env[providerconfig.EnvLLMExtraFields] = `{"thinking":{"type":"disabled"}}`
+		marker = "Configured thinking.type: disabled"
 	}
 	chat := agentdemo.NewChatUsecase(toolProbeConfig{}, nil).
 		WithRuntimeResolver(func(ctx context.Context) (agentdemo.ChatRuntime, error) {
@@ -171,17 +194,17 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	assertProbeTrace(t, events)
+	assertProbeTrace(t, events, marker)
 }
 
-func assertProbeTrace(t *testing.T, events []agentdemo.ExecutionEvent) {
+func assertProbeTrace(t *testing.T, events []agentdemo.ExecutionEvent, marker string) {
 	t.Helper()
 	var toolEnd, toolFinish, stop bool
 	modelStarts := 0
 	for _, event := range events {
 		if event.Kind == "model" && event.Phase == "start" {
 			modelStarts++
-			if !strings.Contains(event.Input, "Configured enable_thinking: false") || !strings.Contains(event.Input, probeToolName) {
+			if !strings.Contains(event.Input, marker) || !strings.Contains(event.Input, probeToolName) {
 				t.Errorf("missing pinned model configuration: %q", event.Input)
 			}
 		}

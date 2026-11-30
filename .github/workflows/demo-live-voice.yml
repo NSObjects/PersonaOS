@@ -1,7 +1,9 @@
-name: Demo live voice (paid)
+name: DeepSeek live voice (isolated paid test)
 
 on:
   push:
+    branches:
+      - test/deepseek-live-voice
     paths:
       - 'internal/modules/agentdemo/**'
       - 'internal/modules/catalog/**'
@@ -55,8 +57,8 @@ jobs:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           DASHSCOPE_WS_ENDPOINT: ${{ vars.DASHSCOPE_WS_ENDPOINT }}
           DASHSCOPE_TTS_VOICE: ${{ vars.DASHSCOPE_TTS_VOICE || 'longanyang' }}
-          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_LLM_API_KEY }}
-          PERSONAOS_LLM_MODEL: ${{ vars.PERSONAOS_LLM_MODEL }}
+          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          PERSONAOS_LLM_MODEL: deepseek-flash
         run: |
           missing=0
           for name in DASHSCOPE_API_KEY DASHSCOPE_TTS_VOICE PERSONAOS_LLM_API_KEY PERSONAOS_LLM_MODEL; do
@@ -123,10 +125,10 @@ jobs:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           DASHSCOPE_WS_ENDPOINT: ${{ vars.DASHSCOPE_WS_ENDPOINT }}
           DASHSCOPE_TTS_VOICE: ${{ vars.DASHSCOPE_TTS_VOICE || 'longanyang' }}
-          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_LLM_API_KEY }}
-          PERSONAOS_LLM_MODEL: ${{ vars.PERSONAOS_LLM_MODEL }}
-          PERSONAOS_LLM_BASE_URL: ${{ vars.PERSONAOS_LLM_BASE_URL }}
-          PERSONAOS_LLM_EXTRA_FIELDS: ${{ vars.PERSONAOS_LLM_EXTRA_FIELDS }}
+          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          PERSONAOS_LLM_MODEL: deepseek-flash
+          PERSONAOS_LLM_BASE_URL: https://api.deepseek.com
+          PERSONAOS_LLM_EXTRA_FIELDS: '{"thinking":{"type":"disabled"}}'
         run: |
           set -euo pipefail
           printf '月光徽章的编号是 LX-7429。\n' > /tmp/personaos-ci-lore.txt

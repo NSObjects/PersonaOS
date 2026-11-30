@@ -74,6 +74,18 @@ func ObserveConfiguredModelOptions(ctx context.Context, extra map[string]any) {
 			thinking = fmt.Sprint(enabled)
 		}
 	}
+	mode := "not set"
+	if value, exists := extra["thinking"]; exists {
+		mode = "unrecorded value"
+		if fields, ok := value.(map[string]any); ok {
+			switch fields["type"] {
+			case "enabled":
+				mode = "enabled"
+			case "disabled":
+				mode = "disabled"
+			}
+		}
+	}
 	effort := "not set"
 	if value, exists := extra["reasoning_effort"]; exists {
 		effort = "unrecorded value"
@@ -86,7 +98,7 @@ func ObserveConfiguredModelOptions(ctx context.Context, extra map[string]any) {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.modelOptions = fmt.Sprintf("Configured enable_thinking: %s\nConfigured reasoning_effort: %s", thinking, effort)
+	o.modelOptions = fmt.Sprintf("Configured enable_thinking: %s\nConfigured thinking.type: %s\nConfigured reasoning_effort: %s", thinking, mode, effort)
 }
 
 func (o *executionObserver) start(kind, name, input string) ExecutionEvent {

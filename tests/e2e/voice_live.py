@@ -20,6 +20,15 @@ COOKIE_JAR = http.cookiejar.CookieJar()
 CLIENT = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(COOKIE_JAR))
 
 
+def non_thinking_marker(configured):
+    if configured.get("enable_thinking") is False:
+        return "Configured enable_thinking: false"
+    thinking = configured.get("thinking")
+    if isinstance(thinking, dict) and thinking.get("type") == "disabled":
+        return "Configured thinking.type: disabled"
+    return None
+
+
 def request(method, path, payload=None, *, media_type="application/json",
             accept="application/json", expected=200):
     headers = {"Accept": accept}
@@ -253,9 +262,10 @@ def stream_reply(payload, output, *, tool_feedback=None, expect_no_tools=False):
         assert not any(item["kind"] == "tool" for item in traces), traces
     models = [item for item in traces if item["kind"] == "model" and item["phase"] == "end"]
     configured = json.loads(os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS") or "{}")
-    if configured.get("enable_thinking") is False:
+    expected = non_thinking_marker(configured)
+    if expected:
         starts = [item for item in traces if item["kind"] == "model" and item["phase"] == "start"]
-        assert starts and all("Configured enable_thinking: false" in item.get("input", "")
+        assert starts and all(expected in item.get("input", "")
                               for item in starts), starts
         print("PASS: non-thinking configuration observed on every model request", flush=True)
     print(f"Voice metrics: first bytes={first_ms} ms; first playable page={first_playable_ms} ms; "
@@ -465,8 +475,8 @@ def main():
     print("PASS: document upload creates new immutable version; active snapshot changes only on apply", flush=True)
 
 
-    if json.loads(os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS") or "{}").get("enable_thinking") is not False:
-        print("Non-thinking mode NOT VALIDATED: configure enable_thinking=false for a supported model.", flush=True)
+    if not non_thinking_marker(json.loads(os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS") or "{}")):
+        print("Non-thinking mode NOT VALIDATED: explicitly disable thinking for a supported model.", flush=True)
 
     print("PASS: authenticated Opus ASR → streaming Eino → duplex Opus TTS; "
           "decoded audio and MySQL memory recall verified.", flush=True)

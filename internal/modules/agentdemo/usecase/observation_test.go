@@ -39,6 +39,7 @@ func TestExecutionCallbacksStream(t *testing.T) {
 	info := &callbacks.RunInfo{Type: "fake", Component: components.ComponentOfChatModel}
 	ObserveConfiguredModelOptions(ctx, map[string]any{
 		"enable_thinking": false, "reasoning_effort": "low", "private_key": "secret",
+		"thinking": map[string]any{"type": "disabled", "private": "secret"},
 	})
 	choice := schema.ToolChoiceAllowed
 	run := h.OnStart(ctx, info, &model.CallbackInput{
@@ -59,7 +60,7 @@ func TestExecutionCallbacksStream(t *testing.T) {
 	if len(events) != 3 || events[1].Phase != executionFirst || events[1].ID != events[0].ID || events[2].Output != "stream world" || events[2].Usage == nil || events[2].Usage.TotalTokens != 5 {
 		t.Fatalf("events=%+v, want complete streamed response and usage", events)
 	}
-	for _, expected := range []string{"1 messages, 1 tools", "get_weather", "Get city weather", "Eino tool_choice: allowed", "Configured enable_thinking: false", "Configured reasoning_effort: low"} {
+	for _, expected := range []string{"1 messages, 1 tools", "get_weather", "Get city weather", "Eino tool_choice: allowed", "Configured enable_thinking: false", "Configured thinking.type: disabled", "Configured reasoning_effort: low"} {
 		if !strings.Contains(events[0].Input, expected) {
 			t.Fatalf("missing %q in %q", expected, events[0].Input)
 		}
