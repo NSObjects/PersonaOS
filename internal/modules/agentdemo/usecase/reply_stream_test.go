@@ -156,3 +156,20 @@ func TestVoiceReplyCancelsWhenAudioConsumerFails(t *testing.T) {
 		t.Fatalf("error=%v, want %v", err, expected)
 	}
 }
+
+func TestSpeechInputTimingRecordsFirstSubmissionAndPunctuation(t *testing.T) {
+	var timing speechInputTiming
+	timing.recordSend("你好", 100*time.Millisecond, false)
+	timing.recordSend("！", 180*time.Millisecond, false)
+	timing.recordSend("欢迎你。", 250*time.Millisecond, false)
+	if timing.firstSent != 100*time.Millisecond || timing.firstPunctuation != 180*time.Millisecond ||
+		timing.firstRunes != 2 || timing.sends != 3 || timing.firstWasWaiting {
+		t.Fatalf("unexpected timing: %+v", timing)
+	}
+	var waiting speechInputTiming
+	waiting.recordSend(feedbackTestWaiting, 300*time.Millisecond, true)
+	waiting.recordSend(streamTestMessage, 600*time.Millisecond, false)
+	if !waiting.firstWasWaiting || waiting.firstPunctuation != waiting.firstSent || waiting.sends != 2 {
+		t.Fatalf("unexpected waiting timing: %+v", waiting)
+	}
+}

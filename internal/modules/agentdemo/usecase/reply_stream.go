@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/NSObjects/go-speech/tts"
@@ -22,7 +23,29 @@ type speechReply struct {
 	scope     memory.Scope
 	err       error
 	firstText time.Duration
-	firstSent time.Duration
+	input     speechInputTiming
+}
+
+// speechInputTiming is owned by the serialized text sender. It records only
+// timing and counts, never additional copies of user or model text.
+type speechInputTiming struct {
+	firstSent        time.Duration
+	firstPunctuation time.Duration
+	modelDone        time.Duration
+	inputClosed      time.Duration
+	firstRunes       int
+	sends            int
+	firstWasWaiting  bool
+}
+
+func (t *speechInputTiming) recordSend(text string, at time.Duration, waiting bool) {
+	if t.sends == 0 {
+		t.firstSent, t.firstRunes, t.firstWasWaiting = at, utf8.RuneCountInString(text), waiting
+	}
+	t.sends++
+	if t.firstPunctuation == 0 && strings.ContainsAny(text, "。！？.!?\n") {
+		t.firstPunctuation = at
+	}
 }
 
 // StreamReply forwards Eino text increments to one duplex TTS session and
@@ -122,7 +145,13 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 	result := <-done
 	log.Info().Int64("tts_open_ms", openTime.Milliseconds()).
 		Int64("llm_first_text_ms", result.firstText.Milliseconds()).
-		Int64("tts_first_text_sent_ms", result.firstSent.Milliseconds()).
+		Int64("tts_first_text_sent_ms", result.input.firstSent.Milliseconds()).
+		Int64("tts_first_punctuation_sent_ms", result.input.firstPunctuation.Milliseconds()).
+		Int64("llm_done_ms", result.input.modelDone.Milliseconds()).
+		Int64("tts_input_closed_ms", result.input.inputClosed.Milliseconds()).
+		Int("tts_first_send_runes", result.input.firstRunes).
+		Int("tts_text_sends", result.input.sends).
+		Bool("tts_first_send_waiting", result.input.firstWasWaiting).
 		Int64("first_audio_bytes_ms", firstAudio.Milliseconds()).
 		Int64("total_ms", time.Since(start).Milliseconds()).Msg("demo voice reply timing")
 	return result, replyStreamError(result.err, receiveErr)
@@ -138,7 +167,8 @@ func replyStreamError(sendErr, receiveErr error) error {
 func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, awaitStream func() (tts.DuplexStream, error), start time.Time) speechReply {
 	var pending string
 	var size int
-	var firstText, firstSent time.Duration
+	var firstText time.Duration
+	var timing speechInputTiming
 	var stream tts.DuplexStream
 	filter := newSpeechTextFilter()
 	var submitted strings.Builder
@@ -161,10 +191,10 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 			return fmt.Errorf("send duplex TTS text: %w", err)
 		}
 		submitted.WriteString(pending)
-		if firstSent == 0 {
-			firstSent = time.Since(start)
+		if timing.sends == 0 {
 			stage.firstOutput()
 		}
+		timing.recordSend(pending, time.Since(start), waiting)
 		pending = ""
 		if waiting {
 			return flushWaitingText(ctx, stream)
@@ -181,6 +211,7 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		}
 		return send(filter.Write(delta), false)
 	})
+	timing.modelDone = time.Since(start)
 	if err == nil {
 		err = send(filter.Finish(), false)
 	}
@@ -189,10 +220,12 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 			err = apperr.NewBadRequest("voice reply contains no spoken text")
 		} else if closeErr := stream.CloseSend(ctx); closeErr != nil {
 			err = fmt.Errorf("finish duplex TTS input: %w", closeErr)
+		} else {
+			timing.inputClosed = time.Since(start)
 		}
 	}
 	stage.finish(submitted.String(), err)
-	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, firstSent: firstSent}
+	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: timing}
 }
 
 // flushWaitingText submits a short waiting phrase on providers that buffer

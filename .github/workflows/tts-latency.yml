@@ -1,0 +1,31 @@
+name: TTS latency probe (paid)
+
+on:
+  push:
+    paths:
+      - 'internal/modules/agentdemo/voiceconfig/tts_latency_live_test.go'
+      - '.github/workflows/tts-latency.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  aliyun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Compare first audio with early and delayed punctuation
+        env:
+          PERSONAOS_TEST_TTS_LATENCY: "1"
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          DASHSCOPE_WS_ENDPOINT: ${{ vars.DASHSCOPE_WS_ENDPOINT }}
+          DASHSCOPE_TTS_VOICE: ${{ vars.DASHSCOPE_TTS_VOICE || 'longanyang' }}
+        run: |
+          set -o pipefail
+          go test -count=1 -v -timeout=3m ./internal/modules/agentdemo/voiceconfig -run '^TestAliyunFirstAudioLive$' | tee -a "$GITHUB_STEP_SUMMARY"
