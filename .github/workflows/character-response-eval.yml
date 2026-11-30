@@ -15,9 +15,13 @@ jobs:
   evaluate:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [doubao-seed-character-260628, doubao-seed-2-1-lite-260915]
     env:
-      DEEPSEEK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
-      EVAL_MODEL: deepseek-flash
+      ARK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_ARK_API_KEY || secrets.ARK_API_KEY || secrets.PERSONAOS_EMBEDDING_API_KEY }}
+      EVAL_MODEL: ${{ matrix.model }}
       EVAL_OUTPUT: character-response-results.jsonl
     steps:
       - uses: actions/checkout@v7
@@ -31,6 +35,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: character-response-prompt-v2-v3-results
+          name: character-response-${{ matrix.model }}
           path: character-response-results.jsonl
           if-no-files-found: warn

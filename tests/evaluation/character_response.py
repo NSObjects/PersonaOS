@@ -150,7 +150,12 @@ def visible(text):
 def stream_request(key, model, messages):
     body = {"model": model, "input": messages, "tools": [TOOL], "tool_choice": "auto",
             "reasoning": {"effort": "none"}, "store": False, "stream": True}
-    req = urllib.request.Request("https://api.deepseek.com/responses",
+    endpoint = "https://api.deepseek.com/responses"
+    if model.startswith("doubao-"):
+        endpoint = "https://ark.cn-beijing.volces.com/api/v3/responses"
+        body.pop("reasoning")
+        body["thinking"] = {"type": "disabled"}
+    req = urllib.request.Request(endpoint,
                                  data=json.dumps(body, ensure_ascii=False).encode(),
                                  headers={"Authorization": "Bearer " + key,
                                           "Content-Type": "application/json", "Accept": "text/event-stream"})
@@ -268,10 +273,17 @@ def summarize(rows):
 
 
 def main():
-    key = os.environ["DEEPSEEK_API_KEY"]
-    if not key:
-        raise SystemExit("missing DeepSeek evaluation credential")
     model = os.environ.get("EVAL_MODEL", "deepseek-flash")
+    key = os.environ.get("ARK_API_KEY" if model.startswith("doubao-") else "DEEPSEEK_API_KEY")
+    if not key:
+        raise SystemExit("missing model evaluation credential")
+    # Fail fast on unavailable models or invalid credentials instead of paying
+    # for dozens of predictably failing requests.
+    probe = stream_request(key, model, [{"role": "system", "content": "简短回答。"},
+                                        {"role": "user", "content": "你好。"}])
+    if not probe["text"].strip() or not probe["stream_matches_final"]:
+        raise SystemExit("model preflight failed: missing or inconsistent streamed reply")
+    print(json.dumps({"model": model, "preflight": "ok"}, ensure_ascii=False), flush=True)
     output = Path(os.environ.get("EVAL_OUTPUT", "character-response-results.jsonl"))
     rows = []
     with output.open("w", encoding="utf-8") as f:
