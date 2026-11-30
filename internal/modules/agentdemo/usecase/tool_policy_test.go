@@ -12,9 +12,11 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/compose"
 	"github.com/cloudwego/eino/schema"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const policyEmptyArgs = "{}"
+const policyEmptyArgs = emptyToolArguments
 
 func policyCall(id, args string) schema.FunctionToolCall {
 	return schema.FunctionToolCall{
@@ -126,5 +128,65 @@ func TestTurnToolPolicyBudgetAndCancellation(t *testing.T) {
 	feedback, err := cfg.UnknownToolsHandler(ctx, "missing", policyEmptyArgs)
 	if err != nil || feedback != unknownToolFeedback {
 		t.Fatalf("unknown tool result=%q err=%v", feedback, err)
+	}
+}
+
+func TestTurnToolPolicyNormalizesOnlyEmptyReadOnlyHTTPArguments(t *testing.T) {
+	ctx := context.Background()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.RawQuery != "" {
+			t.Errorf("unexpected query: %s", r.URL.RawQuery)
+		}
+		if _, err := fmt.Fprint(w, httpFixtureReply); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	entry, err := newHTTPTool(domain.Resource{
+		Code: httpFixtureToolName, Description: httpFixtureDescription, ToolConfig: httpFixtureNoArgsConfig,
+	}, server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := compose.NewAgenticToolsNode(ctx, ptrToolsConfig(newDemoToolsConfig([]tool.BaseTool{entry})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{`{ "arguments": {} }`, `{"{}":{}}`, policyEmptyArgs, ""} {
+		results, err := node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("empty", args)}))
+		if err != nil || len(results) != 1 || testMessageText(results[0]) != httpFixtureReply || calls.Load() != 1 {
+			t.Fatalf("args=%q results=%v calls=%d err=%v", args, results, calls.Load(), err)
+		}
+	}
+	for _, args := range []string{`{"arguments":{"city":"上海"}}`, `{"{}":null}`, `{"arguments":{},"other":{}}`, `{"arguments":{},"arguments":{}}`, httpFixtureCityArgs} {
+		results, err := node.Invoke(ctx, testAssistantMessage("", []schema.FunctionToolCall{policyCall("invalid", args)}))
+		if err != nil || len(results) != 1 || testMessageText(results[0]) != httpToolArgumentFeedback || calls.Load() != 1 {
+			t.Fatalf("invalid args=%q results=%v calls=%d err=%v", args, results, calls.Load(), err)
+		}
+	}
+}
+
+func TestTurnToolPolicyDoesNotNormalizeParameterizedOrWriteTools(t *testing.T) {
+	ctx := context.Background()
+	for _, config := range []string{httpFixtureConfig, `{"method":"POST","input_schema":{"type":"object","properties":{}}}`} {
+		entry, err := newHTTPTool(domain.Resource{
+			Code: httpFixtureToolName, Description: httpFixtureDescription, ToolConfig: config,
+		}, "http://127.0.0.1", http.DefaultClient)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := newDemoToolsConfig([]tool.BaseTool{entry})
+		const malformed = `{ "{}": {} }`
+		run := cfg.ToolCallMiddlewares[0].Invokable(func(_ context.Context, input *compose.ToolInput) (*compose.ToolOutput, error) {
+			if input.Arguments != malformed {
+				t.Errorf("unexpected normalized arguments: %q", input.Arguments)
+			}
+			return &compose.ToolOutput{Result: httpToolArgumentFeedback}, nil
+		})
+		if _, err := run(ctx, &compose.ToolInput{Name: httpFixtureToolName, Arguments: malformed}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
