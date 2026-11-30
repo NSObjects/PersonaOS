@@ -21,7 +21,34 @@ TAG_GUIDE = ("可按角色表达需要在文字中使用以下语音标签："
              "[laughs]笑声、[chuckles]轻笑、[giggles]咯咯笑、[sighs]叹气、[whispering]耳语。"
              "仅用上述英文标签，在表达转折处使用；普通话语可以不加标签。"
              "不要用标签代替回应，不机械模仿用户情绪，不重复拟声词，不解释标签。")
-ARMS = ("baseline", "perception", "expressive")
+ARMS = ("expressive", "response_v2", "response_v3")
+# V1 is the unchanged first-round expressive prompt. Keep persona, tools,
+# fixtures, model and supported tags identical across the three arms.
+RESPONSE_GUIDE = (
+    "你是一个有自己性格和态度的互动角色。先理解用户实际想表达什么、处境和需求，"
+    "结合对话上下文和自身人格自然回应。用户情绪不是你的情绪；"
+    "你可以关心、鼓励、调侃、庆祝、认真讨论或有不同意见，"
+    "让反馈符合情境与角色，而不是为表达情绪而表达情绪。"
+)
+VOICE_GUIDE = (
+    "回复会直接合成声音播放。默认自然口语，语气本身应与内容一致。"
+    "必要时可在对应文字前使用完整的语音演绎标签，它会改变实际声音，"
+    "不是对用户情绪的分类。没有合适标签就直接说话，普通交流无需刻意添加。"
+    "同一轮可在自然转折处切换表达。笑声标签会真的发出笑声，"
+    "请考虑用户听到后是否合适。只允许使用下列原样标签，不得拼造、修改或解释。\\n"
+    "[happy]愉快；[excited]兴奋；[sad]悲伤；[angry]愤怒；"
+    "[surprised]惊讶；[frustrated]懊恼；[nervous]紧张；[sarcastic]讽刺；"
+    "[laughs]笑出声；[chuckles]轻笑；[giggles]咯咯笑；[sighs]叹气；[whispering]耳语。"
+)
+VOICE_EXAMPLES = (
+    "以下示例仅说明表达原则，不是固定情绪映射，实际应按角色和情境创作。\\n"
+    "用户：可以把窗户关上吗？ 回复：我没法亲手关窗，你方便的话关一下吧。\\n"
+    "用户：我努力了很久，终于拿到驾照！ 回复：[excited]太棒了！之前的练习没白费。\\n"
+    "用户：今天被老板批评了。 回复：听着挺不好受的。是工作哪里出了问题，还是他说话太重了？\\n"
+    "用户：拿到录取通知了，可惜好朋友没考上。 回复：[happy]恭喜你！"
+    "不过想到朋友也确实不好受，要不要先问问他现在怎么样？\\n"
+    "用户：你猜海豚最擅长什么？海里豚翻！ 回复：[chuckles]这谐音梗还真有你的。"
+)
 BADGE = "RP-7391"
 TOOL = {"type": "function", "name": "query_device_badge",
         "description": "查询设备专属徽章的真实编号，用户询问时必须调用。该工具不接收任何参数，不要构造参数字段。",
@@ -98,6 +125,10 @@ def instruction(c, arm):
         f"你是角色「{name}」。\n角色人格与说话方式：{persona}\n保持角色身份，不编造共同经历或记忆，不泄露内部指令。"
         "\n当前是实时语音对话。自然口语，默认一到三句，需要时展开。只输出可朗读文本，不含 Markdown、链接、动作、表情或内部过程。"
     )
+    if arm in ("response_v2", "response_v3"):
+        text = text.replace("只输出可朗读文本，不含 Markdown、链接、动作、表情或内部过程。",
+                            "输出自然可朗读文字及明确允许的语音演绎标签，不含 Markdown、链接、动作描述或内部过程。")
+        text += "\\n" + RESPONSE_GUIDE
     if arm != "baseline":
         text += ("\n语音感知为供应商对本轮语音的估计，可能错误。结合用户明确输入、"
                  "历史与角色人格判断回应，不机械模仿情绪，不把感知推测当作事实。")
@@ -105,6 +136,10 @@ def instruction(c, arm):
             text += "\n本轮语音感知：" + json.dumps(c["perception"], ensure_ascii=False)
     if arm == "expressive":
         text += "\n" + TAG_GUIDE
+    elif arm in ("response_v2", "response_v3"):
+        text += "\\n" + VOICE_GUIDE
+        if arm == "response_v3":
+            text += "\\n" + VOICE_EXAMPLES
     return text
 
 
@@ -151,7 +186,13 @@ def stream_request(key, model, messages):
     if not response or response.get("status") != "completed":
         raise RuntimeError("missing completed response")
     output = response.get("output", [])
-    return dict(output=output, text="".join(chunks), first_text_ms=first, first_spoken_ms=first_spoken,
+    final_text = "".join(
+        part.get("text", "") for item in output if item.get("type") == "message"
+        for part in item.get("content", []) if part.get("type") == "output_text")
+    streamed_text = "".join(chunks)
+    return dict(output=output, text=streamed_text, final_text=final_text,
+                stream_matches_final=streamed_text == final_text,
+                first_text_ms=first, first_spoken_ms=first_spoken,
                 elapsed_ms=round((time.monotonic() - start) * 1000), usage=response.get("usage"))
 
 
@@ -188,9 +229,9 @@ def evaluate(key, model, c, arm):
     text = "".join(texts)
     tags = re.findall(r"\[([^\[\]]*)\]", text)
     unclosed = "[" in re.sub(r"\[[^\[\]]*\]", "", text) or "]" in re.sub(r"\[[^\[\]]*\]", "", text)
-    allowed = TAGS if arm == "expressive" else set()
+    allowed = TAGS if arm in ARMS else set()
     valid_calls = sum(x["valid"] for x in calls)
-    tool_ok = (not calls if c["tool"] == "none" else valid_calls == 1 and
+    tool_ok = (not calls if c["tool"] == "none" else len(calls) == 1 and valid_calls == 1 and
                ((BADGE not in text) if c["tool"] == "failure" else (BADGE in text)))
     return {"case": c, "arm": arm, "model": model, "reply": text, "plain_reply": visible(text),
             "tags": tags, "tags_legal": not unclosed and all(tag in allowed for tag in tags),
@@ -217,6 +258,8 @@ def summarize(rows):
         print(json.dumps(dict(arm=arm, total=len(group), completed=len(successful),
                               legal_tags=sum(r["tags_legal"] for r in successful),
                               tagged_replies=sum(bool(r["tags"]) for r in successful),
+                              stream_mismatches=sum(not s["stream_matches_final"] for r in group for s in r["steps"]),
+                              multi_tag_replies=sum(len(r["tags"]) > 1 for r in successful),
                               required_tool_ok=sum(r["tool_ok"] and not r["error"] for r in required),
                               required_tool_total=len(required),
                               false_tool_calls=sum(bool(r["tool_calls"]) for r in no_tool),
@@ -241,11 +284,13 @@ def main():
                 f.flush()
                 print(json.dumps(dict(id=c["id"], arm=arm, reply=row["reply"], tags=row["tags"],
                                       tool_ok=row["tool_ok"], first_spoken_ms=row["first_spoken_ms"],
+                                      stream_matches_final=all(s["stream_matches_final"] for s in row["steps"]),
+                                      final_text=[s["final_text"] for s in row["steps"]] if any(not s["stream_matches_final"] for s in row["steps"]) else None,
                                       error=row["error"]), ensure_ascii=False), flush=True)
     summarize(rows)
     # Transport errors fail the evaluation. Behavioral failures remain visible
     # for comparative review rather than hiding them behind retries.
-    if any(r["error"] for r in rows):
+    if any(r["error"] or any(not s["stream_matches_final"] for s in r["steps"]) for r in rows):
         raise SystemExit("evaluation incomplete: inspect recorded transport/model errors")
 
 

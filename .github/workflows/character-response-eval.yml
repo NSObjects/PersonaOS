@@ -23,12 +23,14 @@ jobs:
       - uses: actions/checkout@v7
       - name: Compile evaluation
         run: python3 -m py_compile tests/evaluation/character_response.py
-      - name: Run matched character-response scenarios
-        run: python3 -u tests/evaluation/character_response.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare V1 V2 V3 character-response prompts
+        run: |
+          set -o pipefail
+          python3 -u tests/evaluation/character_response.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Save review evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: character-response-results
+          name: character-response-prompt-v2-v3-results
           path: character-response-results.jsonl
           if-no-files-found: warn
