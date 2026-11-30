@@ -60,7 +60,7 @@ const expressiveSpeechInstruction = "\n语音演绎控制是上一条可朗读�
 	"用用户明确指定的语言回应；复述时只保留其原文，不添加演绎。"
 
 // Literal brackets cannot be sent as native control syntax. Preserve them
-// verbatim in dialogue history, omit only the delimiters in synthesized text.
+// verbatim in dialog history, omit only the delimiters in synthesized text.
 // This is a conservative demo policy, not a vendor escape mechanism.
 var inlineTextReplacer = strings.NewReplacer("[", "", "]", "")
 
@@ -69,7 +69,7 @@ func safeInlineText(text string) string {
 }
 
 // Only the serialized reply sender uses this encoder. Waiting phrases are
-// separate literal text and never enter the model dialogue history.
+// separate literal text and never enter the model dialog history.
 type expressiveReplyEncoder struct {
 	decoder speechprotocol.Decoder
 	plain   strings.Builder
