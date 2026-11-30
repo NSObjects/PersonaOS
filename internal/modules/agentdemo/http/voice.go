@@ -52,11 +52,11 @@ func (h *VoiceHandler) ASR(c *echo.Context) error {
 	if err != nil {
 		return apperr.WrapBadRequest(err, "read microphone audio")
 	}
-	text, err := h.voice.Recognize(c.Request().Context(), data, mediaType)
+	result, err := h.voice.RecognizeDetailed(c.Request().Context(), data, mediaType)
 	if err != nil {
 		return err
 	}
-	return httpresp.OK(c, map[string]string{"text": text})
+	return httpresp.OK(c, result)
 }
 
 // A chunked Ogg request is read as it arrives. A bounded read deadline also
@@ -71,11 +71,11 @@ func (h *VoiceHandler) liveOpus(c *echo.Context) error {
 			log.Warn().Err(err).Msg("reset live ASR read deadline")
 		}
 	}()
-	text, err := h.voice.RecognizeLiveOpus(c.Request().Context(), c.Request().Body)
+	result, err := h.voice.RecognizeLiveOpusDetailed(c.Request().Context(), c.Request().Body)
 	if err != nil {
 		return err
 	}
-	return httpresp.OK(c, map[string]string{"text": text})
+	return httpresp.OK(c, result)
 }
 
 // TTS always looks up the applied Voice of the requested device type.

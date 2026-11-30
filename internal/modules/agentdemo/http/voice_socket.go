@@ -18,8 +18,9 @@ import (
 const liveASRTimeout = 45 * time.Second
 
 type asrSocketEvent struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type       string                     `json:"type"`
+	Text       string                     `json:"text,omitempty"`
+	Perception []usecase.SpeechPerception `json:"perception,omitempty"`
 }
 
 // A browser WebSocket cannot send the usual CSRF header. Require an explicit
@@ -70,13 +71,13 @@ func (h *VoiceHandler) LiveASR(c *echo.Context) error {
 		writeASREvent(conn, asrSocketEvent{Type: streamEventError})
 		return nil
 	}
-	text, err := h.voice.RecognizeLiveCapture(c.Request().Context(), input, format)
+	result, err := h.voice.RecognizeLiveCaptureDetailed(c.Request().Context(), input, format)
 	if err != nil {
 		log.Warn().Err(err).AnErr("socket_read_error", input.readErr).Str("format", format).Int("audio_bytes", input.total).Msg("demo live ASR failed")
 		writeASREvent(conn, asrSocketEvent{Type: streamEventError})
 		return nil
 	}
-	writeASREvent(conn, asrSocketEvent{Type: streamEventDone, Text: text})
+	writeASREvent(conn, asrSocketEvent{Type: streamEventDone, Text: result.Text, Perception: result.Perception})
 	return nil
 }
 

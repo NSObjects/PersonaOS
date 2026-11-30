@@ -23,19 +23,25 @@ func (u *VoiceUsecase) SupportsLiveOpus() bool {
 // The SDK receives each complete page immediately, not after the input ends.
 // The transport owns the reader and must enforce an input read deadline.
 func (u *VoiceUsecase) RecognizeLiveOpus(ctx context.Context, input io.Reader) (string, error) {
+	result, err := u.RecognizeLiveOpusDetailed(ctx, input)
+	return result.Text, err
+}
+
+// RecognizeLiveOpusDetailed preserves final transcript and optional perception.
+func (u *VoiceUsecase) RecognizeLiveOpusDetailed(ctx context.Context, input io.Reader) (SpeechRecognition, error) {
 	if !u.SupportsLiveOpus() || ctx == nil || input == nil {
-		return "", apperr.NewBadRequest("live Ogg Opus ASR is unavailable")
+		return SpeechRecognition{}, apperr.NewBadRequest("live Ogg Opus ASR is unavailable")
 	}
 	runCtx, cancel := context.WithTimeout(ctx, voiceTimeout)
 	defer cancel()
 	pages := &liveOggReader{input: input}
 	first, err := pages.next()
 	if err != nil {
-		return "", apperr.NewBadRequest("missing or invalid OpusHead")
+		return SpeechRecognition{}, apperr.NewBadRequest("missing or invalid OpusHead")
 	}
 	format, err := opusPageFormat(first)
 	if err != nil {
-		return "", err
+		return SpeechRecognition{}, err
 	}
 	if u.asrFormat.SampleRate != 0 {
 		format.SampleRate = u.asrFormat.SampleRate

@@ -51,23 +51,29 @@ func NewVoiceUsecase(configs ConfigReader, asrClient asr.StreamRecognizer, facto
 // always given the exact codec its selected ASR provider supports. Tencent
 // needs PCM16LE; Aliyun and Volcengine accept Ogg Opus without re-encoding.
 func (u *VoiceUsecase) Recognize(ctx context.Context, encoded []byte, mediaType string) (string, error) {
+	result, err := u.RecognizeDetailed(ctx, encoded, mediaType)
+	return result.Text, err
+}
+
+// RecognizeDetailed includes optional provider speech-perception metadata.
+func (u *VoiceUsecase) RecognizeDetailed(ctx context.Context, encoded []byte, mediaType string) (SpeechRecognition, error) {
 	if ctx == nil || len(encoded) == 0 || len(encoded) > maxVoiceOpusBytes {
-		return "", apperr.NewBadRequest("invalid Opus recording")
+		return SpeechRecognition{}, apperr.NewBadRequest("invalid Opus recording")
 	}
 	if u == nil || u.recognizer == nil {
-		return "", apperr.New(apperr.ErrInternalServer, "demo ASR is not configured")
+		return SpeechRecognition{}, apperr.New(apperr.ErrInternalServer, "demo ASR is not configured")
 	}
 	runCtx, cancel := context.WithTimeout(ctx, voiceTimeout)
 	defer cancel()
 	input, err := prepareASRAudio(runCtx, encoded, mediaType, u.asrFormat.Encoding)
 	if err != nil {
-		return "", err
+		return SpeechRecognition{}, err
 	}
 	format := u.asrFormat
 	if format.Encoding == audio.EncodingOpus && format.SampleRate == 0 {
 		format, err = opusASRFormat(input)
 		if err != nil {
-			return "", err
+			return SpeechRecognition{}, err
 		}
 	}
 	return u.recognizeStream(runCtx, cancel, format, func(stream asr.Stream) error {
@@ -78,10 +84,10 @@ func (u *VoiceUsecase) Recognize(ctx context.Context, encoded []byte, mediaType 
 	})
 }
 
-func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.CancelFunc, format audio.Format, send func(asr.Stream) error) (string, error) {
-	stream, err := u.recognizer.OpenStream(runCtx, asr.Config{Format: format})
+func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.CancelFunc, format audio.Format, send func(asr.Stream) error) (SpeechRecognition, error) {
+	stream, err := u.recognizer.OpenStream(runCtx, asr.Config{Format: format, Options: recognitionOptions(u.recognizer)})
 	if err != nil {
-		return "", fmt.Errorf("open go-speech ASR: %w", err)
+		return SpeechRecognition{}, fmt.Errorf("open go-speech ASR: %w", err)
 	}
 	defer func() {
 		if closeErr := stream.Close(); closeErr != nil {
@@ -89,13 +95,13 @@ func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.Ca
 		}
 	}()
 	type received struct {
-		text string
-		err  error
+		result SpeechRecognition
+		err    error
 	}
 	done := make(chan received, 1)
 	go func() {
-		text, receiveErr := receiveASR(runCtx, stream)
-		done <- received{text: text, err: receiveErr}
+		result, receiveErr := receiveASR(runCtx, stream)
+		done <- received{result: result, err: receiveErr}
 	}()
 	err = send(stream)
 	if err != nil {
@@ -106,18 +112,18 @@ func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.Ca
 	// Preserve the receiver's original cause instead of the closed-stream symptom.
 	if errors.Is(err, asr.ErrStreamClosed) && result.err != nil &&
 		!errors.Is(result.err, asr.ErrStreamClosed) && !errors.Is(result.err, context.Canceled) {
-		return "", fmt.Errorf("receive go-speech ASR: %w", result.err)
+		return SpeechRecognition{}, fmt.Errorf("receive go-speech ASR: %w", result.err)
 	}
 	if err != nil {
-		return "", fmt.Errorf("send go-speech ASR audio: %w", err)
+		return SpeechRecognition{}, fmt.Errorf("send go-speech ASR audio: %w", err)
 	}
 	if result.err != nil {
-		return "", fmt.Errorf("receive go-speech ASR: %w", result.err)
+		return SpeechRecognition{}, fmt.Errorf("receive go-speech ASR: %w", result.err)
 	}
-	if result.text == "" {
-		return "", apperr.NewBadRequest("no recognizable speech")
+	if result.result.Text == "" {
+		return SpeechRecognition{}, apperr.NewBadRequest("no recognizable speech")
 	}
-	return result.text, nil
+	return result.result, nil
 }
 
 func sendASR(ctx context.Context, stream asr.Stream, pcm []byte) error {
@@ -142,35 +148,6 @@ func sendASR(ctx context.Context, stream asr.Stream, pcm []byte) error {
 		}
 	}
 	return stream.CloseSend(ctx)
-}
-
-func receiveASR(ctx context.Context, stream asr.Stream) (string, error) {
-	var segments []string
-	var latestPartial string
-	for {
-		event, err := stream.Recv(ctx)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-		text := strings.TrimSpace(event.Text)
-		if text == "" {
-			continue
-		}
-		switch event.Type {
-		case asr.EventFinal:
-			segments = append(segments, text)
-			latestPartial = ""
-		case asr.EventPartial:
-			latestPartial = text
-		}
-	}
-	if len(segments) == 0 {
-		return latestPartial, nil
-	}
-	return strings.Join(segments, ""), nil
 }
 
 // Synthesize uses the Voice bound to the confirmed Device Type, never the
