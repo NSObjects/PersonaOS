@@ -33,4 +33,4 @@ jobs:
             exit 1
           fi
           go test -count=1 -v ./internal/boot -run '^TestLiveModelToolReliability$' | tee /tmp/tool-eval.log
-          grep 'SUMMARY model=' /tmp/tool-eval.log >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'SUMMARY model=|CASE_SUMMARY case=' /tmp/tool-eval.log >> "$GITHUB_STEP_SUMMARY"

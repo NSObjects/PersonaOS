@@ -80,7 +80,7 @@ func TestLiveModelToolReliability(t *testing.T) {
 	if os.Getenv("PERSONAOS_TEST_MODEL_TOOL_RELIABILITY") != "1" {
 		t.Skip("explicit paid offline model evaluation only")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	current := os.Getenv("PERSONAOS_LLM_MODEL")
 	names := []string{current}
@@ -132,8 +132,10 @@ func evaluateToolSelection(t *testing.T, ctx context.Context, client model.BaseC
 	cases := selectionEvalCases()
 	var correct, recallCorrect, recallTotal, falseCalls, noToolTotal, validArgs, called, errorsCount int
 	var latencies []int64
-	// Fixed two independent samples per case. No retries after transport or model failure.
-	for round := 1; round <= 2; round++ {
+	// Fixed ten independent samples per case. No retries after transport or model failure.
+	const rounds = 10
+	perCase := make(map[string]int, len(cases))
+	for round := 1; round <= rounds; round++ {
 		for _, tc := range cases {
 			result, err := runSelectionEval(ctx, client, instruction, tools, tc)
 			if err != nil {
@@ -141,7 +143,7 @@ func evaluateToolSelection(t *testing.T, ctx context.Context, client model.BaseC
 				t.Logf("EVAL case=%s sample=%d transport_error=%v", tc.name, round, err)
 				continue
 			}
-			if result.correct { correct++ }
+			if result.correct { correct++; perCase[tc.name]++ }
 			if tc.wantTool != "" {
 				recallTotal++
 				if result.correct { recallCorrect++ }
@@ -165,7 +167,10 @@ func evaluateToolSelection(t *testing.T, ctx context.Context, client model.BaseC
 		p95 = latencies[(95*len(latencies)+99)/100-1]
 	}
 	t.Logf("SUMMARY model=%s correct=%d/%d tool_recall=%d/%d false_calls=%d/%d valid_args=%d/%d errors=%d first_p50_ms=%d first_p95_ms=%d",
-		t.Name(), correct, 2*len(cases), recallCorrect, recallTotal, falseCalls, noToolTotal, validArgs, called, errorsCount, p50, p95)
+		t.Name(), correct, rounds*len(cases), recallCorrect, recallTotal, falseCalls, noToolTotal, validArgs, called, errorsCount, p50, p95)
+	for _, tc := range cases {
+		t.Logf("CASE_SUMMARY case=%s correct=%d/%d", tc.name, perCase[tc.name], rounds)
+	}
 	// This diagnostic reports quality rather than converting a model miss into CI failure.
 	if errorsCount > 0 {
 		t.Errorf("incomplete evaluation: %d request errors", errorsCount)
