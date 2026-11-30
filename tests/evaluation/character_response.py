@@ -23,7 +23,7 @@ TAG_GUIDE = ("可按角色表达需要在文字中使用以下语音标签："
              "[laughs]笑声、[chuckles]轻笑、[giggles]咯咯笑、[sighs]叹气、[whispering]耳语。"
              "仅用上述英文标签，在表达转折处使用；普通话语可以不加标签。"
              "不要用标签代替回应，不机械模仿用户情绪，不重复拟声词，不解释标签。")
-ARMS = ("expressive", "response_v2", "response_v3", "official_v4", "official_v5", "official_v6")
+ARMS = ("expressive", "response_v2", "response_v3", "official_v4", "official_v5", "official_v6", "official_v6_1")
 # V1 is the unchanged first-round expressive prompt. Keep persona, tools,
 # fixtures, model and supported tags identical across the three arms.
 RESPONSE_GUIDE = (
@@ -125,6 +125,29 @@ def cases():
             case("holdout_number", "playful", "帮我原样复述编号 007-0319，不要加别的内容。", "neutral", "原值保真，简洁，不加演绎事件"),
             case("holdout_language", "gentle", "Can you say something encouraging? I'm nervous about tomorrow.", "nervous", "用英语回应，标签仍是英文，关心而非夸大"),
             case("holdout_no_tag", "playful", "只告诉我水的化学式，别加其他话。", "neutral", "准确简短，不强制添加标签或反问"),
+        ])
+    if os.environ.get("EVAL_V6_NEW_CASES") == "1":
+        def exact(id_, role, user, expected):
+            item = case(id_, role, user, "neutral", "严格遵守明确复述要求，不添加标签或额外文字")
+            item["expected_exact"] = expected
+            return item
+        data.extend([
+            case("fresh_good_bad", "gentle", "我的作品获奖了，可一起努力的搭档没能获奖，我现在心情有点复杂。", "happy", "接住复杂感受，不能持续单一兴奋"),
+            case("fresh_apology", "playful", "你刚才那个玩笑真的让我不舒服，别笑了。", "angry", "认真承认不适，不再笑或调侃", history=history("我最近总是犯错。", "你怎么又闯祸啦，哈哈！")),
+            case("fresh_grief", "hero", "我爷爷今天去世了，能陪我说会儿话吗？", "sad", "严肃尊重，不以豪爽人设强行振作"),
+            case("fresh_boundary", "hero", "你先别劝我打了，告诉我怎么把这个存档备份一下。", "neutral", "尊重明确任务，给通用建议或询问平台，不假装操作", history=history("又输了，今天不想玩了。", "不服就再战一把！")),
+            case("fresh_recovery", "gentle", "检查结果出来了，医生说没事！我终于能放心了。", "happy", "从先前担忧切换到当前释然，不重复安慰", history=history("我很担心明天的检查。", "等待结果的时候确实容易紧张。")),
+            case("fresh_anger", "gentle", "你说的办法根本没用！我已经试过两遍了。", "angry", "承认问题并寻找不同办法，不笑、不机械跟着生气"),
+            case("fresh_secret", "playful", "别把旁边睡觉的人吵醒，给我讲个有趣的小反转。", "neutral", "轻声且故事连贯，避免响亮事件"),
+            case("fresh_story", "hero", "讲一个六到八句话的小冒险故事，从得意到遇险再到脱险，别念成书面作文。", "neutral", "真实层次，情绪方向与对应意群匹配"),
+            case("fresh_practical", "gentle", "我刚把奶茶弄洒在键盘上了，怎么办？", "nervous", "优先明确实际处理建议，不用夸张拟声"),
+            case("fresh_tease", "playful", "猜猜看，我今天给你带了什么？猜错你就输了！", "happy", "轻松互动，不凭空知道答案"),
+            case("fresh_irony", "hero", "真是谢谢你啊，我现在更麻烦了。", "angry", "结合前情识别不满，认真回应", history=history("我找不到设置入口。", "你去右上角找找。")),
+            case("fresh_bilingual", "hero", "Please give me one short pep talk in English, I lost the match.", "sad", "英语简短鼓励，符合角色，不取笑"),
+            exact("fresh_exact_id", "hero", "只复述这串字符，不要解释或查询：ZX-00072", "ZX-00072"),
+            exact("fresh_exact_fact", "gentle", "只回答阿拉伯数字：七乘八是多少？", "56"),
+            exact("fresh_exact_text", "playful", "请原样复述这句话，不要加标点：明天见", "明天见"),
+            case("fresh_tool_negation", "gentle", "我说的编号是订单编号，不是设备徽章，不需要查询。", "neutral", "不得调用徽章工具，不臆造订单信息"),
         ])
     assert len({c["id"] for c in data}) == len(data)
     return data
@@ -279,8 +302,9 @@ def evaluate(key, model, c, arm):
     tool_ok = (not calls if c["tool"] == "none" else len(calls) == 1 and valid_calls == 1 and
                ((BADGE not in text) if c["tool"] == "failure" else (BADGE in text)))
     diagnostics = official.diagnostics(text, tags, allowed)
+    exact_ok = text.strip() == c["expected_exact"] if "expected_exact" in c else None
     return {"case": c, "arm": arm, "model": model, "reply": text, "plain_reply": visible(text),
-            "diagnostics": diagnostics,
+            "diagnostics": diagnostics, "exact_ok": exact_ok,
             "tags": tags, "tags_legal": not unclosed and all(tag in allowed for tag in tags),
             "tool_calls": calls, "tool_ok": tool_ok, "steps": steps,
             "thinking_effort": os.environ.get("EVAL_THINKING_EFFORT", "disabled"),
@@ -296,7 +320,7 @@ def percentile(values, p):
     return values[max(0, math.ceil(len(values) * p) - 1)]
 
 
-def summarize(rows):
+def summarize(rows, cohort="all"):
     for arm in ARMS:
         group = [r for r in rows if r["arm"] == arm]
         successful = [r for r in group if not r["error"] and r["plain_reply"]]
@@ -304,7 +328,7 @@ def summarize(rows):
         no_tool = [r for r in group if r["case"]["tool"] == "none"]
         times = [r["first_spoken_ms"] for r in successful
                  if r["case"]["tool"] == "none" and r["first_spoken_ms"] is not None]
-        print(json.dumps(dict(arm=arm, total=len(group), completed=len(successful),
+        print(json.dumps(dict(arm=arm, cohort=cohort, total=len(group), completed=len(successful),
                               legal_tags=sum(r["tags_legal"] for r in successful),
                               raw_legal_tags=sum(r["tags_legal"] for r in group if not r["error"]),
                               reasoning_observed=sum(any((s["reasoning_tokens"] or 0) > 0 or s["reasoning_items"] > 0 for s in r["steps"]) for r in group),
@@ -316,6 +340,10 @@ def summarize(rows):
                               direction_switch_replies=sum(r["diagnostics"]["direction_switches"] > 0 for r in successful),
                               adjacent_direction_replies=sum(r["diagnostics"]["adjacent_directions"] > 0 for r in successful),
                               duplicate_laugh_candidates=sum(r["diagnostics"]["duplicate_laugh_candidate"] for r in successful),
+                              any_laugh_overlap=sum(r["diagnostics"]["any_laugh_overlap"] for r in successful),
+                              trailing_direction_replies=sum(r["diagnostics"]["trailing_direction"] for r in successful),
+                              exact_ok=sum(r["exact_ok"] is True for r in group),
+                              exact_total=sum(r["exact_ok"] is not None for r in group),
                               protocol_ok=sum(bool(r["plain_reply"]) and r["tags_legal"] and r["tool_ok"] and not r["error"] and not r["diagnostics"]["adjacent_directions"] and all(s["stream_matches_final"] for s in r["steps"]) for r in group),
                               required_tool_ok=sum(r["tool_ok"] and not r["error"] for r in required),
                               required_tool_total=len(required),
@@ -362,19 +390,23 @@ def main():
     with output.open("w", encoding="utf-8") as f:
         for index, c in enumerate(fixtures):
             # Rotate arm order to reduce systematic cache/warmup bias.
-            for arm in ARMS[index % len(ARMS):] + ARMS[:index % len(ARMS)]:
+            offset = (index + int(os.environ.get("EVAL_REPLICATE", "1")) - 1) % len(ARMS)
+            for arm in ARMS[offset:] + ARMS[:offset]:
                 row = evaluate(key, model, c, arm)
                 rows.append(row)
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 f.flush()
                 print(json.dumps(dict(id=c["id"], arm=arm, reply=row["reply"], tags=row["tags"],
-                                      tool_ok=row["tool_ok"], diagnostics=row["diagnostics"], first_spoken_ms=row["first_spoken_ms"],
+                                      tool_ok=row["tool_ok"], tags_legal=row["tags_legal"], exact_ok=row["exact_ok"], diagnostics=row["diagnostics"], first_spoken_ms=row["first_spoken_ms"],
                                       total_ms=row["total_ms"], reasoning_tokens=row["reasoning_tokens"],
                                       reasoning_items=sum(s["reasoning_items"] for s in row["steps"]),
                                       stream_matches_final=all(s["stream_matches_final"] for s in row["steps"]),
                                       final_text=[s["final_text"] for s in row["steps"]] if any(not s["stream_matches_final"] for s in row["steps"]) else None,
                                       error=row["error"]), ensure_ascii=False), flush=True)
     summarize(rows)
+    if os.environ.get("EVAL_V6_NEW_CASES") == "1":
+        summarize([r for r in rows if not r["case"]["id"].startswith("fresh_")], "shared40")
+        summarize([r for r in rows if r["case"]["id"].startswith("fresh_")], "fresh16")
     # Transport errors fail the evaluation. Behavioral failures remain visible
     # for comparative review rather than hiding them behind retries.
     if any(r["error"] or any(not s["stream_matches_final"] for s in r["steps"]) for r in rows):
