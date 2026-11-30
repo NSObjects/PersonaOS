@@ -14,6 +14,8 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
+const expressiveTestProvider = "volcengine"
+
 type expressiveStubClient struct {
 	duplexClientStub
 	request tts.DuplexRequest
@@ -63,7 +65,7 @@ func TestExpressiveReplyStreamsAndKeepsPlainHistory(t *testing.T) {
 	release := make(chan struct{})
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
 		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
-		Voice:     &domain.Resource{Provider: "volcengine", Reference: streamTestVoice, Enabled: true},
+		Voice:     &domain.Resource{Provider: expressiveTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
 	m := &expressiveStubModel{release: release}
 	chat := NewChatUsecase(config, m)
@@ -95,16 +97,16 @@ func TestExpressiveReplyStreamsAndKeepsPlainHistory(t *testing.T) {
 func TestExpressiveCapabilityGate(t *testing.T) {
 	client := &expressiveStubClient{inline: true}
 	t.Setenv("PERSONAOS_EXPRESSIVE_VOICE", "")
-	if expressiveVoiceEnabled("volcengine", client) {
+	if expressiveVoiceEnabled(expressiveTestProvider, client) {
 		t.Fatal("expressive mode enabled without opt-in")
 	}
 	t.Setenv("PERSONAOS_EXPRESSIVE_VOICE", "1")
-	if !expressiveVoiceEnabled("volcengine", client) || !expressiveVoiceEnabled(domain.Seed3CloneProvider, client) ||
-		expressiveVoiceEnabled("aliyun", client) || expressiveVoiceEnabled("volcengine", &duplexClientStub{}) {
+	if !expressiveVoiceEnabled(expressiveTestProvider, client) || !expressiveVoiceEnabled(domain.Seed3CloneProvider, client) ||
+		expressiveVoiceEnabled("aliyun", client) || expressiveVoiceEnabled(expressiveTestProvider, &duplexClientStub{}) {
 		t.Fatal("unexpected provider gate")
 	}
 	client.inline = false
-	if expressiveVoiceEnabled("volcengine", client) {
+	if expressiveVoiceEnabled(expressiveTestProvider, client) {
 		t.Fatal("enabled without inline capability")
 	}
 }
