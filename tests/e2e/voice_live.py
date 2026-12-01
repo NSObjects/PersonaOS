@@ -240,10 +240,19 @@ def stream_reply(payload, output, *, tool_feedback=None, expect_no_tools=False):
                     early_audio = bytes(audio)
             elif event["type"] == "done":
                 reply = event["reply"]
+            elif event["type"] == "error":
+                raise AssertionError("voice stream failure: " +
+                                     json.dumps(event.get("error", {}), ensure_ascii=False))
             else:
-                raise AssertionError("unexpected or failed voice event: " + event["type"])
+                raise AssertionError("unexpected voice event: " + event["type"])
     elapsed = round((time.monotonic() - start) * 1000)
-    assert first_ms is not None and first_playable_ms is not None and reply and reply["reply"].strip()
+    assert first_ms is not None and first_playable_ms is not None and reply and reply["reply"].strip(), {
+        "error": "incomplete voice stream", "first_bytes_ms": first_ms,
+        "first_playable_ms": first_playable_ms, "audio_bytes": len(audio),
+        "received_done": reply is not None,
+        "stages": [{k: t[k] for k in ("kind", "name", "phase", "failure", "finish_reason") if k in t}
+                   for t in traces],
+    }
     assert preview, "streaming assistant text not observed"
     assert any(item["kind"] == "model" and item["phase"] == "first_output" for item in traces), traces
     assert any(item["kind"] == "audio" and item["phase"] == "first_output" for item in traces), traces

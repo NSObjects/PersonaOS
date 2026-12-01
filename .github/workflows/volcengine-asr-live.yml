@@ -1,0 +1,50 @@
+name: Volcengine browser ASR (paid)
+
+on:
+  push:
+    branches: [test/volcengine-live-asr]
+    paths:
+      - 'internal/modules/agentdemo/http/volcengine_asr_live_test.go'
+      - 'internal/modules/agentdemo/**'
+      - '.github/workflows/volcengine-asr-live.yml'
+      - 'go.mod'
+      - 'go.sum'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Real Volcengine Ogg and WebM ASR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PERSONAOS_TEST_VOLC_ASR: "1"
+      VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
+      VOLCENGINE_ASR_RESOURCE_ID: ${{ vars.VOLCENGINE_ASR_RESOURCE_ID }}
+      DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+      DASHSCOPE_WS_ENDPOINT: ${{ vars.DASHSCOPE_WS_ENDPOINT }}
+      DASHSCOPE_TTS_VOICE: ${{ vars.DASHSCOPE_TTS_VOICE || 'longanyang' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify credentials and audio tools
+        run: |
+          for name in VOLCENGINE_API_KEY DASHSCOPE_API_KEY DASHSCOPE_TTS_VOICE; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository secret or variable: $name"
+              exit 1
+            fi
+          done
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Exercise both native browser audio containers
+        run: |
+          set -o pipefail
+          go test -count=1 -v -timeout=4m ./internal/modules/agentdemo/http -run '^TestVolcengineBrowserASRLive$' | tee -a "$GITHUB_STEP_SUMMARY"
