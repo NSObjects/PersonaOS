@@ -89,9 +89,16 @@ function Inspector({ record, close }: { record: ExecutionRecord; close: () => vo
             <div>类型：{labels[record.kind] || record.kind}</div>
             <div>耗时：{elapsed === undefined ? '—' : `${elapsed} ms`}</div>
             {first !== undefined && <div>首输出等待：{first} ms</div>}
-            <div>输入 Token：{record.usage?.prompt_tokens ?? '—'}</div>
-            <div>输出 Token：{record.usage?.completion_tokens ?? '—'}</div>
-            <div>总 Token：{record.usage?.total_tokens ?? '—'}</div>
+            {record.kind === 'audio' ? <>
+              <Typography.Text strong>输入 / 参数</Typography.Text>
+              <DetailText value={record.input} />
+              <Typography.Text strong>{record.name === 'TTS submitted text' ? '实际提交的合成文本（含 Audio Tag）' : '输出'}</Typography.Text>
+              <DetailText value={record.output} />
+            </> : <>
+              <div>输入 Token：{record.usage?.prompt_tokens ?? '—'}</div>
+              <div>输出 Token：{record.usage?.completion_tokens ?? '—'}</div>
+              <div>总 Token：{record.usage?.total_tokens ?? '—'}</div>
+            </>}
             {record.kind === 'model' && <>
               <div>推理 Token：{record.usage?.completion_token_details?.reasoning_tokens ?? '—'}</div>
               <div>结束原因：{record.finishReason ?? '—'}</div>

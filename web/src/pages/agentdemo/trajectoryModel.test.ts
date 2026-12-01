@@ -45,6 +45,19 @@ describe('trajectory projection', () => {
     expect(duration(records[0])).toBeGreaterThanOrEqual(0);
   });
 
+  it('retains audio request details and actual ASR transcript', async () => {
+    let records: Parameters<typeof applyExecutionEvent>[0] = [];
+    const text = await observeBrowserStage(-1, 'ASR', (event) => {
+      records = applyExecutionEvent(records, 1, event, 'browser');
+    }, async () => '你好，我过关了！', {
+      input: 'WebSocket\naudio/webm;codecs=opus',
+      output: (result) => result,
+    });
+    expect(records[0]).toMatchObject({
+      clock: 'browser', input: 'WebSocket\naudio/webm;codecs=opus', output: text,
+    });
+  });
+
   it('does not invent timing if a start frame is missing', () => {
     const rows = applyExecutionEvent([], 1, { id: 1, kind: 'tool', name: 'query', phase: 'end', time_ms: 200 });
     expect(duration(rows[0])).toBeUndefined();

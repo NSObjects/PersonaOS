@@ -54,12 +54,13 @@ export function firstOutputLatency(record: ExecutionRecord): number | undefined 
 // server wall-clock overview, or described as provider-only latency.
 export async function observeBrowserStage<T>(
   id: number, name: string, emit: (event: DemoExecutionEvent) => void, run: () => Promise<T>,
+  detail?: { input?: string; output?: (result: T) => string },
 ): Promise<T> {
   const base = { id, kind: 'audio', name };
-  emit({ ...base, phase: 'start', time_ms: Math.round(performance.now()) });
+  emit({ ...base, phase: 'start', time_ms: Math.round(performance.now()), input: detail?.input });
   try {
     const result = await run();
-    emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()) });
+    emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), output: detail?.output?.(result) });
     return result;
   } catch (error) {
     emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), error: '请求未完成' });

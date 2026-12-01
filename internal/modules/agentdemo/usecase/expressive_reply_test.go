@@ -23,7 +23,7 @@ type expressiveStubClient struct {
 }
 
 func (c *expressiveStubClient) Capabilities() tts.Capabilities {
-	caps := tts.Capabilities{Duplex: true}
+	caps := tts.Capabilities{Duplex: true, Model: "doubao-seed-tts-3.0"}
 	if c.inline {
 		caps.DuplexTextFormats = []tts.TextFormat{tts.TextInlineTag}
 	}
@@ -76,6 +76,8 @@ func TestExpressiveReplyStreamsAndKeepsPlainHistory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var spoken strings.Builder
+	var events []ExecutionEvent
+	ctx = WithExecutionObserver(ctx, func(event ExecutionEvent) { events = append(events, event) })
 	out, err := voice.StreamReply(ctx, chat, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
 		if spoken.Len() == 0 {
 			if string(chunk.Data) != "[surprised]你赢了！" {
@@ -91,6 +93,28 @@ func TestExpressiveReplyStreamsAndKeepsPlainHistory(t *testing.T) {
 	}
 	if client.request.TextFormat != tts.TextInlineTag || !strings.Contains(testMessageText(m.last[0]), "@{36}") {
 		t.Fatal("expressive mode did not configure the prompt and TTS request")
+	}
+	assertExpressiveSpeechTrace(t, events, spoken.String())
+}
+
+func assertExpressiveSpeechTrace(t *testing.T, events []ExecutionEvent, submitted string) {
+	t.Helper()
+	const submittedStage = "TTS submitted text"
+	var start, end, audioEnd bool
+	for _, event := range events {
+		switch {
+		case event.Name == submittedStage && event.Phase == executionStart:
+			start = strings.Contains(event.Input, "Expressive: true") &&
+				strings.Contains(event.Input, "Model: doubao-seed-tts-3.0") &&
+				strings.Contains(event.Input, "Text format: "+string(tts.TextInlineTag))
+		case event.Name == submittedStage && event.Phase == executionEnd:
+			end = event.Output == submitted
+		case event.Name == "TTS audio stream" && event.Phase == executionEnd:
+			audioEnd = strings.Contains(event.Output, "Audio bytes:") && strings.Contains(event.Output, "Sample rate: 48000 Hz")
+		}
+	}
+	if !start || !end || !audioEnd {
+		t.Fatalf("missing speech trace details: %+v", events)
 	}
 }
 
