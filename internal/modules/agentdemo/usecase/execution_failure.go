@@ -29,8 +29,9 @@ type ExecutionFailure struct {
 }
 
 const (
-	failureCodeTimeout     = "timeout"
-	failureCodeUnavailable = "unavailable"
+	failureCodeTimeout         = "timeout"
+	failureCodeUnavailable     = "unavailable"
+	failureCodeInvalidArgument = "invalid_argument"
 )
 
 var diagnosticCode = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,64}$")
@@ -94,12 +95,12 @@ func classifyLocalFailure(out *ExecutionFailure, err error) {
 			out.Code, out.Message = failureCodeTimeout, "Network request timed out"
 		}
 	case out.Stage == "asr_config":
-		out.Code, out.Message = "invalid_argument", "ASR configuration failed; check provider settings"
+		out.Code, out.Message = failureCodeInvalidArgument, "ASR configuration failed; check provider settings"
 	case out.Stage == "capture":
 		out.Code, out.Message = "capture_failed", "No valid microphone audio frame received"
 	default:
 		if app, ok := apperr.Parse(err); ok && app.Code() == apperr.ErrBadRequest {
-			out.Code, out.Message = "invalid_argument", app.Message()
+			out.Code, out.Message = failureCodeInvalidArgument, app.Message()
 		}
 	}
 }
@@ -115,7 +116,7 @@ func httpFailureCode(status int) string {
 	case status >= 500:
 		return failureCodeUnavailable
 	case status >= 400:
-		return "invalid_argument"
+		return failureCodeInvalidArgument
 	default:
 		return "internal"
 	}
