@@ -21,11 +21,14 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 )
 
-const socketTestPath = "/api/demo/asr/live"
+const (
+	socketTestPath         = "/api/demo/asr/live"
+	socketTestOriginHeader = "Origin"
+)
 
 func TestLiveASRRejectsCrossOrigin(t *testing.T) {
 	request := httptest.NewRequest("GET", "http://demo.local/api/demo/asr/live?format=ogg", nil)
-	request.Header.Set("Origin", "http://other.local")
+	request.Header.Set(socketTestOriginHeader, "http://other.local")
 	if liveASROrigin(request) {
 		t.Fatal("cross-origin WebSocket accepted")
 	}
@@ -37,7 +40,7 @@ func TestLiveASRReportsBatchBeforeCapture(t *testing.T) {
 	e.GET(socketTestPath, h.LiveASR)
 	server := httptest.NewServer(e)
 	defer server.Close()
-	header := map[string][]string{"Origin": {server.URL}}
+	header := map[string][]string{socketTestOriginHeader: {server.URL}}
 	conn, response, err := websocket.DefaultDialer.Dial(strings.Replace(server.URL, "http", "ws", 1)+socketTestPath+"?format=ogg", header)
 	if err != nil {
 		t.Fatalf("dial live ASR: %v, response=%v", err, response)
@@ -114,7 +117,7 @@ func TestLiveASRForwardsBeforeEnd(t *testing.T) {
 	server := httptest.NewServer(e)
 	defer server.Close()
 	conn, _, err := websocket.DefaultDialer.Dial(strings.Replace(server.URL, "http", "ws", 1)+socketTestPath+"?format=ogg",
-		map[string][]string{"Origin": {server.URL}})
+		map[string][]string{socketTestOriginHeader: {server.URL}})
 	if err != nil {
 		t.Fatal(err)
 	}
