@@ -35,6 +35,7 @@ type VoiceSynthFactory func(provider string) (tts.Client, error)
 type VoiceUsecase struct {
 	configs      ConfigReader
 	recognizer   asr.StreamRecognizer
+	asrErr       error
 	newSynth     VoiceSynthFactory
 	asrFormat    audio.Format
 	resources    VoiceResourceReader
@@ -53,6 +54,9 @@ func NewVoiceUsecase(configs ConfigReader, asrClient asr.StreamRecognizer, facto
 func (u *VoiceUsecase) Recognize(ctx context.Context, encoded []byte, mediaType string) (string, error) {
 	if ctx == nil || len(encoded) == 0 || len(encoded) > maxVoiceOpusBytes {
 		return "", apperr.NewBadRequest("invalid Opus recording")
+	}
+	if err := u.ASRConfigurationError(); err != nil {
+		return "", err
 	}
 	if u == nil || u.recognizer == nil {
 		return "", apperr.New(apperr.ErrInternalServer, "demo ASR is not configured")
@@ -251,9 +255,18 @@ func ttsOutputFormat(provider string, preferOpus bool) audio.Format {
 	return audio.Format{Encoding: audio.EncodingMP3, SampleRate: 24000, Channels: 1}
 }
 
+// ASRConfigurationError reports the constructor failure of the pinned ASR client.
+func (u *VoiceUsecase) ASRConfigurationError() error {
+	if u == nil {
+		return nil
+	}
+	return u.asrErr
+}
+
 // VoiceRuntime pins shared speech clients and a release callback to one request.
 type VoiceRuntime struct {
 	Recognizer asr.StreamRecognizer
+	ASRError   error
 	Factory    VoiceSynthFactory
 	Format     audio.Format
 	Release    func()
@@ -281,6 +294,7 @@ func (u *VoiceUsecase) Snapshot(ctx context.Context) (*VoiceUsecase, func(), err
 	}
 	next := *u
 	next.recognizer, next.newSynth, next.asrFormat = runtime.Recognizer, runtime.Factory, runtime.Format
+	next.asrErr = runtime.ASRError
 	next.runtime = nil
 	if runtime.Release == nil {
 		runtime.Release = noop

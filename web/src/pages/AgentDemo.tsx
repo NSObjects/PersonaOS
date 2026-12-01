@@ -9,6 +9,7 @@ import {
   getActiveDeviceConfig, getDemoRuntimeStatus, interruptDemoSession, listDeviceTypes,
   openDemoASR, recognizeDemoSpeech, streamCharacterSpeech, synthesizeDemoSpeech,
 } from '@/services/admin';
+import { DemoExecutionError } from '@/services/executionFailure';
 import { startHandsFreeMicrophone } from '@/utils/handsFreeMicrophone';
 import { type OpusPlayback, startOpusPlayback } from '@/utils/opusPlayback';
 import { type EndpointStatus, type RecordingSession, startOpusRecording } from '@/utils/voiceRecorder';
@@ -305,6 +306,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
         }
       }, 14500);
     }
+    const setupStarted = Math.round(performance.now());
     let stage = '麦克风录音';
     try {
       playback.current?.cancel();
@@ -350,7 +352,21 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       setRecording(true);
       if (!shared) recordingTimer.current = window.setTimeout(() => { void stopRecording(); }, 14500);
     } catch (error) {
+      const cause = liveASR.current?.failure() ?? error;
       if (captureRequest.current === controller) {
+        if (!controller.signal.aborted) {
+          const turn = ++nextTurnID.current;
+          const setupEnded = Math.round(performance.now());
+          const base = { id: -1, kind: 'audio', name: '语音采集初始化（浏览器）' };
+          setRecords((current) => applyExecutionEvent(
+            applyExecutionEvent(current, turn, { ...base, phase: 'start', time_ms: setupStarted, input: stage }, 'browser'),
+            turn, {
+              ...base, phase: 'end', time_ms: setupEnded,
+              error: cause instanceof Error ? cause.message.slice(0, 1024) : '语音初始化失败',
+              failure: cause instanceof DemoExecutionError ? cause.failure : undefined,
+            }, 'browser',
+          ));
+        }
         liveASR.current?.cancel();
         liveASR.current = null;
         playback.current?.cancel();
@@ -358,7 +374,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       }
       if (!controller.signal.aborted) {
         setEndpointStatus(undefined);
-        const detail = error instanceof Error ? error.message : '未知错误';
+        const detail = cause instanceof Error ? cause.message : '未知错误';
         message.error(`${stage}失败：${detail}`);
       }
     } finally {

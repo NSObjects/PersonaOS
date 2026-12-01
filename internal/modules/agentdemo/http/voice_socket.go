@@ -57,6 +57,12 @@ func (h *VoiceHandler) LiveASR(c *echo.Context) error {
 	if err := conn.SetReadDeadline(time.Now().Add(liveASRTimeout)); err != nil {
 		return nil
 	}
+	if err := h.voice.ASRConfigurationError(); err != nil {
+		failure := usecase.DescribeExecutionFailure(err, "", "asr_config")
+		usecase.LogExecutionFailure(failure, err)
+		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: failure})
+		return nil
+	}
 	if !h.voice.SupportsLiveOpus() {
 		writeASREvent(conn, asrSocketEvent{Type: "batch"})
 		return nil

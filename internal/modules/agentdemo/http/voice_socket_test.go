@@ -173,3 +173,38 @@ func TestASRFailureKeepsProviderCodeWithoutRawError(t *testing.T) {
 		t.Fatalf("unsafe error envelope: %s", raw)
 	}
 }
+
+func TestLiveASRReportsConfigurationFailureInsteadOfBatch(t *testing.T) {
+	voice := usecase.NewVoiceUsecase(nil, nil, nil, audio.Format{}).WithRuntimeResolver(
+		func(context.Context) (usecase.VoiceRuntime, error) {
+			return usecase.VoiceRuntime{ASRError: errors.New("invalid provider configuration")}, nil
+		},
+	)
+	snapshot, release, err := voice.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	e := echo.New()
+	e.GET(socketTestPath, NewVoiceHandler(snapshot).LiveASR)
+	server := httptest.NewServer(e)
+	defer server.Close()
+	conn, _, err := websocket.DefaultDialer.Dial(strings.Replace(server.URL, "http", "ws", 1)+socketTestPath+"?format=ogg",
+		map[string][]string{socketTestOriginHeader: {server.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var event asrSocketEvent
+	if err := conn.ReadJSON(&event); err != nil || event.Type != streamEventError || event.Error == nil ||
+		event.Error.Stage != "asr_config" || event.Error.Code != "invalid_argument" || event.Error.RequestID == "" {
+		t.Fatalf("event=%+v err=%v", event, err)
+	}
+}
