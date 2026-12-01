@@ -18,20 +18,25 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const seedLiveProvider = "volcengine"
+const (
+	seedLiveProvider = "volcengine"
+	seedLiveUser     = "user"
+)
 
 type seedLiveClient struct {
 	tts.Client
+	duplex  tts.DuplexSynthesizer
+	caps    tts.CapabilityProvider
 	stream  *seedLiveStream
 	request tts.DuplexRequest
 }
 
 func (c *seedLiveClient) Capabilities() tts.Capabilities {
-	return c.Client.(tts.CapabilityProvider).Capabilities()
+	return c.caps.Capabilities()
 }
 
 func (c *seedLiveClient) OpenDuplex(ctx context.Context, req tts.DuplexRequest) (tts.DuplexStream, error) {
-	stream, err := c.Client.(tts.DuplexSynthesizer).OpenDuplex(ctx, req)
+	stream, err := c.duplex.OpenDuplex(ctx, req)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +91,7 @@ func (a *seedLiveAudio) save(t *testing.T, dir, name, user, reply, submitted str
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(map[string]any{
-		"name": name, "user": user, "reply": reply, "submitted": submitted,
+		"name": name, seedLiveUser: user, "reply": reply, "submitted": submitted,
 		"first_audio_ms": a.first.Milliseconds(), "total_ms": time.Since(a.start).Milliseconds(),
 		"bytes": len(a.data), "chunks": a.chunks, "file": file, "format": "ogg/opus 48000 mono",
 	})
@@ -138,14 +143,15 @@ func newSeedLiveClient(t *testing.T) *seedLiveClient {
 			}
 		})
 	}
-	if _, ok := client.(tts.DuplexSynthesizer); !ok {
+	duplex, ok := client.(tts.DuplexSynthesizer)
+	if !ok {
 		t.Fatal("Seed duplex unsupported")
 	}
 	caps, ok := client.(tts.CapabilityProvider)
 	if !ok {
 		t.Fatal("Seed capability information missing")
 	}
-	recorder := &seedLiveClient{Client: client}
+	recorder := &seedLiveClient{Client: client, duplex: duplex, caps: caps}
 	if !expressiveVoiceEnabled(seedLiveProvider, recorder) {
 		t.Fatal("Seed inline tag capability unavailable")
 	}
@@ -267,6 +273,6 @@ func runSeedAgent(t *testing.T, client *seedLiveClient, key, voiceID, dir string
 			t.Fatalf("%s: framed control leaked", turn.name)
 		}
 		a.save(t, dir, turn.name, turn.user, out.Reply, submitted)
-		history = append(history, Message{Role: "user", Content: turn.user}, Message{Role: "assistant", Content: out.Reply})
+		history = append(history, Message{Role: seedLiveUser, Content: turn.user}, Message{Role: "assistant", Content: out.Reply})
 	}
 }
