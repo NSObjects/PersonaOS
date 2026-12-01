@@ -108,7 +108,7 @@ func TestExecutionFailurePreservesSpeechAndToolDiagnostics(t *testing.T) {
 	ctx := WithExecutionObserver(context.Background(), func(event ExecutionEvent) { events = append(events, event) })
 	stage := startExecutionStage(ctx, "audio", "TTS", "")
 	stage.finish("", fmt.Errorf("wrapped: %w", &speecherr.Error{
-		Code: speecherr.CodeUnauthorized, Provider: "volcengine", Operation: "connect",
+		Code: speecherr.CodeUnauthorized, Provider: expressiveTestProvider, Operation: "connect",
 		RemoteCode: "45000000", Err: errors.New("private provider body"),
 	}))
 	failure := events[1].Failure
@@ -118,7 +118,7 @@ func TestExecutionFailurePreservesSpeechAndToolDiagnostics(t *testing.T) {
 	}
 	stage = startExecutionStage(ctx, executionTool, "query", "")
 	stage.finish(networkFailure, nil)
-	if events[3].Failure == nil || events[3].Failure.Code != "unavailable" || events[3].Output != networkFailure {
+	if events[3].Failure == nil || events[3].Failure.Code != failureCodeUnavailable || events[3].Output != networkFailure {
 		t.Fatalf("tool failure=%+v", events[3])
 	}
 }

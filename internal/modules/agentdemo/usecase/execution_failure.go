@@ -28,6 +28,11 @@ type ExecutionFailure struct {
 	Message    string `json:"message"`
 }
 
+const (
+	failureCodeTimeout     = "timeout"
+	failureCodeUnavailable = "unavailable"
+)
+
 var diagnosticCode = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,64}$")
 
 func safeDiagnosticCode(value string) string {
@@ -82,11 +87,11 @@ func classifyLocalFailure(out *ExecutionFailure, err error) {
 	case errors.Is(err, context.Canceled):
 		out.Code, out.Message = "canceled", "Execution canceled"
 	case errors.Is(err, context.DeadlineExceeded):
-		out.Code, out.Message = "timeout", "Execution timed out"
+		out.Code, out.Message = failureCodeTimeout, "Execution timed out"
 	case errors.As(err, &network):
-		out.Code, out.Message = "unavailable", "Network request failed"
+		out.Code, out.Message = failureCodeUnavailable, "Network request failed"
 		if network.Timeout() {
-			out.Code, out.Message = "timeout", "Network request timed out"
+			out.Code, out.Message = failureCodeTimeout, "Network request timed out"
 		}
 	case out.Stage == "capture":
 		out.Code, out.Message = "capture_failed", "No valid microphone audio frame received"
@@ -104,9 +109,9 @@ func httpFailureCode(status int) string {
 	case status == 429:
 		return "rate_limited"
 	case status == 408 || status == 504:
-		return "timeout"
+		return failureCodeTimeout
 	case status >= 500:
-		return "unavailable"
+		return failureCodeUnavailable
 	case status >= 400:
 		return "invalid_argument"
 	default:
@@ -132,7 +137,7 @@ func toolFeedbackFailure(kind, output string) *ExecutionFailure {
 	case httpToolArgumentFeedback:
 		code = "invalid_arguments"
 	case networkFailure, weatherFailure, webSearchFailure:
-		code = "unavailable"
+		code = failureCodeUnavailable
 	case knowledgeUnavailable:
 		code = "knowledge_unavailable"
 	case toolBudgetFeedback:

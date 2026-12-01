@@ -110,7 +110,7 @@ func (o *executionObserver) finish(event ExecutionEvent, output string, usage *s
 	if event.Failure != nil {
 		event.Error = "execution failed"
 		switch event.Failure.Code {
-		case "canceled", "timeout":
+		case "canceled", failureCodeTimeout:
 			event.Error = event.Failure.Code
 		}
 		LogExecutionFailure(event.Failure, err)
