@@ -375,33 +375,41 @@ def live_tool_feedback(device_id):
                 assert server.calls == 0, server.calls
                 print("PASS: ordinary conversation with an enabled tool does not invoke it", flush=True)
                 for mode in ("fast", "slow", "failure"):
+                    session = str(uuid.uuid4())
                     server.mode = mode
                     with server.call_lock:
                         before = server.calls
                     _, first_ms, total_ms = stream_reply({
                         "device_type_id": device_id,
                         "message": "我的设备专属徽章编号是多少？",
-                        "history": [], "session_id": str(uuid.uuid4()),
+                        "history": [], "session_id": session,
                     }, Path(directory) / f"{mode}.ogg", tool_feedback=mode)
                     with server.call_lock:
                         assert server.calls - before == 1, (mode, server.calls - before)
                     print(f"Tool voice {mode}: first playable page {first_ms} ms; total {total_ms} ms", flush=True)
-                # A past refusal must not override tools available on this turn.
+                # The failure case above is the first turn of this session.
+                # Recover in the same session; client history is not authoritative.
                 server.mode = "fast"
                 with server.call_lock:
                     before = server.calls
                 stream_reply({
                     "device_type_id": device_id,
                     "message": "那现在呢？",
-                    "history": [
-                        {"role": "user", "content": "我的设备专属徽章编号是多少？"},
-                        {"role": "assistant", "content": "我没有查询徽章编号的工具。"},
-                    ],
-                    "session_id": str(uuid.uuid4()),
-                }, Path(directory) / "prior-refusal.ogg", tool_feedback="fast")
+                    "history": [], "session_id": session,
+                }, Path(directory) / "after-tool-failure.ogg", tool_feedback="fast")
                 with server.call_lock:
                     assert server.calls - before == 1, server.calls - before
-                print("PASS: current tool used despite prior refusal", flush=True)
+                batch, _ = api("GET", f"/api/demo/sessions/{session}/events?after=0")
+                events = batch["events"]
+                assert not batch["gap"], batch
+                starts = [item for item in events if item["type"] == "turn_start"]
+                assert [item["turn"] for item in starts] == [1, 2], starts
+                model_starts = [item["trace"] for item in events if item["turn"] == 2
+                                and item["type"] == "trace"
+                                and item["trace"]["kind"] == "model"
+                                and item["trace"]["phase"] == "start"]
+                assert model_starts and "4 messages, 1 tools" in model_starts[0]["input"], model_starts
+                print("PASS: current tool used after failure in the same server session", flush=True)
                 server.mode = "interrupt"
                 with server.call_lock:
                     before = server.calls
