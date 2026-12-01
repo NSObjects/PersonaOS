@@ -17,7 +17,10 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const searchSelectionReasoningEffort = "effort"
+const (
+	searchSelectionReasoningEffort = "effort"
+	searchSelectionReasoningNone   = "none"
+)
 
 // TestLiveGeneralSearchFallback uses the production prompt, registry and
 // streamed ADK loop with a real model and deterministic search results.
@@ -35,7 +38,7 @@ func TestLiveGeneralSearchFallback(t *testing.T) {
 	chatModel, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
 		APIKey: key, Model: "deepseek-flash", BaseURL: "https://api.deepseek.com",
 		Timeout: &timeout, MaxRetries: &retries, Store: &store,
-		ExtraFields: map[string]any{"reasoning": map[string]any{searchSelectionReasoningEffort: "none"}},
+		ExtraFields: map[string]any{"reasoning": map[string]any{searchSelectionReasoningEffort: searchSelectionReasoningNone}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +104,6 @@ func newSearchSelectionServer(t *testing.T, calls *atomic.Int32) *httptest.Serve
 		}
 	}))
 	return server
-
 }
 
 func searchSelectionTemperatureMatches(reply string) bool {
