@@ -200,3 +200,18 @@ describe('live ASR diagnostics', () => {
     expect(liveASRError(undefined).message).toBe('Live ASR failed');
   });
 });
+
+describe('empty ASR result diagnostics', () => {
+  it('retains safe audio and event statistics in the structured failure', async () => {
+    const { demoExecutionError } = await import('./executionFailure');
+    const error = demoExecutionError({
+      request_id: 'empty-asr', stage: 'recognition', code: 'no_speech',
+      message: 'ASR completed without recognizable speech',
+      asr: { model: 'bigmodel', upload_bytes: 2048, opus_granule_ms: 1200, events: 0, raw: 'private response' },
+    }, 'Live ASR failed');
+    expect(error).toMatchObject({ failure: {
+      code: 'no_speech', asr: { model: 'bigmodel', upload_bytes: 2048, opus_granule_ms: 1200, events: 0 },
+    } });
+    expect(JSON.stringify(error)).not.toContain('private response');
+  });
+});

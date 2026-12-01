@@ -18,14 +18,15 @@ import (
 // ExecutionFailure is the safe, transport-independent diagnostic record.
 // RequestID identifies a diagnostic in server logs, not a vendor request.
 type ExecutionFailure struct {
-	RequestID  string `json:"request_id"`
-	Stage      string `json:"stage"`
-	Code       string `json:"code"`
-	Provider   string `json:"provider,omitempty"`
-	Operation  string `json:"operation,omitempty"`
-	RemoteCode string `json:"remote_code,omitempty"`
-	HTTPStatus int    `json:"http_status,omitempty"`
-	Message    string `json:"message"`
+	RequestID  string          `json:"request_id"`
+	Stage      string          `json:"stage"`
+	Code       string          `json:"code"`
+	Provider   string          `json:"provider,omitempty"`
+	Operation  string          `json:"operation,omitempty"`
+	RemoteCode string          `json:"remote_code,omitempty"`
+	HTTPStatus int             `json:"http_status,omitempty"`
+	Message    string          `json:"message"`
+	ASR        *ASRDiagnostics `json:"asr,omitempty"`
 }
 
 const (
@@ -53,6 +54,9 @@ func DescribeExecutionFailure(err error, requestID, stage string) *ExecutionFail
 		requestID = uuid.NewString()
 	}
 	out := &ExecutionFailure{RequestID: requestID, Stage: stage, Code: "internal", Message: "Execution failed; check server log with request ID"}
+	if asrEmptyResultFailure(out, err) {
+		return out
+	}
 	var speech *speecherr.Error
 	var model *openai.Error
 	var networkHTTP networkHTTPError

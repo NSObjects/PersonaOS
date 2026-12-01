@@ -278,3 +278,22 @@ func TestOpusASRFormatRejectsInvalidHeader(t *testing.T) {
 		t.Fatal("stereo Opus accepted for mono ASR")
 	}
 }
+
+func TestASRNoSpeechPreservesEventDiagnostics(t *testing.T) {
+	stream := &fakeRecognitionStream{events: []asr.Event{
+		{Type: asr.EventPartial, Text: " "},
+		{Type: asr.EventFinal},
+	}}
+	voice := NewVoiceUsecase(nil, &fakeRecognizer{stream: stream, want: audio.EncodingOpus}, nil,
+		audio.Format{Encoding: audio.EncodingOpus, SampleRate: 16000, Channels: 1})
+	_, err := voice.Recognize(context.Background(), makeTestOgg(), "audio/ogg")
+	failure := DescribeExecutionFailure(err, "test-asr", "recognition")
+	if failure == nil || failure.Code != "no_speech" || failure.ASR == nil {
+		t.Fatalf("expected empty ASR diagnosis: %+v", failure)
+	}
+	detail := failure.ASR
+	if detail.Events != 2 || detail.PartialEvents != 1 || detail.FinalEvents != 1 ||
+		detail.NonemptyEvents != 0 || detail.SampleRate != 16000 || detail.Channels != 1 {
+		t.Fatalf("unexpected ASR metadata: %+v", detail)
+	}
+}
