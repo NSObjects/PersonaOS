@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	searchSelectionReasoningKey    = "reasoning"
 	searchSelectionReasoningEffort = "effort"
 	searchSelectionReasoningNone   = "none"
 )
@@ -38,7 +39,7 @@ func TestLiveGeneralSearchFallback(t *testing.T) {
 	chatModel, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
 		APIKey: key, Model: "deepseek-flash", BaseURL: "https://api.deepseek.com",
 		Timeout: &timeout, MaxRetries: &retries, Store: &store,
-		ExtraFields: map[string]any{"reasoning": map[string]any{searchSelectionReasoningEffort: searchSelectionReasoningNone}},
+		ExtraFields: map[string]any{searchSelectionReasoningKey: map[string]any{searchSelectionReasoningEffort: searchSelectionReasoningNone}},
 	})
 	if err != nil {
 		t.Fatal(err)
