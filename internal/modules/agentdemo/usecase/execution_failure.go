@@ -93,6 +93,8 @@ func classifyLocalFailure(out *ExecutionFailure, err error) {
 		if network.Timeout() {
 			out.Code, out.Message = failureCodeTimeout, "Network request timed out"
 		}
+	case out.Stage == "asr_config":
+		out.Code, out.Message = "invalid_argument", "ASR configuration failed; check provider settings"
 	case out.Stage == "capture":
 		out.Code, out.Message = "capture_failed", "No valid microphone audio frame received"
 	default:

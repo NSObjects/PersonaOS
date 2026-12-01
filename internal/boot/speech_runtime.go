@@ -32,6 +32,7 @@ type speechClientRuntime struct {
 type speechClients struct {
 	settings   map[string]string
 	recognizer asr.StreamRecognizer
+	asrErr     error
 	format     audio.Format
 	synths     map[string]speechSynth
 	refs       int
@@ -67,7 +68,7 @@ func newSpeechClients(settings map[string]string) *speechClients {
 		recognizer = nil // Invalid ASR must not disable independent TTS.
 	}
 	generation := &speechClients{
-		settings: settings, recognizer: recognizer, format: voiceconfig.InputFormat(get),
+		settings: settings, recognizer: recognizer, asrErr: err, format: voiceconfig.InputFormat(get),
 		synths: make(map[string]speechSynth),
 	}
 	// SDK constructors validate configuration without opening sockets.
@@ -112,7 +113,7 @@ func (r *speechClientRuntime) resolve(ctx context.Context) (agentdemo.VoiceRunti
 	generation := r.current
 	generation.refs++
 	return agentdemo.VoiceRuntime{
-		Recognizer: generation.recognizer, Factory: generation.synth, Format: generation.format,
+		Recognizer: generation.recognizer, ASRError: generation.asrErr, Factory: generation.synth, Format: generation.format,
 		Release: sync.OnceFunc(func() { r.release(generation) }),
 	}, nil
 }

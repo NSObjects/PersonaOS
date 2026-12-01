@@ -244,3 +244,15 @@ func TestSpeechRuntimeReusesSocketAcrossRequests(t *testing.T) {
 		t.Fatalf("expected a single physical WebSocket, got %d", sockets.Load())
 	}
 }
+
+func TestSpeechRuntimeRetainsInvalidASRConfiguration(t *testing.T) {
+	runtime, config := testSpeechRuntime(t)
+	config["PERSONAOS_ASR_PROVIDER"] = "invalid-asr"
+	snapshot := pinSpeechRuntime(t, runtime)
+	if snapshot.ASRError == nil || snapshot.Recognizer != nil {
+		t.Fatal("ASR configuration failure was discarded")
+	}
+	if speechTestTTS(t, snapshot, poolTestAliyun) == nil {
+		t.Fatal("invalid ASR disabled independent TTS")
+	}
+}
