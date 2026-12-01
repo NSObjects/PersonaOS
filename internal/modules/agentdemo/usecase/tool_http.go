@@ -106,7 +106,7 @@ func (t *httpTool) InvokableRun(ctx context.Context, args string, _ ...tool.Opti
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	response, err := t.client.Do(request)
+	response, err := doObservedToolRequest(ctx, t.client, request)
 	if err != nil {
 		return networkToolFailure(ctx, networkFailure)
 	}

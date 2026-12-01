@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/labstack/echo/v5"
-	"github.com/rs/zerolog/log"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 )
@@ -17,12 +17,13 @@ import (
 const streamReplyPreview = "reply_preview"
 
 type trajectoryFrame struct {
-	Type  string                  `json:"type"`
-	Event *usecase.ExecutionEvent `json:"event,omitempty"`
-	MIME  string                  `json:"mime,omitempty"`
-	Text  string                  `json:"text,omitempty"`
-	Audio []byte                  `json:"audio,omitempty"`
-	Reply *usecase.ChatOutput     `json:"reply,omitempty"`
+	Type  string                    `json:"type"`
+	Event *usecase.ExecutionEvent   `json:"event,omitempty"`
+	MIME  string                    `json:"mime,omitempty"`
+	Text  string                    `json:"text,omitempty"`
+	Audio []byte                    `json:"audio,omitempty"`
+	Reply *usecase.ChatOutput       `json:"reply,omitempty"`
+	Error *usecase.ExecutionFailure `json:"error,omitempty"`
 }
 
 type trajectoryResult struct {
@@ -120,8 +121,12 @@ func finishTrajectory(frames <-chan trajectoryFrame, write func(trajectoryFrame)
 				}
 			}
 			if result.err != nil {
-				log.Error().Err(result.err).Msg("demo voice stream failed")
-				return write(trajectoryFrame{Type: streamEventError})
+				failure := usecase.DescribeExecutionFailure(result.err, "", "turn")
+				usecase.LogExecutionFailure(failure, result.err)
+				return write(trajectoryFrame{Type: streamEventError, Error: failure, Event: &usecase.ExecutionEvent{
+					Kind: "turn", Name: "Turn failure", Phase: "end", TimeMS: time.Now().UnixMilli(),
+					Error: failure.Message, Failure: failure,
+				}})
 			}
 			return write(trajectoryFrame{Type: streamEventDone, Reply: &result.out})
 		}

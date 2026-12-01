@@ -95,6 +95,7 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 	if in.expressive {
 		request.TextFormat = tts.TextInlineTag
 	}
+	detail := speechRequestDetail(active.Voice.Provider, duplex, request, in.expressive)
 	ready := make(chan struct{})
 	var stream tts.DuplexStream
 	// Publish the opened stream exactly once. The LLM can start immediately
@@ -109,15 +110,15 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 	}
 	done := make(chan speechReply, 1)
 	go func() {
-		result := sendReplyText(ctx, chat, in, active, awaitStream, start)
+		result := sendReplyText(ctx, chat, in, active, awaitStream, start, detail)
 		done <- result
 		if result.err != nil {
 			cancel()
 		}
 	}()
-	finishOpen := observeStage(ctx, "audio", "Open TTS")
+	openStage := startExecutionStage(ctx, "audio", "Open TTS", detail)
 	opened, err := duplex.OpenDuplex(ctx, request)
-	finishOpen(err)
+	openStage.finish("", err)
 	if err != nil {
 		cancel()
 		result := <-done
@@ -135,15 +136,18 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 		}
 	}()
 	var firstAudio time.Duration
-	audioStage := startExecutionStage(ctx, "audio", "TTS audio stream", "")
+	var audioBytes, audioChunks int
+	audioStage := startExecutionStage(ctx, "audio", "TTS audio stream", detail)
 	receiveErr := receiveReplyAudio(ctx, stream, format, func(chunk audio.Chunk) error {
 		if firstAudio == 0 {
 			firstAudio = time.Since(start)
 			audioStage.firstOutput()
 		}
+		audioBytes += len(chunk.Data)
+		audioChunks++
 		return emit(chunk)
 	})
-	audioStage.finish("", receiveErr)
+	audioStage.finish(fmt.Sprintf("Audio format: %s\nSample rate: %d Hz\nChannels: %d\nAudio bytes: %d\nAudio chunks: %d", AudioMIME(format), format.SampleRate, format.Channels, audioBytes, audioChunks), receiveErr)
 	if receiveErr != nil {
 		cancel()
 	}
@@ -162,6 +166,23 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 	return result, replyStreamError(result.err, receiveErr)
 }
 
+// speechRequestDetail records the allowlisted SDK request, not secrets,
+// provider-native credentials, or claims about the actual acoustic effect.
+func speechRequestDetail(provider string, duplex tts.DuplexSynthesizer, req tts.DuplexRequest, expressive bool) string {
+	modelName := "not reported"
+	if capabilities, ok := duplex.(tts.CapabilityProvider); ok {
+		if name := capabilities.Capabilities().Model; name != "" {
+			modelName = name
+		}
+	}
+	textFormat := req.TextFormat
+	if textFormat == "" {
+		textFormat = tts.TextPlain
+	}
+	return fmt.Sprintf("Provider: %s\nModel: %s\nVoice: %s\nExpressive: %t\nText format: %s\nAudio format: %s\nSample rate: %d Hz\nChannels: %d\nSpeed: provider default\nInstruction: not set\nProvider options: not set",
+		provider, modelName, req.Voice, expressive, textFormat, AudioMIME(req.Format), req.Format.SampleRate, req.Format.Channels)
+}
+
 func replyStreamError(sendErr, receiveErr error) error {
 	if sendErr != nil && (receiveErr == nil || errors.Is(receiveErr, context.Canceled) || errors.Is(receiveErr, tts.ErrStreamClosed)) {
 		return sendErr
@@ -169,7 +190,7 @@ func replyStreamError(sendErr, receiveErr error) error {
 	return receiveErr
 }
 
-func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, awaitStream func() (tts.DuplexStream, error), start time.Time) speechReply {
+func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, awaitStream func() (tts.DuplexStream, error), start time.Time, detail string) speechReply {
 	var pending string
 	var size int
 	var firstText time.Duration
@@ -178,7 +199,7 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	filter := newSpeechTextFilter()
 	var expressive expressiveReplyEncoder
 	var submitted strings.Builder
-	stage := startExecutionStage(ctx, "audio", "TTS submitted text", "")
+	stage := startExecutionStage(ctx, "audio", "TTS submitted text", detail)
 	send := func(text string, waiting bool) error {
 		// The SDK rejects whitespace-only fragments. Keep them until the
 		// next spoken fragment without leaking Markdown syntax to TTS.
@@ -227,30 +248,40 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	})
 	timing.modelDone = time.Since(start)
 	if err == nil {
-		if in.expressive {
-			err = send(expressive.finish(), false)
-			reply = expressive.plain.String()
-			if expressive.issues > 0 {
-				log.Warn().Int("speech_protocol_issues", expressive.issues).Msg("demo speech protocol recovered")
-			}
-			if err == nil && strings.TrimSpace(reply) == "" {
-				err = apperr.NewBadRequest("voice reply contains no spoken text")
-			}
-		} else {
-			err = send(filter.Finish(), false)
-		}
+		reply, err = finishSpeechText(in.expressive, reply, &expressive, filter, send)
 	}
-	if err == nil {
-		if stream == nil {
-			err = apperr.NewBadRequest("voice reply contains no spoken text")
-		} else if closeErr := stream.CloseSend(ctx); closeErr != nil {
-			err = fmt.Errorf("finish duplex TTS input: %w", closeErr)
-		} else {
-			timing.inputClosed = time.Since(start)
-		}
-	}
+	err = closeSpeechInput(ctx, stream, &timing, start, err)
 	stage.finish(submitted.String(), err)
 	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: timing}
+}
+
+func closeSpeechInput(ctx context.Context, stream tts.DuplexStream, timing *speechInputTiming, start time.Time, err error) error {
+	if err != nil {
+		return err
+	}
+	if stream == nil {
+		return apperr.NewBadRequest("voice reply contains no spoken text")
+	}
+	if closeErr := stream.CloseSend(ctx); closeErr != nil {
+		return fmt.Errorf("finish duplex TTS input: %w", closeErr)
+	}
+	timing.inputClosed = time.Since(start)
+	return nil
+}
+
+func finishSpeechText(enabled bool, reply string, expressive *expressiveReplyEncoder, filter *speechTextFilter, send func(string, bool) error) (string, error) {
+	if !enabled {
+		return reply, send(filter.Finish(), false)
+	}
+	err := send(expressive.finish(), false)
+	reply = expressive.plain.String()
+	if expressive.issues > 0 {
+		log.Warn().Int("speech_protocol_issues", expressive.issues).Msg("demo speech protocol recovered")
+	}
+	if err == nil && strings.TrimSpace(reply) == "" {
+		err = apperr.NewBadRequest("voice reply contains no spoken text")
+	}
+	return reply, err
 }
 
 // flushWaitingText submits a short waiting phrase on providers that buffer

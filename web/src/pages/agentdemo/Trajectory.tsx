@@ -11,7 +11,7 @@ type Props = {
   incomplete: boolean;
 };
 
-const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', audio: '语音', memory: '记忆', rag: '知识检索', skill: '技能' };
+const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', tool_network: '工具网络', turn: '轮次', audio: '语音', memory: '记忆', rag: '知识检索', skill: '技能' };
 const colors: Record<string, string> = { context: '#8a96a6', model: '#527ac1', tool: '#b18b4f', audio: '#4d9b8b', memory: '#8c70b5', rag: '#388e91', skill: '#b477a0' };
 
 function RecordStatus({ record }: { record: ExecutionRecord }) {
@@ -86,12 +86,23 @@ function Inspector({ record, close }: { record: ExecutionRecord; close: () => vo
         { key: 'overview', label: '概览', children: (
           <div style={{ display: 'grid', gap: 12 }}>
             <RecordStatus record={record} />
+            {record.failure && <>
+              <Typography.Text strong>异常详情</Typography.Text>
+              <DetailText value={JSON.stringify(record.failure, null, 2)} />
+            </>}
             <div>类型：{labels[record.kind] || record.kind}</div>
             <div>耗时：{elapsed === undefined ? '—' : `${elapsed} ms`}</div>
             {first !== undefined && <div>首输出等待：{first} ms</div>}
-            <div>输入 Token：{record.usage?.prompt_tokens ?? '—'}</div>
-            <div>输出 Token：{record.usage?.completion_tokens ?? '—'}</div>
-            <div>总 Token：{record.usage?.total_tokens ?? '—'}</div>
+            {record.kind === 'audio' ? <>
+              <Typography.Text strong>输入 / 参数</Typography.Text>
+              <DetailText value={record.input} />
+              <Typography.Text strong>{record.name === 'TTS submitted text' ? '实际提交的合成文本（含 Audio Tag）' : '输出'}</Typography.Text>
+              <DetailText value={record.output} />
+            </> : <>
+              <div>输入 Token：{record.usage?.prompt_tokens ?? '—'}</div>
+              <div>输出 Token：{record.usage?.completion_tokens ?? '—'}</div>
+              <div>总 Token：{record.usage?.total_tokens ?? '—'}</div>
+            </>}
             {record.kind === 'model' && <>
               <div>推理 Token：{record.usage?.completion_token_details?.reasoning_tokens ?? '—'}</div>
               <div>结束原因：{record.finishReason ?? '—'}</div>
@@ -124,7 +135,7 @@ export default function Trajectory({ records, messages, incomplete }: Props) {
   const visible = useMemo(() => turn === 'all' ? records : records.filter((item) => item.turn === turn), [records, turn]);
   const record = visible.find((item) => item.key === selected);
   const filtered = useMemo(() => visible.filter((item) =>
-    [item.name, item.kind, item.input, item.output].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
+    [item.name, item.kind, item.input, item.output, item.error, item.failure && JSON.stringify(item.failure)].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
   ), [query, visible]);
   const columns: ColumnsType<ExecutionRecord> = [
     { title: '轮次', dataIndex: 'turn', width: 64 },

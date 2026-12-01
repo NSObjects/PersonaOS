@@ -8,18 +8,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/labstack/echo/v5"
 	"github.com/rs/zerolog/log"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
 const liveASRTimeout = 45 * time.Second
 
 type asrSocketEvent struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type  string                    `json:"type"`
+	Text  string                    `json:"text,omitempty"`
+	Error *usecase.ExecutionFailure `json:"error,omitempty"`
 }
 
 // A browser WebSocket cannot send the usual CSRF header. Require an explicit
@@ -62,18 +65,19 @@ func (h *VoiceHandler) LiveASR(c *echo.Context) error {
 		return nil
 	}
 	input := &socketAudioReader{conn: conn}
+	requestID := uuid.NewString()
 	// Do not start FFmpeg or cloud ASR until a binary audio frame arrives.
 	// A failed handshake or abandoned capture is a transport error, not an
 	// invalid WebM or Opus header.
 	if err := input.readFrame(); err != nil {
-		log.Warn().Err(err).Str("format", format).Msg("live ASR ended before first audio frame")
-		writeASREvent(conn, asrSocketEvent{Type: streamEventError})
+		log.Warn().Err(err).Str("asr_request_id", requestID).Str("format", format).Msg("live ASR ended before first audio frame")
+		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: usecase.DescribeExecutionFailure(err, requestID, "capture")})
 		return nil
 	}
 	text, err := h.voice.RecognizeLiveCapture(c.Request().Context(), input, format)
 	if err != nil {
-		log.Warn().Err(err).AnErr("socket_read_error", input.readErr).Str("format", format).Int("audio_bytes", input.total).Msg("demo live ASR failed")
-		writeASREvent(conn, asrSocketEvent{Type: streamEventError})
+		log.Warn().Err(err).AnErr("socket_read_error", input.readErr).Str("asr_request_id", requestID).Str("format", format).Int("audio_bytes", input.total).Msg("demo live ASR failed")
+		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: usecase.DescribeExecutionFailure(err, requestID, "recognition")})
 		return nil
 	}
 	writeASREvent(conn, asrSocketEvent{Type: streamEventDone, Text: text})

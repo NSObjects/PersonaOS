@@ -12,6 +12,7 @@ export function selectOpusMimeType(supports: (type: string) => boolean): string 
 export type EndpointStatus = 'loading' | 'ready' | 'unavailable';
 
 export type RecordingSession = {
+  readonly mimeType: string;
   stop(): Promise<Blob | null>;
   cancel(): void;
 };
@@ -126,6 +127,7 @@ export async function startOpusRecording(
     }
 
     return {
+      mimeType,
       cancel() {
         abortCapture();
       },

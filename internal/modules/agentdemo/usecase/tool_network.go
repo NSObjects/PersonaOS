@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -36,13 +37,36 @@ func parseNetworkQuery(args, field string) (string, bool) {
 	return value, value != "" && len(value) <= maxQueryBytes
 }
 
+type networkHTTPError int
+
+func (e networkHTTPError) Error() string {
+	return fmt.Sprintf("network provider HTTP status %d", int(e))
+}
+
+// Observe only the transport request and status, never the URL, headers or
+// response body. Tool feedback and response parsing remain unchanged.
+func doObservedToolRequest(ctx context.Context, client *http.Client, request *http.Request) (*http.Response, error) {
+	stage := startExecutionStage(ctx, "tool_network", "Network tool HTTP request", "")
+	response, err := client.Do(request)
+	if err != nil {
+		stage.finish("", err)
+		return nil, err
+	}
+	var statusErr error
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		statusErr = networkHTTPError(response.StatusCode)
+	}
+	stage.finish(fmt.Sprintf("HTTP status: %d", response.StatusCode), statusErr)
+	return response, nil
+}
+
 func readNetworkJSON(ctx context.Context, client *http.Client, request *http.Request, output any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	response, err := client.Do(request)
+	response, err := doObservedToolRequest(ctx, client, request)
 	if err != nil {
-		return errors.New("network tool request failed")
+		return fmt.Errorf("network tool request failed: %w", err)
 	}
 	defer func() {
 		if closeErr := response.Body.Close(); closeErr != nil {

@@ -41,8 +41,21 @@ describe('trajectory projection', () => {
     }, async () => { throw new Error('provider unavailable'); })).rejects.toThrow();
     expect(records).toHaveLength(1);
     expect(records[0].clock).toBe('browser');
-    expect(records[0].error).toBe('请求未完成');
+    expect(records[0].error).toBe('provider unavailable');
     expect(duration(records[0])).toBeGreaterThanOrEqual(0);
+  });
+
+  it('retains audio request details and actual ASR transcript', async () => {
+    let records: Parameters<typeof applyExecutionEvent>[0] = [];
+    const text = await observeBrowserStage(-1, 'ASR', (event) => {
+      records = applyExecutionEvent(records, 1, event, 'browser');
+    }, async () => '你好，我过关了！', {
+      input: 'WebSocket\naudio/webm;codecs=opus',
+      output: (result) => result,
+    });
+    expect(records[0]).toMatchObject({
+      clock: 'browser', input: 'WebSocket\naudio/webm;codecs=opus', output: text,
+    });
   });
 
   it('does not invent timing if a start frame is missing', () => {

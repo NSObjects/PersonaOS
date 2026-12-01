@@ -3,10 +3,12 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/NSObjects/go-speech/speecherr"
 	"github.com/cloudwego/eino/callbacks"
 	"github.com/cloudwego/eino/components"
 	"github.com/cloudwego/eino/components/model"
@@ -98,5 +100,25 @@ func TestChatPublishesNativeModelCallbacks(t *testing.T) {
 	}
 	if !started || !ended {
 		t.Fatalf("events=%+v, want native model start and end", events)
+	}
+}
+
+func TestExecutionFailurePreservesSpeechAndToolDiagnostics(t *testing.T) {
+	var events []ExecutionEvent
+	ctx := WithExecutionObserver(context.Background(), func(event ExecutionEvent) { events = append(events, event) })
+	stage := startExecutionStage(ctx, "audio", "TTS", "")
+	stage.finish("", fmt.Errorf("wrapped: %w", &speecherr.Error{
+		Code: speecherr.CodeUnauthorized, Provider: expressiveTestProvider, Operation: "connect",
+		RemoteCode: "45000000", Err: errors.New("private provider body"),
+	}))
+	failure := events[1].Failure
+	if failure == nil || failure.Code != "unauthorized" || failure.RemoteCode != "45000000" ||
+		failure.RequestID == "" || strings.Contains(failure.Message, "private") {
+		t.Fatalf("failure=%+v", failure)
+	}
+	stage = startExecutionStage(ctx, executionTool, "query", "")
+	stage.finish(networkFailure, nil)
+	if events[3].Failure == nil || events[3].Failure.Code != failureCodeUnavailable || events[3].Output != networkFailure {
+		t.Fatalf("tool failure=%+v", events[3])
 	}
 }

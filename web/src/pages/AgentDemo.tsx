@@ -198,7 +198,10 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       // Voice comes from the server-side applied configuration, never the browser.
       const spokenAudio = await observeBrowserStage(-2, '批量 TTS 请求（浏览器）',
         (event) => recordBrowserEvent(turn, controller, event),
-        () => synthesizeDemoSpeech(deviceTypeId, response.reply, controller.signal));
+        () => synthesizeDemoSpeech(deviceTypeId, response.reply, controller.signal), {
+          input: `Provider: ${config.voice.provider}\nVoice: ${config.voice.reference}\nText:\n${response.reply}`,
+          output: (audio) => `Audio format: ${audio.type}\nAudio bytes: ${audio.size}`,
+        });
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(spokenAudio);
       if (lastAudioURL.current) URL.revokeObjectURL(lastAudioURL.current);
@@ -262,11 +265,14 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       try {
         const transcript = await observeBrowserStage(-1, 'ASR 结束等待（浏览器）',
           (event) => recordBrowserEvent(turn, controller, event), async () => {
-            const opus = await session.stop();
+            const opus = await session.stop().catch((error) => { throw live?.failure() ?? error; });
             const text = live ? await live.finish()
               : opus ? await recognizeDemoSpeech(opus, controller.signal) : '';
             if (!text) throw new Error('Missing transcript');
             return text;
+          }, {
+            input: `Audio format: ${session.mimeType}\nTransport: ${live ? 'WebSocket (streaming)' : 'HTTP (batch)'}`,
+            output: (text) => text,
           });
         await completeTurn(transcript, true, controller, turn);
       } finally {

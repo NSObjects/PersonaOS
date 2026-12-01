@@ -1,4 +1,5 @@
 import { request } from '@umijs/max';
+import { demoExecutionError, type DemoExecutionFailure } from './executionFailure';
 
 export type Envelope<T> = {
   code: number;
@@ -1441,6 +1442,7 @@ export type DemoExecutionEvent = {
   input?: string;
   output?: string;
   error?: string;
+  failure?: DemoExecutionFailure;
   finish_reason?: string;
   usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number; completion_token_details?: { reasoning_tokens?: number } };
 };
@@ -1533,7 +1535,8 @@ export async function streamCharacterSpeech(
     } else if (event.type === 'done' && typeof event.reply?.reply === 'string') {
       reply = event.reply;
     } else if (event.type === 'error') {
-      throw new Error('服务端语音流执行失败，请查看服务端日志');
+      if (event.event) trajectory?.onEvent(event.event);
+      throw demoExecutionError(event.error, '服务端语音流执行失败，请查看服务端日志');
     } else {
       throw new Error('Invalid or failed voice stream');
     }
@@ -1558,10 +1561,16 @@ export async function streamCharacterSpeech(
 }
 
 export type DemoASRSession = {
+  failure(): Error | undefined;
   send(chunk: Blob): void;
   finish(): Promise<string>;
   cancel(): void;
 };
+
+// The server emits allowlisted diagnostics, never raw vendor error bodies.
+export function liveASRError(value: unknown): Error {
+  return demoExecutionError(value, 'Live ASR failed');
+}
 
 // A same-origin WebSocket allows incremental microphone upload in HTTP/1.1
 // development and production browsers. Only a configured non-Opus ASR
@@ -1574,6 +1583,8 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
   const socket = new WebSocket(url);
   let ready = false;
   let finishing = false;
+  let terminal = false;
+  let failure: Error | undefined;
   let settleReady!: (value: boolean) => void;
   let rejectReady!: (error: Error) => void;
   let settleResult!: (text: string) => void;
@@ -1586,6 +1597,9 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
     signal.removeEventListener('abort', cancel);
   };
   const fail = (error: Error) => {
+    if (terminal) return;
+    terminal = true;
+    failure = error;
     cleanup();
     rejectReady(error);
     rejectResult(error);
@@ -1599,7 +1613,10 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
   socket.onmessage = ({ data }) => {
     try {
       const event = JSON.parse(data);
-      if (!ready && event.type === 'batch') {
+      if (event.type === 'error') {
+        fail(liveASRError(event.error));
+      } else if (!ready && event.type === 'batch') {
+        terminal = true;
         cleanup();
         settleReady(false);
         socket.close();
@@ -1607,6 +1624,7 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
         ready = true;
         settleReady(true);
       } else if (ready && finishing && event.type === 'done' && typeof event.text === 'string' && event.text) {
+        terminal = true;
         cleanup();
         settleResult(event.text);
         socket.close();
@@ -1620,13 +1638,16 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
   if (signal.aborted) cancel();
   if (!await opened) return null;
   return {
+    failure: () => failure,
     send(chunk) {
+      if (failure) throw failure;
       if (finishing || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount + chunk.size > (1 << 20)) {
         throw new Error('ASR upload unavailable');
       }
       socket.send(chunk);
     },
     finish() {
+      if (failure) return Promise.reject(failure);
       if (!finishing) {
         finishing = true;
         if (socket.readyState === WebSocket.OPEN) socket.send('end');
