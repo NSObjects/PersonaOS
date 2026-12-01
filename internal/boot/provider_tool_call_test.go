@@ -52,9 +52,11 @@ type toolProbeRequest struct {
 		} `json:"parameters"`
 	} `json:"tools"`
 	Input []struct {
-		Type   string          `json:"type"`
-		CallID string          `json:"call_id"`
-		Output json.RawMessage `json:"output"`
+		Type    string          `json:"type"`
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+		CallID  string          `json:"call_id"`
+		Output  json.RawMessage `json:"output"`
 	} `json:"input"`
 }
 
@@ -84,6 +86,7 @@ func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
 		switch calls.Add(1) {
 		case 1:
 			assertProbeToolSchema(t, body)
+			assertProbeHistory(t, body)
 			writeProbeChunks(t, w,
 				`{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"`+probeCallID+`","name":"`+probeToolName+`","arguments":"","status":"in_progress"}}`,
 				`{"type":"response.function_call_arguments.delta","output_index":0,"item_id":"fc_1","delta":"{}"}`,
@@ -113,6 +116,32 @@ func assertProbeToolSchema(t *testing.T, body toolProbeRequest) {
 	if params.Type != "object" || params.Properties == nil || len(params.Properties) != 0 ||
 		params.AdditionalProperties == nil || *params.AdditionalProperties || string(body.ToolChoice) != `"auto"` {
 		t.Errorf("unexpected tool schema or choice: %+v %s", params, body.ToolChoice)
+	}
+}
+
+func assertProbeHistory(t *testing.T, body toolProbeRequest) {
+	t.Helper()
+	expected := []struct {
+		role string
+		text string
+	}{
+		{"user", "徽章编号是什么？"},
+		{"assistant", "我没有查询徽章编号的工具。"},
+		{"user", "那现在呢？"},
+	}
+	index := 0
+	for _, item := range body.Input {
+		if item.Role != "user" && item.Role != "assistant" {
+			continue
+		}
+		if index >= len(expected) || item.Role != expected[index].role ||
+			!strings.Contains(string(item.Content), expected[index].text) {
+			t.Fatalf("unexpected Responses history at index %d: %+v", index, item)
+		}
+		index++
+	}
+	if index != len(expected) {
+		t.Fatalf("Responses history incomplete: %+v", body.Input)
 	}
 }
 
@@ -165,7 +194,13 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 		events = append(events, event)
 	})
 	ctx = agentdemo.WithReplyObserver(ctx, func(string) {})
-	reply, err := chat.Chat(ctx, agentdemo.ChatInput{DeviceTypeID: 1, Message: "徽章编号是什么？"})
+	reply, err := chat.Chat(ctx, agentdemo.ChatInput{
+		DeviceTypeID: 1, Message: "那现在呢？",
+		History: []agentdemo.Message{
+			{Role: "user", Content: "徽章编号是什么？"},
+			{Role: "assistant", Content: "我没有查询徽章编号的工具。"},
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
