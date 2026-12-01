@@ -17,9 +17,11 @@ import (
 )
 
 const (
-	probeToolName   = "query_demo_badge"
-	probeToolResult = "BT-7391"
-	probeCallID     = "call_demo_badge"
+	probeToolName      = "query_demo_badge"
+	probeToolResult    = "BT-7391"
+	probeCallID        = "call_demo_badge"
+	probeUserRole      = "user"
+	probeAssistantRole = "assistant"
 )
 
 type toolProbeConfig struct{}
@@ -125,13 +127,13 @@ func assertProbeHistory(t *testing.T, body toolProbeRequest) {
 		role string
 		text string
 	}{
-		{"user", "徽章编号是什么？"},
-		{"assistant", "我没有查询徽章编号的工具。"},
-		{"user", "那现在呢？"},
+		{probeUserRole, "徽章编号是什么？"},
+		{probeAssistantRole, "我没有查询徽章编号的工具。"},
+		{probeUserRole, "那现在呢？"},
 	}
 	index := 0
 	for _, item := range body.Input {
-		if item.Role != "user" && item.Role != "assistant" {
+		if item.Role != probeUserRole && item.Role != probeAssistantRole {
 			continue
 		}
 		if index >= len(expected) || item.Role != expected[index].role ||
@@ -197,8 +199,8 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 	reply, err := chat.Chat(ctx, agentdemo.ChatInput{
 		DeviceTypeID: 1, Message: "那现在呢？",
 		History: []agentdemo.Message{
-			{Role: "user", Content: "徽章编号是什么？"},
-			{Role: "assistant", Content: "我没有查询徽章编号的工具。"},
+			{Role: probeUserRole, Content: "徽章编号是什么？"},
+			{Role: probeAssistantRole, Content: "我没有查询徽章编号的工具。"},
 		},
 	})
 	if err != nil {
