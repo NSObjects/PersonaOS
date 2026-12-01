@@ -40,15 +40,23 @@ func (u *VoiceUsecase) RecognizeLiveOpus(ctx context.Context, input io.Reader) (
 	if u.asrFormat.SampleRate != 0 {
 		format.SampleRate = u.asrFormat.SampleRate
 	}
-	return u.recognizeStream(runCtx, cancel, format, func(stream asr.Stream) error {
+	text, err := u.recognizeStream(runCtx, cancel, format, func(stream asr.Stream) error {
 		return sendLiveOgg(runCtx, stream, pages, first)
 	})
+	var empty *asrNoSpeechError
+	if errors.As(err, &empty) {
+		empty.diagnostics.OggBytes = pages.total
+		empty.diagnostics.OggPages = pages.count
+		empty.diagnostics.OpusGranuleMS = pages.maxGranule / 48
+	}
+	return text, err
 }
 
 type liveOggReader struct {
-	input io.Reader
-	total int
-	count int
+	input      io.Reader
+	total      int
+	count      int
+	maxGranule uint64
 }
 
 func (r *liveOggReader) next() ([]byte, error) {
@@ -84,6 +92,9 @@ func (r *liveOggReader) next() ([]byte, error) {
 	}
 	r.total += length
 	r.count++
+	if granule != ^uint64(0) && granule > r.maxGranule {
+		r.maxGranule = granule
+	}
 	return page, nil
 }
 

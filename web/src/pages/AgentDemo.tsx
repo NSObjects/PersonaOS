@@ -226,7 +226,11 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       }
       if (!controller.signal.aborted) {
         const detail = error instanceof Error ? error.message : '未知错误';
-        message.error(`语音或对话请求失败：${detail}`);
+        if (error instanceof DemoExecutionError && error.failure?.code === 'no_speech') {
+          message.warning('没有识别到有效语音，请确认麦克风后重新说一次（详情见执行轨迹）');
+        } else {
+          message.error(`语音或对话请求失败：${detail}`);
+        }
       }
     } finally {
       if (pending.current === controller) {

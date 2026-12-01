@@ -93,13 +93,13 @@ func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.Ca
 		}
 	}()
 	type received struct {
-		text string
-		err  error
+		result asrReceiveResult
+		err    error
 	}
 	done := make(chan received, 1)
 	go func() {
-		text, receiveErr := receiveASR(runCtx, stream)
-		done <- received{text: text, err: receiveErr}
+		result, receiveErr := receiveASR(runCtx, stream)
+		done <- received{result: result, err: receiveErr}
 	}()
 	err = send(stream)
 	if err != nil {
@@ -118,10 +118,10 @@ func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.Ca
 	if result.err != nil {
 		return "", fmt.Errorf("receive go-speech ASR: %w", result.err)
 	}
-	if result.text == "" {
-		return "", apperr.NewBadRequest("no recognizable speech")
+	if result.result.text == "" {
+		return "", u.noSpeechFailure(format, result.result)
 	}
-	return result.text, nil
+	return result.result.text, nil
 }
 
 func sendASR(ctx context.Context, stream asr.Stream, pcm []byte) error {
@@ -148,7 +148,16 @@ func sendASR(ctx context.Context, stream asr.Stream, pcm []byte) error {
 	return stream.CloseSend(ctx)
 }
 
-func receiveASR(ctx context.Context, stream asr.Stream) (string, error) {
+type asrReceiveResult struct {
+	text       string
+	events     int
+	partials   int
+	finals     int
+	textEvents int
+}
+
+func receiveASR(ctx context.Context, stream asr.Stream) (asrReceiveResult, error) {
+	var result asrReceiveResult
 	var segments []string
 	var latestPartial string
 	for {
@@ -157,12 +166,20 @@ func receiveASR(ctx context.Context, stream asr.Stream) (string, error) {
 			break
 		}
 		if err != nil {
-			return "", err
+			return result, err
+		}
+		result.events++
+		switch event.Type {
+		case asr.EventFinal:
+			result.finals++
+		case asr.EventPartial:
+			result.partials++
 		}
 		text := strings.TrimSpace(event.Text)
 		if text == "" {
 			continue
 		}
+		result.textEvents++
 		switch event.Type {
 		case asr.EventFinal:
 			segments = append(segments, text)
@@ -172,9 +189,11 @@ func receiveASR(ctx context.Context, stream asr.Stream) (string, error) {
 		}
 	}
 	if len(segments) == 0 {
-		return latestPartial, nil
+		result.text = latestPartial
+	} else {
+		result.text = strings.Join(segments, "")
 	}
-	return strings.Join(segments, ""), nil
+	return result, nil
 }
 
 // Synthesize uses the Voice bound to the confirmed Device Type, never the

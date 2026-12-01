@@ -83,7 +83,11 @@ func (h *VoiceHandler) LiveASR(c *echo.Context) error {
 	text, err := h.voice.RecognizeLiveCapture(c.Request().Context(), input, format)
 	if err != nil {
 		log.Warn().Err(err).AnErr("socket_read_error", input.readErr).Str("asr_request_id", requestID).Str("format", format).Int("audio_bytes", input.total).Msg("demo live ASR failed")
-		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: usecase.DescribeExecutionFailure(err, requestID, "recognition")})
+		failure := usecase.DescribeExecutionFailure(err, requestID, "recognition")
+		if failure.ASR != nil {
+			failure.ASR.UploadBytes = input.total
+		}
+		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: failure})
 		return nil
 	}
 	writeASREvent(conn, asrSocketEvent{Type: streamEventDone, Text: text})
