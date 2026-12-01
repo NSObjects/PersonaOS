@@ -115,10 +115,6 @@ jobs:
           PERSONAOS_TEST_ARK_LIVE: "1"
           PERSONAOS_TEST_REDIS_ADDR: 127.0.0.1:6379
         run: go test -count=1 -v ./internal/modules/agentdemo/adapters/redisrag -run '^TestArkRedisLive$'
-      - name: Verify general search selection with real model
-        env:
-          PERSONAOS_TEST_SEARCH_SELECTION: "1"
-        run: go test -count=1 -v -timeout=3m ./internal/modules/agentdemo/usecase -run '^TestLiveGeneralSearchFallback$'
       - name: Build PersonaOS
         run: go build -o /tmp/personaos-live .
       - name: Run real cloud acceptance
@@ -158,6 +154,11 @@ jobs:
             --data '{"username":"ciadmin","display_name":"CI Admin","password":"ci-administrator-only","site_name":"PersonaOS Voice CI"}' \
             http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
           python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify general search selection with real model
+        if: ${{ !cancelled() }}
+        env:
+          PERSONAOS_TEST_SEARCH_SELECTION: "1"
+        run: go test -count=1 -v -timeout=3m ./internal/modules/agentdemo/usecase -run '^TestLiveGeneralSearchFallback$'
       - name: Report server voice timing
         if: always()
         run: |
