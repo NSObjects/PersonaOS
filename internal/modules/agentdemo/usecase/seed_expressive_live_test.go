@@ -120,7 +120,6 @@ func TestSeedExpressiveDemoLive(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PERSONAOS_EXPRESSIVE_VOICE", "1")
 	client := newSeedLiveClient(t)
 	t.Run("paired", func(t *testing.T) {
 		runSeedPairs(t, client, voiceID, dir)

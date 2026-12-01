@@ -1,7 +1,6 @@
 package usecase
 
 import (
-	"os"
 	"slices"
 	"strings"
 
@@ -11,12 +10,9 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-// Enable only on a server-selected Seed voice after actual audio validation.
+// Select the Seed speech protocol automatically for compatible duplex clients.
 // SDK format support alone does not establish voice-level acoustic support.
 func expressiveVoiceEnabled(provider string, client tts.DuplexSynthesizer) bool {
-	if os.Getenv("PERSONAOS_EXPRESSIVE_VOICE") != "1" {
-		return false
-	}
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if provider != "volcengine" && provider != domain.Seed3CloneProvider {
 		return false

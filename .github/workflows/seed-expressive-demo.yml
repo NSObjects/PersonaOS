@@ -2,7 +2,7 @@ name: Seed expressive demo (paid)
 
 on:
   push:
-    branches: [feat/speech-protocol-integration]
+    branches: [fix/automatic-voice-expression]
     paths:
       - 'internal/modules/agentdemo/usecase/seed_expressive_live_test.go'
       - 'internal/modules/agentdemo/usecase/expressive_reply.go'

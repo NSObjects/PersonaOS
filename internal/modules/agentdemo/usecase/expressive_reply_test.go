@@ -61,7 +61,6 @@ func (m *expressiveStubModel) Stream(ctx context.Context, messages []*schema.Age
 }
 
 func TestExpressiveReplyStreamsAndKeepsPlainHistory(t *testing.T) {
-	t.Setenv("PERSONAOS_EXPRESSIVE_VOICE", "1")
 	release := make(chan struct{})
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
 		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
@@ -120,11 +119,6 @@ func assertExpressiveSpeechTrace(t *testing.T, events []ExecutionEvent, submitte
 
 func TestExpressiveCapabilityGate(t *testing.T) {
 	client := &expressiveStubClient{inline: true}
-	t.Setenv("PERSONAOS_EXPRESSIVE_VOICE", "")
-	if expressiveVoiceEnabled(expressiveTestProvider, client) {
-		t.Fatal("expressive mode enabled without opt-in")
-	}
-	t.Setenv("PERSONAOS_EXPRESSIVE_VOICE", "1")
 	if !expressiveVoiceEnabled(expressiveTestProvider, client) || !expressiveVoiceEnabled(domain.Seed3CloneProvider, client) ||
 		expressiveVoiceEnabled("aliyun", client) || expressiveVoiceEnabled(expressiveTestProvider, &duplexClientStub{}) {
 		t.Fatal("unexpected provider gate")
