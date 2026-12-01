@@ -386,6 +386,22 @@ def live_tool_feedback(device_id):
                     with server.call_lock:
                         assert server.calls - before == 1, (mode, server.calls - before)
                     print(f"Tool voice {mode}: first playable page {first_ms} ms; total {total_ms} ms", flush=True)
+                # A past refusal must not override tools available on this turn.
+                server.mode = "fast"
+                with server.call_lock:
+                    before = server.calls
+                stream_reply({
+                    "device_type_id": device_id,
+                    "message": "那现在呢？",
+                    "history": [
+                        {"role": "user", "content": "我的设备专属徽章编号是多少？"},
+                        {"role": "assistant", "content": "我没有查询徽章编号的工具。"},
+                    ],
+                    "session_id": str(uuid.uuid4()),
+                }, Path(directory) / "prior-refusal.ogg", tool_feedback="fast")
+                with server.call_lock:
+                    assert server.calls - before == 1, server.calls - before
+                print("PASS: current tool used despite prior refusal", flush=True)
                 server.mode = "interrupt"
                 with server.call_lock:
                     before = server.calls
