@@ -49,6 +49,7 @@ func DescribeExecutionFailure(err error, requestID, stage string) *ExecutionFail
 	out := &ExecutionFailure{RequestID: requestID, Stage: stage, Code: "internal", Message: "Execution failed; check server log with request ID"}
 	var speech *speecherr.Error
 	var model *openai.Error
+	var networkHTTP networkHTTPError
 	switch {
 	case errors.As(err, &speech):
 		if code := safeDiagnosticCode(string(speech.Code)); code != "" {
@@ -64,6 +65,11 @@ func DescribeExecutionFailure(err error, requestID, stage string) *ExecutionFail
 		out.RemoteCode = safeDiagnosticCode(model.Code)
 		out.HTTPStatus = model.StatusCode
 		out.Message = "Model API request failed"
+	case errors.As(err, &networkHTTP):
+		out.Code = httpFailureCode(int(networkHTTP))
+		out.Operation = "request"
+		out.HTTPStatus = int(networkHTTP)
+		out.Message = "Network tool provider rejected request"
 	default:
 		classifyLocalFailure(out, err)
 	}

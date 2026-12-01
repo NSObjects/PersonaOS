@@ -11,7 +11,7 @@ type Props = {
   incomplete: boolean;
 };
 
-const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', audio: '语音', memory: '记忆', rag: '知识检索', skill: '技能' };
+const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', tool_network: '工具网络', turn: '轮次', audio: '语音', memory: '记忆', rag: '知识检索', skill: '技能' };
 const colors: Record<string, string> = { context: '#8a96a6', model: '#527ac1', tool: '#b18b4f', audio: '#4d9b8b', memory: '#8c70b5', rag: '#388e91', skill: '#b477a0' };
 
 function RecordStatus({ record }: { record: ExecutionRecord }) {

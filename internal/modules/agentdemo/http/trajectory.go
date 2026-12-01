@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/labstack/echo/v5"
@@ -122,7 +123,10 @@ func finishTrajectory(frames <-chan trajectoryFrame, write func(trajectoryFrame)
 			if result.err != nil {
 				failure := usecase.DescribeExecutionFailure(result.err, "", "turn")
 				usecase.LogExecutionFailure(failure, result.err)
-				return write(trajectoryFrame{Type: streamEventError, Error: failure})
+				return write(trajectoryFrame{Type: streamEventError, Error: failure, Event: &usecase.ExecutionEvent{
+					Kind: "turn", Name: "Turn failure", Phase: "end", TimeMS: time.Now().UnixMilli(),
+					Error: failure.Message, Failure: failure,
+				}})
 			}
 			return write(trajectoryFrame{Type: streamEventDone, Reply: &result.out})
 		}

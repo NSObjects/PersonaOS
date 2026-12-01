@@ -1,4 +1,5 @@
-import { DemoExecutionError, type DemoExecutionEvent } from '@/services/admin';
+import type { DemoExecutionEvent } from '@/services/admin';
+import { DemoExecutionError } from '@/services/executionFailure';
 
 export type ExecutionRecord = {
   key: string;
