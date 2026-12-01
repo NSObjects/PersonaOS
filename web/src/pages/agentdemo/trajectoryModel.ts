@@ -1,4 +1,4 @@
-import type { DemoExecutionEvent } from '@/services/admin';
+import { DemoExecutionError, type DemoExecutionEvent } from '@/services/admin';
 
 export type ExecutionRecord = {
   key: string;
@@ -12,6 +12,7 @@ export type ExecutionRecord = {
   input?: string;
   output?: string;
   error?: string;
+  failure?: DemoExecutionEvent['failure'];
   usage?: DemoExecutionEvent['usage'];
   finishReason?: string;
   interrupted?: boolean;
@@ -29,7 +30,7 @@ export function applyExecutionEvent(
       ? { start: event.time_ms, input: event.input }
       : event.phase === 'first_output'
         ? { firstOutput: event.time_ms }
-        : { end: event.time_ms, output: event.output, error: event.error, usage: event.usage, finishReason: event.finish_reason }),
+        : { end: event.time_ms, output: event.output, error: event.error, failure: event.failure, usage: event.usage, finishReason: event.finish_reason }),
   };
   if (index < 0) return [...records, record];
   return records.map((item, i) => i === index ? record : item);
@@ -63,7 +64,7 @@ export async function observeBrowserStage<T>(
     emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), output: detail?.output?.(result) });
     return result;
   } catch (error) {
-    emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), error: error instanceof Error ? error.message.slice(0, 1024) : '请求未完成' });
+    emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), error: error instanceof Error ? error.message.slice(0, 1024) : '请求未完成', failure: error instanceof DemoExecutionError ? error.failure : undefined });
     throw error;
   }
 }

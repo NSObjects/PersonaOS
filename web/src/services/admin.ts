@@ -1432,6 +1432,24 @@ async function requestSpeechAudio(path: string, data: Record<string, string | nu
   return audio;
 }
 
+export type DemoExecutionFailure = {
+  request_id: string;
+  stage: string;
+  code: string;
+  provider?: string;
+  operation?: string;
+  remote_code?: string;
+  http_status?: number;
+  message: string;
+};
+
+export class DemoExecutionError extends Error {
+  constructor(message: string, readonly failure?: DemoExecutionFailure) {
+    super(message);
+    this.name = 'DemoExecutionError';
+  }
+}
+
 export type DemoExecutionEvent = {
   id: number;
   kind: string;
@@ -1441,6 +1459,7 @@ export type DemoExecutionEvent = {
   input?: string;
   output?: string;
   error?: string;
+  failure?: DemoExecutionFailure;
   finish_reason?: string;
   usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number; completion_token_details?: { reasoning_tokens?: number } };
 };
@@ -1533,7 +1552,7 @@ export async function streamCharacterSpeech(
     } else if (event.type === 'done' && typeof event.reply?.reply === 'string') {
       reply = event.reply;
     } else if (event.type === 'error') {
-      throw new Error('服务端语音流执行失败，请查看服务端日志');
+      throw demoExecutionError(event.error, '服务端语音流执行失败，请查看服务端日志');
     } else {
       throw new Error('Invalid or failed voice stream');
     }
@@ -1565,14 +1584,28 @@ export type DemoASRSession = {
 };
 
 // The server emits allowlisted diagnostics, never raw vendor error bodies.
-export function liveASRError(value: unknown): Error {
-  if (!value || typeof value !== 'object') return new Error('Live ASR failed');
+export function demoExecutionError(value: unknown, fallback: string): Error {
+  if (!value || typeof value !== 'object') return new Error(fallback);
   const fields = value as Record<string, unknown>;
-  const parts = ['stage', 'provider', 'operation', 'code', 'remote_code', 'request_id']
-    .flatMap((key) => typeof fields[key] === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(fields[key] as string)
-      ? [key + '=' + fields[key]] : []);
-  const message = typeof fields.message === 'string' ? fields.message.slice(0, 256) : 'Live ASR failed';
-  return new Error(parts.length ? message + ' (' + parts.join(', ') + ')' : message);
+  const safe = (key: string) => typeof fields[key] === 'string' && /^[a-zA-Z0-9_.-]{1,64}$/.test(fields[key] as string)
+    ? fields[key] as string : undefined;
+  const requestId = safe('request_id');
+  const stage = safe('stage');
+  const code = safe('code');
+  if (!requestId || !stage || !code) return new Error(fallback);
+  const failure: DemoExecutionFailure = {
+    request_id: requestId, stage, code,
+    provider: safe('provider'), operation: safe('operation'), remote_code: safe('remote_code'),
+    http_status: typeof fields.http_status === 'number' ? fields.http_status : undefined,
+    message: typeof fields.message === 'string' ? fields.message.slice(0, 256) : fallback,
+  };
+  const parts = Object.entries(failure).filter(([key, item]) => key !== 'message' && item !== undefined)
+    .map(([key, item]) => key + '=' + item);
+  return new DemoExecutionError(failure.message + ' (' + parts.join(', ') + ')', failure);
+}
+
+export function liveASRError(value: unknown): Error {
+  return demoExecutionError(value, 'Live ASR failed');
 }
 
 // A same-origin WebSocket allows incremental microphone upload in HTTP/1.1

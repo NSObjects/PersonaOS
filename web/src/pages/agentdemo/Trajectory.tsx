@@ -86,6 +86,10 @@ function Inspector({ record, close }: { record: ExecutionRecord; close: () => vo
         { key: 'overview', label: '概览', children: (
           <div style={{ display: 'grid', gap: 12 }}>
             <RecordStatus record={record} />
+            {record.failure && <>
+              <Typography.Text strong>异常详情</Typography.Text>
+              <DetailText value={JSON.stringify(record.failure, null, 2)} />
+            </>}
             <div>类型：{labels[record.kind] || record.kind}</div>
             <div>耗时：{elapsed === undefined ? '—' : `${elapsed} ms`}</div>
             {first !== undefined && <div>首输出等待：{first} ms</div>}
@@ -131,7 +135,7 @@ export default function Trajectory({ records, messages, incomplete }: Props) {
   const visible = useMemo(() => turn === 'all' ? records : records.filter((item) => item.turn === turn), [records, turn]);
   const record = visible.find((item) => item.key === selected);
   const filtered = useMemo(() => visible.filter((item) =>
-    [item.name, item.kind, item.input, item.output].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
+    [item.name, item.kind, item.input, item.output, item.error, item.failure && JSON.stringify(item.failure)].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
   ), [query, visible]);
   const columns: ColumnsType<ExecutionRecord> = [
     { title: '轮次', dataIndex: 'turn', width: 64 },

@@ -157,7 +157,7 @@ func TestASRFailureKeepsProviderCodeWithoutRawError(t *testing.T) {
 		Code: speecherr.CodeUnauthorized, Provider: "volcengine", Operation: "connect",
 		RemoteCode: "45000000", Err: errors.New("Authorization: Bearer secret"),
 	})
-	detail := describeASRFailure(err, "test-request", "recognition")
+	detail := usecase.DescribeExecutionFailure(err, "test-request", "recognition")
 	if detail.Code != "unauthorized" || detail.Provider != "volcengine" ||
 		detail.Operation != "connect" || detail.RemoteCode != "45000000" || detail.RequestID != "test-request" {
 		t.Fatalf("unexpected error: %+v", detail)

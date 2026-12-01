@@ -1,30 +1,28 @@
 package agentdemohttp
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
-	"github.com/NSObjects/go-speech/speecherr"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/labstack/echo/v5"
 	"github.com/rs/zerolog/log"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
 const liveASRTimeout = 45 * time.Second
 
 type asrSocketEvent struct {
-	Type  string            `json:"type"`
-	Text  string            `json:"text,omitempty"`
-	Error *asrSocketFailure `json:"error,omitempty"`
+	Type  string                    `json:"type"`
+	Text  string                    `json:"text,omitempty"`
+	Error *usecase.ExecutionFailure `json:"error,omitempty"`
 }
 
 // A browser WebSocket cannot send the usual CSRF header. Require an explicit
@@ -73,62 +71,17 @@ func (h *VoiceHandler) LiveASR(c *echo.Context) error {
 	// invalid WebM or Opus header.
 	if err := input.readFrame(); err != nil {
 		log.Warn().Err(err).Str("asr_request_id", requestID).Str("format", format).Msg("live ASR ended before first audio frame")
-		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: describeASRFailure(err, requestID, "capture")})
+		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: usecase.DescribeExecutionFailure(err, requestID, "capture")})
 		return nil
 	}
 	text, err := h.voice.RecognizeLiveCapture(c.Request().Context(), input, format)
 	if err != nil {
 		log.Warn().Err(err).AnErr("socket_read_error", input.readErr).Str("asr_request_id", requestID).Str("format", format).Int("audio_bytes", input.total).Msg("demo live ASR failed")
-		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: describeASRFailure(err, requestID, "recognition")})
+		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: usecase.DescribeExecutionFailure(err, requestID, "recognition")})
 		return nil
 	}
 	writeASREvent(conn, asrSocketEvent{Type: streamEventDone, Text: text})
 	return nil
-}
-
-// asrSocketFailure is a safe diagnostic envelope. Never copy a vendor's
-// raw error text, HTTP headers or request body into browser responses.
-type asrSocketFailure struct {
-	RequestID  string `json:"request_id"`
-	Stage      string `json:"stage"`
-	Code       string `json:"code"`
-	Provider   string `json:"provider,omitempty"`
-	Operation  string `json:"operation,omitempty"`
-	RemoteCode string `json:"remote_code,omitempty"`
-	Message    string `json:"message"`
-}
-
-var diagnosticCode = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,64}$")
-
-func safeDiagnosticCode(value string) string {
-	if diagnosticCode.MatchString(value) {
-		return value
-	}
-	return ""
-}
-
-func describeASRFailure(err error, requestID, stage string) *asrSocketFailure {
-	out := &asrSocketFailure{RequestID: requestID, Stage: stage, Code: "internal", Message: "ASR processing failed; check server log with request ID"}
-	var provider *speecherr.Error
-	switch {
-	case errors.As(err, &provider):
-		out.Code = safeDiagnosticCode(string(provider.Code))
-		out.Provider = safeDiagnosticCode(provider.Provider)
-		out.Operation = safeDiagnosticCode(provider.Operation)
-		out.RemoteCode = safeDiagnosticCode(provider.RemoteCode)
-		out.Message = "Speech provider request failed"
-	case errors.Is(err, context.DeadlineExceeded):
-		out.Code, out.Message = "timeout", "ASR timed out"
-	case errors.Is(err, context.Canceled):
-		out.Code, out.Message = "canceled", "ASR canceled"
-	case stage == "capture":
-		out.Code, out.Message = "capture_failed", "No valid microphone audio frame received"
-	default:
-		if app, ok := apperr.Parse(err); ok && app.Code() == apperr.ErrBadRequest {
-			out.Code, out.Message = "invalid_audio", app.Message()
-		}
-	}
-	return out
 }
 
 func writeASREvent(conn *websocket.Conn, event asrSocketEvent) bool {

@@ -10,7 +10,7 @@ describe('turn trace export', () => {
       { key: '2:-1', turn: 2, kind: 'audio', name: 'ASR', clock: 'browser', start: 0, end: 50 },
       { key: '2:1', turn: 2, kind: 'tool', name: 'search', start: 1000, end: 1300, input: '{"query":"news"}', output: 'result' },
       { key: '2:2', turn: 2, kind: 'model', name: 'LLM', start: 1300, firstOutput: 1500, interrupted: true, input: 'Tools: get_weather', finishReason: 'tool_calls', usage: { prompt_tokens: 200, completion_tokens: 20, total_tokens: 220, completion_token_details: { reasoning_tokens: 8 } } },
-      { key: '2:3', turn: 2, kind: 'audio', name: 'TTS', error: 'failed' },
+      { key: '2:3', turn: 2, kind: 'audio', name: 'TTS', error: 'failed', failure: { request_id: 'trace-1', stage: 'audio', code: 'timeout', message: 'Execution timed out' } },
     ];
     const messages: SessionMessage[] = [
       { key: 'u-1', role: 'user', content: 'old question' },
@@ -25,7 +25,7 @@ describe('turn trace export', () => {
     expect(data.records[0]).toMatchObject({ clock: 'browser_monotonic_ms', start_ms: 0, duration_ms: 50, status: 'completed' });
     expect(data.records[1]).toMatchObject({ clock: 'server_epoch_ms', input: '{"query":"news"}', output: 'result', duration_ms: 300 });
     expect(data.records[2]).toMatchObject({ status: 'incomplete', first_output_latency_ms: 200, end_ms: null, duration_ms: null, input: 'Tools: get_weather', finish_reason: 'tool_calls', usage: { total_tokens: 220, completion_token_details: { reasoning_tokens: 8 } } });
-    expect(data.records[3]).toMatchObject({ status: 'error', start_ms: null, error: 'failed' });
+    expect(data.records[3]).toMatchObject({ status: 'error', start_ms: null, error: 'failed', failure: { request_id: 'trace-1', code: 'timeout' } });
   });
 
   it('does not invent missing messages or timings', () => {

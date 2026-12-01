@@ -250,17 +250,23 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	if err == nil {
 		reply, err = finishSpeechText(in.expressive, reply, &expressive, filter, send)
 	}
-	if err == nil {
-		if stream == nil {
-			err = apperr.NewBadRequest("voice reply contains no spoken text")
-		} else if closeErr := stream.CloseSend(ctx); closeErr != nil {
-			err = fmt.Errorf("finish duplex TTS input: %w", closeErr)
-		} else {
-			timing.inputClosed = time.Since(start)
-		}
-	}
+	err = closeSpeechInput(ctx, stream, &timing, start, err)
 	stage.finish(submitted.String(), err)
 	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: timing}
+}
+
+func closeSpeechInput(ctx context.Context, stream tts.DuplexStream, timing *speechInputTiming, start time.Time, err error) error {
+	if err != nil {
+		return err
+	}
+	if stream == nil {
+		return apperr.NewBadRequest("voice reply contains no spoken text")
+	}
+	if closeErr := stream.CloseSend(ctx); closeErr != nil {
+		return fmt.Errorf("finish duplex TTS input: %w", closeErr)
+	}
+	timing.inputClosed = time.Since(start)
+	return nil
 }
 
 func finishSpeechText(enabled bool, reply string, expressive *expressiveReplyEncoder, filter *speechTextFilter, send func(string, bool) error) (string, error) {

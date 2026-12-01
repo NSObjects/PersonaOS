@@ -27,6 +27,7 @@ type ExecutionEvent struct {
 	Output       string             `json:"output,omitempty"`
 	Usage        *schema.TokenUsage `json:"usage,omitempty"`
 	Error        string             `json:"error,omitempty"`
+	Failure      *ExecutionFailure  `json:"failure,omitempty"`
 	FinishReason string             `json:"finish_reason,omitempty"`
 }
 
@@ -102,13 +103,17 @@ func (o *executionObserver) finish(event ExecutionEvent, output string, usage *s
 	event.Input = ""
 	event.Output = boundedDetail(output)
 	event.Usage = usage
-	if err != nil {
+	event.Failure = DescribeExecutionFailure(err, "", event.Kind)
+	if event.Failure == nil {
+		event.Failure = toolFeedbackFailure(event.Kind, output)
+	}
+	if event.Failure != nil {
 		event.Error = "execution failed"
-		if errors.Is(err, context.Canceled) {
-			event.Error = "canceled"
-		} else if errors.Is(err, context.DeadlineExceeded) {
-			event.Error = "timeout"
+		switch event.Failure.Code {
+		case "canceled", "timeout":
+			event.Error = event.Failure.Code
 		}
+		LogExecutionFailure(event.Failure, err)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
