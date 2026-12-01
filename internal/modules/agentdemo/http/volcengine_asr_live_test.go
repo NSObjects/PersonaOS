@@ -104,7 +104,7 @@ func createLiveASRFixture(t *testing.T) string {
 func verifyLiveASRCapture(t *testing.T, url, fixture, format string) {
 	t.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial(strings.Replace(url, "http", "ws", 1)+socketTestPath+"?format="+format,
-		map[string][]string{"Origin": {url}})
+		map[string][]string{socketTestOriginHeader: {url}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,10 @@ func replayLiveCapture(conn *websocket.Conn, fixture, format string) error {
 	defer cancel()
 	// Re-encode a synthetic fixture at browser-like 24 kbps. Native Ogg and
 	// live WebM are emitted incrementally at the input's audio clock.
-	args := []string{"-hide_banner", "-loglevel", "error", "-re", "-i", fixture,
-		"-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "24k"}
+	args := []string{
+		"-hide_banner", "-loglevel", "error", "-re", "-i", fixture,
+		"-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "24k",
+	}
 	if format == "ogg" {
 		args = append(args, "-page_duration", "20000")
 	} else {
