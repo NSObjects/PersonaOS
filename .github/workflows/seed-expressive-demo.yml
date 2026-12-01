@@ -1,0 +1,73 @@
+name: Seed expressive demo (paid)
+
+on:
+  push:
+    branches: [feat/speech-protocol-integration]
+    paths:
+      - 'internal/modules/agentdemo/usecase/seed_expressive_live_test.go'
+      - 'internal/modules/agentdemo/usecase/expressive_reply.go'
+      - 'internal/modules/agentdemo/usecase/reply_stream.go'
+      - 'internal/modules/agentdemo/speechprotocol/**'
+      - '.github/workflows/seed-expressive-demo.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PERSONAOS_TEST_SEED_DEMO: "1"
+      PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+      VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
+      VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
+      VOLCENGINE_TTS_MODEL_ID: ${{ vars.VOLCENGINE_TTS_MODEL_ID }}
+      PERSONAOS_SEED_ARTIFACT_DIR: seed-listening
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require configured Seed voice and credentials
+        run: |
+          for name in VOLCENGINE_API_KEY VOLCENGINE_TTS_VOICE PERSONAOS_LLM_API_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository secret or variable: $name"
+              exit 1
+            fi
+          done
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Exercise real duplex audio and four-turn Agent dialog
+        run: |
+          set -o pipefail
+          go test -count=1 -v -timeout=8m ./internal/modules/agentdemo/usecase -run '^TestSeedExpressiveDemoLive$' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Validate every audio artifact with ffprobe
+        if: always()
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(seed-listening/*.ogg)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No synthesized audio artifacts"
+            exit 1
+          fi
+          if ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          for f in "${files[@]}"; do
+            echo "$f"
+            ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels:format=duration -of json "$f" | jq -e '.streams[0] | .codec_name == "opus" and .sample_rate == "48000" and .channels == 1'
+            ffmpeg -v error -xerror -i "$f" -f null -
+          done
+          test "${#files[@]}" -eq 8
+      - name: Upload audio and actual submitted text for listening
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: seed-expressive-listening
+          path: seed-listening/
+          if-no-files-found: warn
+          retention-days: 7
