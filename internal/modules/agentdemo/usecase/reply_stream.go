@@ -248,18 +248,7 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	})
 	timing.modelDone = time.Since(start)
 	if err == nil {
-		if in.expressive {
-			err = send(expressive.finish(), false)
-			reply = expressive.plain.String()
-			if expressive.issues > 0 {
-				log.Warn().Int("speech_protocol_issues", expressive.issues).Msg("demo speech protocol recovered")
-			}
-			if err == nil && strings.TrimSpace(reply) == "" {
-				err = apperr.NewBadRequest("voice reply contains no spoken text")
-			}
-		} else {
-			err = send(filter.Finish(), false)
-		}
+		reply, err = finishSpeechText(in.expressive, reply, &expressive, filter, send)
 	}
 	if err == nil {
 		if stream == nil {
@@ -272,6 +261,21 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	}
 	stage.finish(submitted.String(), err)
 	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: timing}
+}
+
+func finishSpeechText(enabled bool, reply string, expressive *expressiveReplyEncoder, filter *speechTextFilter, send func(string, bool) error) (string, error) {
+	if !enabled {
+		return reply, send(filter.Finish(), false)
+	}
+	err := send(expressive.finish(), false)
+	reply = expressive.plain.String()
+	if expressive.issues > 0 {
+		log.Warn().Int("speech_protocol_issues", expressive.issues).Msg("demo speech protocol recovered")
+	}
+	if err == nil && strings.TrimSpace(reply) == "" {
+		err = apperr.NewBadRequest("voice reply contains no spoken text")
+	}
+	return reply, err
 }
 
 // flushWaitingText submits a short waiting phrase on providers that buffer

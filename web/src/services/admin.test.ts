@@ -185,3 +185,18 @@ describe('streamed voice reply', () => {
     }
   });
 });
+
+describe('live ASR diagnostics', () => {
+  it('preserves structured provider failures and ignores unrecognized fields', async () => {
+    const { liveASRError } = await import('./admin');
+    const error = liveASRError({
+      stage: 'recognition', provider: 'volcengine', operation: 'connect',
+      code: 'unauthorized', remote_code: '45000000', request_id: 'asr-test-id',
+      message: 'Speech provider request failed', raw: 'Authorization: Bearer secret',
+    });
+    expect(error.message).toContain('remote_code=45000000');
+    expect(error.message).toContain('request_id=asr-test-id');
+    expect(error.message).not.toContain('secret');
+    expect(liveASRError(undefined).message).toBe('Live ASR failed');
+  });
+});

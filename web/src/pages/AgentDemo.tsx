@@ -265,7 +265,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       try {
         const transcript = await observeBrowserStage(-1, 'ASR 结束等待（浏览器）',
           (event) => recordBrowserEvent(turn, controller, event), async () => {
-            const opus = await session.stop();
+            const opus = await session.stop().catch((error) => { throw live?.failure() ?? error; });
             const text = live ? await live.finish()
               : opus ? await recognizeDemoSpeech(opus, controller.signal) : '';
             if (!text) throw new Error('Missing transcript');

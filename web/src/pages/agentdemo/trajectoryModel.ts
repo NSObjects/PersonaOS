@@ -63,7 +63,7 @@ export async function observeBrowserStage<T>(
     emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), output: detail?.output?.(result) });
     return result;
   } catch (error) {
-    emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), error: '请求未完成' });
+    emit({ ...base, phase: 'end', time_ms: Math.round(performance.now()), error: error instanceof Error ? error.message.slice(0, 1024) : '请求未完成' });
     throw error;
   }
 }

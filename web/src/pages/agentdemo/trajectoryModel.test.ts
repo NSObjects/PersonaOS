@@ -41,7 +41,7 @@ describe('trajectory projection', () => {
     }, async () => { throw new Error('provider unavailable'); })).rejects.toThrow();
     expect(records).toHaveLength(1);
     expect(records[0].clock).toBe('browser');
-    expect(records[0].error).toBe('请求未完成');
+    expect(records[0].error).toBe('provider unavailable');
     expect(duration(records[0])).toBeGreaterThanOrEqual(0);
   });
 

@@ -3,6 +3,9 @@ package agentdemohttp
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/NSObjects/go-speech/asr"
 	"github.com/NSObjects/go-speech/audio"
+	"github.com/NSObjects/go-speech/speecherr"
 	"github.com/gorilla/websocket"
 	"github.com/labstack/echo/v5"
 
@@ -145,5 +149,24 @@ func TestLiveASRForwardsBeforeEnd(t *testing.T) {
 	}
 	if err := conn.ReadJSON(&event); err != nil || event.Type != "done" || event.Text != "你好呀" {
 		t.Fatalf("final event=%+v err=%v", event, err)
+	}
+}
+
+func TestASRFailureKeepsProviderCodeWithoutRawError(t *testing.T) {
+	err := fmt.Errorf("open go-speech ASR: %w", &speecherr.Error{
+		Code: speecherr.CodeUnauthorized, Provider: "volcengine", Operation: "connect",
+		RemoteCode: "45000000", Err: errors.New("Authorization: Bearer secret"),
+	})
+	detail := describeASRFailure(err, "test-request", "recognition")
+	if detail.Code != "unauthorized" || detail.Provider != "volcengine" ||
+		detail.Operation != "connect" || detail.RemoteCode != "45000000" || detail.RequestID != "test-request" {
+		t.Fatalf("unexpected error: %+v", detail)
+	}
+	raw, marshalErr := json.Marshal(detail)
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	if strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "Authorization") {
+		t.Fatalf("unsafe error envelope: %s", raw)
 	}
 }
