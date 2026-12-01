@@ -24,7 +24,7 @@ jobs:
       VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
       VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
       VOLCENGINE_TTS_MODEL_ID: ${{ vars.VOLCENGINE_TTS_MODEL_ID }}
-      PERSONAOS_SEED_ARTIFACT_DIR: seed-listening
+      PERSONAOS_SEED_ARTIFACT_DIR: ${{ github.workspace }}/seed-listening
     steps:
       - uses: actions/checkout@v7
       - name: Require configured Seed voice and credentials
