@@ -83,6 +83,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Verify Go module integrity
+        run: |
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
       - name: Verify test script and install audio tools
         timeout-minutes: 4
         run: |
