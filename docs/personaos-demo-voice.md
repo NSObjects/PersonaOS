@@ -82,6 +82,10 @@ Missing credentials fail the live job explicitly; the regular five-job CI remain
 
 官方文档：https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-voice-cloning-register?lang=zh
 
+[Seed 付费验收工作流](../.github/workflows/seed-expressive-demo.yml) 将 Seed-TTS 3.0 实际生成的 Ogg Opus 音频交给独立的阿里云 ASR 回读，覆盖完整文本合成和带演绎控制的双工对话。双工使用固定模型分片，确保各音色收到相同的内容。回读比较允许标点、空格和同一时间的写法差异，逐字检查先后顺序。工作流摘要记录每个音色及合成路径的转写，试听产物包含对应音频。
+
+通过仓库变量 `VOLCENGINE_TTS_VOICE` 指定已授权的官方音色，并配置 `VOLCENGINE_API_KEY` 和 `DASHSCOPE_API_KEY`。如需同时验收已训练且已授权的克隆音色，通过仓库变量 `VOLCENGINE_TTS_CLONE_VOICE` 指定与官方音色不同的 ID。缺少克隆音色 ID 时，工作流会单独记录该音色为 `NOT VALIDATED`。
+
 ### 浏览器自动结束录音
 
 对话页默认启用静音自动发送。检测到持续有效声音后，连续静音约 700 ms 自动结束本轮录音；仍可手动结束，最长录音 14.5 秒。使用同一个麦克风流和 Web Audio RMS 阈值检测，不改变 Opus 传输或 Eino 编排。Web Audio 不可用时仍可手动结束。这是 Demo 的轻量级端点检测，不是神经网络 VAD，嘈杂环境需实测。
