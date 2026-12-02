@@ -9,6 +9,8 @@ on:
       - 'internal/boot/provider_runtime.go'
       - 'internal/modules/providerconfig/**'
       - 'tests/e2e/voice_live.py'
+      - 'tests/e2e/character_knowledge_live.py'
+      - 'docs/examples/character-lore-mist-lighthouse.md'
       - '.github/workflows/demo-live-voice.yml'
       - 'go.mod'
       - 'go.sum'
@@ -91,7 +93,7 @@ jobs:
       - name: Verify test script and install audio tools
         timeout-minutes: 4
         run: |
-          python3 -m py_compile tests/e2e/voice_live.py
+          python3 -m py_compile tests/e2e/voice_live.py tests/e2e/character_knowledge_live.py
           # Avoid slow and inconsistent Ubuntu package mirrors. Use the
           # version-pinned static releases and verify both published digests.
           set -euo pipefail
@@ -158,6 +160,7 @@ jobs:
             -H 'Content-Type: application/json' \
             --data '{"username":"ciadmin","display_name":"CI Admin","password":"ci-administrator-only","site_name":"PersonaOS Voice CI"}' \
             http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
+          python3 -u tests/e2e/character_knowledge_live.py | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Report server voice timing
         if: always()
