@@ -438,8 +438,9 @@ def main():
                 if len(chat_requests) == 1:
                     # Leave the first Agent request pending until interrupted.
                     return
+                reply = "Second turn completed" if len(chat_requests) == 2 else "Third turn completed"
                 route.fulfill(content_type="application/x-ndjson", body=json.dumps({
-                    "type": "done", "reply": {"reply": "Second turn completed"},
+                    "type": "done", "reply": {"reply": reply},
                 }) + "\n")
 
             def mock_interrupt(route):
@@ -466,6 +467,14 @@ def main():
             assert len(interrupts) == 1, interrupts
             assert chat_requests[0]["session_id"] == chat_requests[1]["session_id"]
             assert chat_requests[1]["message"] == "Second test utterance"
+            with page.expect_request(re.compile(r"/api/demo/chat\?"), timeout=20000):
+                page.evaluate("window.__testSpeak()")
+            expect(page.get_by_text("Third turn completed", exact=True)).to_be_visible(timeout=20000)
+            assert len(asr_requests) == 2 and len(chat_requests) == 3, (asr_requests, chat_requests)
+            assert chat_requests[2]["message"] == "Speech without perception", chat_requests[2]
+            assert "perception" not in chat_requests[2], chat_requests[2]
+            assert chat_requests[2]["session_id"] == chat_requests[1]["session_id"], chat_requests
+            assert len(interrupts) == 1, interrupts
             hands_free.click()
             page.evaluate("window.__testSpeechContext.close()")
             print("Hands-free speech acceptance passed: HTTP/WS perception relay, interrupted Agent, isolated next turn")
