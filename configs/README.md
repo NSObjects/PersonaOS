@@ -127,6 +127,21 @@ export ECHO_ADMIN_TRACING_INSECURE=true
 
 `PERSONAOS_HTTP_TOOL_ENDPOINTS` 为部署侧批准的 HTTP 工具端点 JSON 对象（引用键 → 完整 HTTP(S) URL）。不要在 URL 中放入凭据、查询参数或片段。后台定义工具参数和授权关系，详见 [Agent Demo](../docs/personaos-demo-chat.md)。
 
+## 第三方服务
+
+根管理员通过「第三方服务配置」管理凭据。各服务组单独保存在 MySQL 的 `provider_configs`。管理 API 仅返回配置来源、非密钥字段和密钥存在标记，密钥留空保存会保留原值，清除需显式操作。普通系统配置版本包不含这些值。数据库内密钥按明文保存，Demo 需使用受控数据库、连接与备份权限。
+
+| 服务组 | 后台字段 | 未保存配置时的环境变量 |
+| --- | --- | --- |
+| Responses API 模型服务 | API Key、Model、可选 Base URL 和额外请求参数 | `PERSONAOS_LLM_API_KEY`、`PERSONAOS_LLM_MODEL`、`PERSONAOS_LLM_BASE_URL`、`PERSONAOS_LLM_EXTRA_FIELDS` |
+| 火山引擎 | 语音与方舟 API Key、可选 ASR Resource ID 和 TTS Model ID | `VOLCENGINE_API_KEY`、`PERSONAOS_EMBEDDING_API_KEY`、`VOLCENGINE_ASR_RESOURCE_ID`、`VOLCENGINE_TTS_MODEL_ID` |
+| 阿里云 DashScope | API Key | `DASHSCOPE_API_KEY` |
+| 腾讯云 | App ID、Secret ID、Secret Key | `TENCENT_APP_ID`、`TENCENT_SECRET_ID`、`TENCENT_SECRET_KEY` |
+| DeepSeek | Search API Key | `DEEPSEEK_API_KEY` |
+| 语音识别 | 默认 ASR 厂商 | `PERSONAOS_ASR_PROVIDER` |
+
+保存后新请求读取 MySQL 配置，已启动的请求继续用原配置。显式清除后保留数据库记录，服务不会回到环境值。语音服务使用内置端点或服务端部署覆盖。音色 ID 单独在音色管理和设备类型配置中维护。
+
 ## Redis 向量知识库
 
-使用 Redis 8（启用 Search），在配置文件设置 `[redis]` 的 `enabled=true` 和 `address`。设置环境变量 `PERSONAOS_EMBEDDING_API_KEY` 为火山方舟 API Key。运行 `go run . --config configs/config.toml knowledge-index shinchan-v1 ./shinchan.txt` 导入 UTF-8 资料。向量模型固定 `doubao-embedding-vision-251215`，1024 维、Cosine；同一版本不得覆盖，更新知识时使用新版本标识。Redis 索引可重建，请保留原始文档。后台知识库资源使用 provider `redis`，reference 为已索引版本；设备类型应用配置后，Agent 按需检索授权知识库。
+使用 Redis 8（启用 Search），在配置文件的 `[redis]` 中设置 `enabled=true` 和 `address`。本机 API 连接 Compose Redis 时使用 `127.0.0.1:6379`，Compose 内的 API 使用 `redis:6379`。后台录入火山方舟 API Key 后，可在知识库页面上传 UTF-8 文件。命令行导入时将 `PERSONAOS_EMBEDDING_API_KEY` 提供给进程，再执行 `go run . --config configs/config.toml knowledge-index character-lore-v1 ./character-lore.md`。向量模型固定为 `doubao-embedding-vision-251215`，1024 维、Cosine。每次更新生成新版本，应用设备类型配置后生效。保留源文件供重建索引。

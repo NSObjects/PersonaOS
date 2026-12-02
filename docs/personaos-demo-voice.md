@@ -13,11 +13,11 @@ The browser demo uses the existing `github.com/NSObjects/go-speech` SDK; Persona
 
 The client does not send a provider, secret, or Voice ID. Provider selection and voice reference are server-controlled.
 
-## Deployment and secrets
+## Deployment and provider configuration
 
 **FFmpeg must be available on the PersonaOS server PATH** to remux WebM or decode for Tencent. The Docker runtime image includes FFmpeg. Direct Ogg Opus sent to Aliyun or Volcengine does not require FFmpeg. For local runs on macOS, `brew install ffmpeg` if using browsers that record WebM.
 
-The LLM still uses `PERSONAOS_LLM_API_KEY`, `PERSONAOS_LLM_MODEL`, optional `PERSONAOS_LLM_BASE_URL`. Select ASR using `PERSONAOS_ASR_PROVIDER=aliyun|volcengine|tencent`. Set the corresponding server-only provider credentials:
+Configure the Responses API model and speech credentials in **第三方服务配置** using a root login session. Select ASR separately under **语音识别**. For a service group with no saved row, the API reads these server-only environment values:
 
 | Provider | ASR settings | TTS settings |
 |---|---|---|
@@ -31,7 +31,7 @@ In the capability resources admin interface, create a Voice resource using the p
 
 For an Opus-capable ASR provider, the same authenticated `POST /api/demo/asr` accepts a continuous `audio/ogg;codecs=opus` request without a Content-Length (HTTP/1.1 chunked, or an HTTP/2 streaming body). It opens ASR on the first complete OpusHead and forwards each complete Ogg page immediately. It does not buffer the full recording or add replay pacing. The response is the final transcript when the input ends. Fixed-length upload remains available for providers that require PCM. Configure any reverse proxy not to buffer the streaming request.
 
-The real CI sends a synthetic fixture in short Ogg pages paced at the client and reports capture-inclusive ASR time separately from upload-end to transcript time. The browser opens `GET /api/demo/asr/live?format=ogg|webm` after microphone permission and before capture starts. The same-origin authenticated WebSocket returns `ready`, accepts binary audio chunks and the text `end`, then returns the final transcript as `done`. For WebM Opus, FFmpeg remuxes incrementally without re-encoding; Ogg is forwarded directly. A provider requiring PCM returns `batch` before capture and uses the existing fixed-length upload. Reverse proxies must support WebSocket upgrades and preserve the original Host.
+The real CI sends a synthetic fixture in short Ogg pages paced at the client and reports capture-inclusive ASR time separately from upload-end to transcript time. The browser opens `GET /api/demo/asr/live?format=ogg|webm` during recording setup. Capture starts locally while the WebSocket connects, and already captured chunks are sent in order once ready. The same-origin authenticated WebSocket returns `ready`, accepts binary audio chunks and the text `end`, then returns the final transcript as `done`. For WebM Opus, FFmpeg remuxes incrementally without re-encoding; Ogg is forwarded directly. A provider requiring PCM returns `batch`, so the browser sends the complete recording in a fixed-length upload. Reverse proxies must support WebSocket upgrades and preserve the original Host.
 
 ## Streaming voice reply API
 
@@ -45,7 +45,7 @@ A client must receive the done event before treating the turn as complete. The e
 
 ## Scope and acceptance
 
-- Opus-capable providers use live browser upload and streaming reply playback. Manual end-of-turn remains in use; VAD and automatic barge-in are not yet implemented.
+- Opus-capable providers use live browser upload and streaming reply playback. The browser supports manual controls, Silero auto endpointing and opt-in hands-free interruption.
 - Opus improves transport efficiency; it does not by itself make the Demo real-time. TTS SDK chunks are concatenated into a playable Ogg Opus stream.
 - The server bounds input payload size, decoded length and output size, and preserves authentication, CSRF and `device_type:read` RBAC.
 - Do not use real children's personal voice recordings during an unconsented Demo.
@@ -57,10 +57,10 @@ The separate [Demo live voice workflow](../.github/workflows/demo-live-voice.yml
 
 Repository configuration:
 
-- Secrets: `DASHSCOPE_API_KEY`, `PERSONAOS_LLM_API_KEY`.
-- Variables: `PERSONAOS_LLM_MODEL`; optional `PERSONAOS_LLM_BASE_URL`, `DASHSCOPE_TTS_VOICE` (defaults to `longanyang`), and `DASHSCOPE_WS_ENDPOINT` (only for a non-default endpoint). The LLM base URL and key must refer to the same compatible service.
+- Secrets: `DASHSCOPE_API_KEY`, `PERSONAOS_EMBEDDING_API_KEY`, and `PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY` or `DEEPSEEK_API_KEY` for the pinned Responses model in this workflow.
+- Variables: optional `DASHSCOPE_TTS_VOICE` (defaults to `longanyang`) and `DASHSCOPE_WS_ENDPOINT` (only for a non-default endpoint).
 
-Missing credentials fail the live job explicitly; the regular five-job CI remains independent. Use a fast non-reasoning model for this voice Demo.
+Missing credentials fail the live job explicitly; the regular CI remains independent. Use a fast non-reasoning model for this voice Demo.
 
 ## 实时执行轨迹
 
@@ -96,8 +96,8 @@ Missing credentials fail the live job explicitly; the regular five-job CI remain
 
 ### 浏览器自动结束录音
 
-对话页默认启用静音自动发送。检测到持续有效声音后，连续静音约 700 ms 自动结束本轮录音；仍可手动结束，最长录音 14.5 秒。使用同一个麦克风流和 Web Audio RMS 阈值检测，不改变 Opus 传输或 Eino 编排。Web Audio 不可用时仍可手动结束。这是 Demo 的轻量级端点检测，不是神经网络 VAD，嘈杂环境需实测。
+对话页默认启用静音自动发送。检测到持续有效声音后，连续静音约 700 ms 自动结束本轮录音；仍可手动结束，最长录音 14.5 秒。Silero V5 通过 Web Audio AudioWorklet 从同一麦克风检测端点。模型、WASM 和工作线程脚本由前端构建提供。浏览器不支持时仍可手动结束。
 
-### 按键打断
+### 按键与持续监听打断
 
-回复生成或播放时按「打断并录音」，立即取消浏览器播放和旧请求；服务端等待原会话轮次释放后允许继续录音。也可以选择「停止回复」。已完成轮次保留在会话历史，未完成轮次不加入会话历史。新增受管 API 后，已有数据库需执行 `make upgrade-access`。本功能不包含持续监听、自动语音唤醒或声学回声消除验收。
+回复生成或播放时按「打断并录音」，立即取消浏览器播放和旧请求；服务端等待原会话轮次释放后允许继续录音。也可以选择「停止回复」。已完成轮次保留在会话历史，未完成轮次不加入会话历史。新增受管 API 后，已有数据库需执行 `make upgrade-access`。启用「持续语音对话」后，同一个开启回声消除与降噪的麦克风用于 Silero 和 Opus 录音。检测到新话音后立即停止本地旧回复，录制新话音，并等待服务端释放旧轮次后才提交新对话。延迟音频路径固定为 300 ms。实体扬声器的回声、首词保留与实际可听时间以 [现场验收](personaos-demo-release.md) 为准。
