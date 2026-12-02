@@ -69,3 +69,12 @@ export async function observeBrowserStage<T>(
     throw error;
   }
 }
+
+// A measured browser interval uses performance.now() for both endpoints.
+export function reportBrowserInterval(
+  id: number, name: string, emit: (event: DemoExecutionEvent) => void, start: number, end: number,
+) {
+  const base = { id, kind: 'audio', name };
+  emit({ ...base, phase: 'start', time_ms: Math.round(start) });
+  emit({ ...base, phase: 'end', time_ms: Math.round(end) });
+}

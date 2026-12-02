@@ -11,13 +11,14 @@ import {
 } from '@/services/admin';
 import { DemoExecutionError } from '@/services/executionFailure';
 import { startHandsFreeMicrophone } from '@/utils/handsFreeMicrophone';
-import { type OpusPlayback, startOpusPlayback } from '@/utils/opusPlayback';
+import { type OpusOutputTiming, type OpusPlayback, startOpusPlayback } from '@/utils/opusPlayback';
+import type { SpeechEndTiming } from '@/utils/sileroVad';
 import { type EndpointStatus, type RecordingSession, startOpusRecording } from '@/utils/voiceRecorder';
 import MemoryPanel from './agentdemo/MemoryPanel';
 import SessionObserver from './agentdemo/SessionObserver';
 import { markReplyIncomplete, type SessionMessage, upsertReply } from './agentdemo/sessionProjection';
 import Trajectory from './agentdemo/Trajectory';
-import { applyExecutionEvent, type ExecutionRecord, observeBrowserStage, settleExecutionTurn } from './agentdemo/trajectoryModel';
+import { applyExecutionEvent, type ExecutionRecord, observeBrowserStage, reportBrowserInterval, settleExecutionTurn } from './agentdemo/trajectoryModel';
 
 const bubbleRoles = {
   user: { placement: 'end' as const },
@@ -65,8 +66,9 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
   const [playing, setPlaying] = useState(false);
   const [handsFree, setHandsFree] = useState<'off' | 'loading' | 'ready'>('off');
   const listenerRequest = useRef<AbortController | null>(null);
-  const speechEnded = useRef(false);
-  const speechHandlers = useRef<{ start: (stream: MediaStream) => void; end: () => void } | null>(null);
+  const speechEnd = useRef<SpeechEndTiming | undefined>(undefined);
+  const captureStarted = useRef<number | undefined>(undefined);
+  const speechHandlers = useRef<{ start: (stream: MediaStream) => void; end: (timing: SpeechEndTiming) => void } | null>(null);
 
   useEffect(() => () => {
     listenerRequest.current?.abort();
@@ -103,7 +105,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     listenerRequest.current?.abort();
     listenerRequest.current = null;
     setHandsFree('off');
-    speechEnded.current = false;
+    speechEnd.current = undefined;
     captureRequest.current?.abort();
     captureRequest.current = null;
     liveASR.current?.cancel();
@@ -168,9 +170,26 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     }]);
     setValue('');
     const player = speak ? playback.current : null;
+    const replyStarted = performance.now();
+    let firstAudioMs: number | undefined;
+    const emit = (event: DemoExecutionEvent) => recordBrowserEvent(turn, controller, event);
+    const onFirstOutput = ({ decodedMs, estimatedOutputMs }: OpusOutputTiming) => {
+      if (firstAudioMs === undefined || controller.signal.aborted) return;
+      reportBrowserInterval(-7, '音频解码首帧（浏览器）', emit, firstAudioMs, decodedMs);
+      if (estimatedOutputMs !== undefined && estimatedOutputMs >= decodedMs) {
+        reportBrowserInterval(-8, '音频输出估计（浏览器）', emit, decodedMs, estimatedOutputMs);
+      }
+    };
     activeChat.current = controller;
     const response = await streamCharacterSpeech(deviceTypeId, content, [],
-      (chunk) => { if (!controller.signal.aborted) player?.append(chunk); }, controller.signal, remember, conversationSession.current, {
+      (chunk) => {
+        if (controller.signal.aborted || !player) return;
+        if (firstAudioMs === undefined) {
+          firstAudioMs = performance.now();
+          reportBrowserInterval(-6, '回复音频首包（浏览器）', emit, replyStarted, firstAudioMs);
+        }
+        player.append(chunk, onFirstOutput);
+      }, controller.signal, remember, conversationSession.current, {
         voice: Boolean(player),
         onEvent: (event) => {
           if (!controller.signal.aborted) setRecords((current) => applyExecutionEvent(current, turn, event));
@@ -262,20 +281,30 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     recordingTimer.current = null;
     setRecording(false);
     setEndpointStatus(undefined);
+    const endpoint = speechEnd.current;
+    speechEnd.current = undefined;
+    const start = captureStarted.current;
+    captureStarted.current = undefined;
+    const stopped = performance.now();
     await runBusy(async (controller) => {
       const turn = ++nextTurnID.current;
+      const emit = (event: DemoExecutionEvent) => recordBrowserEvent(turn, controller, event);
+      if (endpoint?.lastSpeechFrameMs !== undefined) {
+        reportBrowserInterval(-3, 'VAD 结束判定（浏览器）', emit, endpoint.lastSpeechFrameMs, endpoint.endpointMs);
+      }
+      if (start !== undefined) reportBrowserInterval(-4, '语音采集窗口（浏览器）', emit, start, stopped);
       const live = liveASR.current;
       const cancel = () => live?.cancel();
       controller.signal.addEventListener('abort', cancel, { once: true });
       try {
-        const transcript = await observeBrowserStage(-1, 'ASR 结束等待（浏览器）',
-          (event) => recordBrowserEvent(turn, controller, event), async () => {
-            const opus = await session.stop().catch((error) => { throw live?.failure() ?? error; });
-            const result = live ? await live.finish()
-              : opus ? await recognizeDemoSpeech(opus, controller.signal) : undefined;
-            if (!result?.text) throw new Error('Missing transcript');
-            return result;
-          }, {
+        const opus = await observeBrowserStage(-5, '录音收尾（浏览器）', emit,
+          () => session.stop().catch((error) => { throw live?.failure() ?? error; }));
+        const transcript = await observeBrowserStage(-1, 'ASR 结束等待（浏览器）', emit, async () => {
+          const result = live ? await live.finish()
+            : opus ? await recognizeDemoSpeech(opus, controller.signal) : undefined;
+          if (!result?.text) throw new Error('Missing transcript');
+          return result;
+        }, {
             input: `Audio format: ${session.mimeType}\nTransport: ${live ? 'WebSocket (streaming)' : 'HTTP (batch)'}`,
             output: (result) => result.perception?.length
               ? `${result.text}\n语音感知：${JSON.stringify(result.perception)}` : result.text,
@@ -295,7 +324,8 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     const controller = new AbortController();
     captureRequest.current = controller;
     setEndpointStatus(undefined);
-    speechEnded.current = false;
+    speechEnd.current = undefined;
+    captureStarted.current = performance.now();
     // Stop old playback synchronously, but let the recorder buffer new speech
     // while the previous Agent execution is being released.
     const ack = shared ? interruptReply() : Promise.resolve(true);
@@ -342,7 +372,10 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
         }
         liveASR.current = live;
         return live ? (chunk) => live.send(chunk) : undefined;
-      }, !shared && autoEndpoint ? () => { void stopRecording(); } : undefined, shared, (status) => {
+      }, !shared && autoEndpoint ? (timing) => {
+        speechEnd.current = timing;
+        void stopRecording();
+      } : undefined, shared, (status) => {
         if (!controller.signal.aborted) setEndpointStatus(status);
       });
       if (controller.signal.aborted || captureRequest.current !== controller || pending.current) {
@@ -389,7 +422,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
           window.clearTimeout(recordingTimer.current);
           recordingTimer.current = null;
         }
-        if (shared && speechEnded.current && recorder.current) void stopRecording();
+        if (shared && speechEnd.current && recorder.current) void stopRecording();
       }
     }
   };
@@ -438,7 +471,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     listenerRequest.current?.abort();
     listenerRequest.current = null;
     setHandsFree('off');
-    speechEnded.current = false;
+    speechEnd.current = undefined;
     if (captureRequest.current || recorder.current) {
       captureRequest.current?.abort();
       captureRequest.current = null;
@@ -460,14 +493,14 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       start: (stream) => {
         if (!listenerRequest.current) return;
         if (captureRequest.current || recorder.current) {
-          speechEnded.current = false;
+          speechEnd.current = undefined;
           return;
         }
         void startRecording(stream);
       },
-      end: () => {
+      end: (timing) => {
         if (!listenerRequest.current) return;
-        speechEnded.current = true;
+        speechEnd.current = timing;
         if (recorder.current) void stopRecording();
       },
     };
@@ -486,8 +519,8 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
         onStart: (stream) => {
           if (listenerRequest.current === controller) speechHandlers.current?.start(stream);
         },
-        onEnd: () => {
-          if (listenerRequest.current === controller) speechHandlers.current?.end();
+        onEnd: (timing) => {
+          if (listenerRequest.current === controller) speechHandlers.current?.end(timing);
         },
       });
     } catch {

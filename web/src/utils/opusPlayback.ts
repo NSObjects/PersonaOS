@@ -22,9 +22,14 @@ type AudioCodecs = {
 };
 
 export type OpusPlayback = {
-  append(chunk: Uint8Array): void;
+  append(chunk: Uint8Array, onFirstOutput?: (timing: OpusOutputTiming) => void): void;
   finish(): Promise<void>;
   cancel(): void;
+};
+
+export type OpusOutputTiming = {
+  decodedMs: number;
+  estimatedOutputMs?: number;
 };
 
 export async function startOpusPlayback(onPlaying: (playing: boolean) => void): Promise<OpusPlayback> {
@@ -36,6 +41,8 @@ export async function startOpusPlayback(onPlaying: (playing: boolean) => void): 
   let timestamp = 0;
   let closed = false;
   let finished = false;
+  let reportedFirstOutput = false;
+  let reportFirstOutput: ((timing: OpusOutputTiming) => void) | undefined;
   let failure: Error | undefined;
   const closeContext = () => {
     if (!closed) {
@@ -49,6 +56,7 @@ export async function startOpusPlayback(onPlaying: (playing: boolean) => void): 
     output(data) {
       try {
         if (closed || failure || !data.numberOfFrames) return;
+        const decodedMs = performance.now();
         const buffer = context.createBuffer(data.numberOfChannels, data.numberOfFrames, data.sampleRate);
         for (let i = 0; i < data.numberOfChannels; i++) {
           data.copyTo(buffer.getChannelData(i), { planeIndex: i, format: 'f32-planar' });
@@ -65,6 +73,17 @@ export async function startOpusPlayback(onPlaying: (playing: boolean) => void): 
         };
         nextTime = Math.max(nextTime, context.currentTime + 0.04);
         source.start(nextTime);
+        if (!reportedFirstOutput) {
+          reportedFirstOutput = true;
+          // The output clock estimates delivery to the audio device. It does
+          // not capture speaker latency, codec silence or audible onset.
+          const clock = context.getOutputTimestamp?.();
+          const estimatedOutputMs = clock?.performanceTime && clock.contextTime !== undefined
+            ? clock.performanceTime + (nextTime - clock.contextTime) * 1000
+            : undefined;
+          reportFirstOutput?.({ decodedMs, estimatedOutputMs });
+          reportFirstOutput = undefined;
+        }
         nextTime += buffer.duration;
       } catch (error) {
         failure = error instanceof Error ? error : new Error('Audio playback failed');
@@ -108,9 +127,10 @@ export async function startOpusPlayback(onPlaying: (playing: boolean) => void): 
     throw error;
   }
   return {
-    append(chunk) {
+    append(chunk, onFirstOutput) {
       if (failure) throw failure;
       if (closed || finished) throw new Error('Playback closed');
+      if (!reportedFirstOutput) reportFirstOutput ??= onFirstOutput;
       packets.push(chunk);
     },
     async finish() {

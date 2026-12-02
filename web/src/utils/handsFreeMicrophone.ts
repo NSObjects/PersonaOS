@@ -1,11 +1,11 @@
-import { watchSileroSpeech } from './sileroVad';
+import { type SpeechEndTiming, watchSileroSpeech } from './sileroVad';
 
 export const preSpeechDelaySeconds = 0.3;
 
 type HandsFreeCallbacks = {
   onReady: () => void;
   onStart: (captureStream: MediaStream) => void;
-  onEnd: () => void;
+  onEnd: (timing: SpeechEndTiming) => void;
 };
 
 // VAD observes the undelayed signal; MediaRecorder observes a short delayed
@@ -54,7 +54,7 @@ export async function startHandsFreeMicrophone(
     const cleanup = await watchSileroSpeech(stream, {
       onReady: () => { if (!closed) callbacks.onReady(); },
       onStart: () => { if (!closed) callbacks.onStart(delayed); },
-      onEnd: () => { if (!closed) callbacks.onEnd(); },
+      onEnd: (timing) => { if (!closed) callbacks.onEnd(timing); },
     });
     if (closed) cleanup();
     else cleanupVAD = cleanup;

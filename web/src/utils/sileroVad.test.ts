@@ -49,14 +49,19 @@ describe('watchSileroSpeech', () => {
     options.onFrameProcessed?.(probabilities, audio);
     options.onFrameProcessed?.(probabilities, audio);
     expect(onReady).toHaveBeenCalledTimes(1);
+    options.onFrameProcessed?.({ isSpeech: 0.9, notSpeech: 0.1 }, audio);
     options.onSpeechEnd?.(audio);
     expect(onStart).toHaveBeenCalledTimes(1);
-    expect(onEnd).toHaveBeenCalledWith(audio);
+    expect(onEnd).toHaveBeenCalledWith({
+      lastSpeechFrameMs: expect.any(Number),
+      endpointMs: expect.any(Number),
+    });
     cleanup();
     cleanup();
     options.onFrameProcessed?.(probabilities, audio);
     expect(onReady).toHaveBeenCalledTimes(1);
     options.onSpeechRealStart?.();
+    options.onFrameProcessed?.({ isSpeech: 0.9, notSpeech: 0.1 }, audio);
     options.onSpeechEnd?.(audio);
     expect(onStart).toHaveBeenCalledTimes(1);
     expect(onEnd).toHaveBeenCalledTimes(1);

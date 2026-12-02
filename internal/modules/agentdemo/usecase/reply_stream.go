@@ -224,7 +224,10 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		timing.recordSend(pending, time.Since(start), waiting)
 		pending = ""
 		if waiting {
-			return flushWaitingText(ctx, stream)
+			promptStage := startExecutionStage(ctx, "audio", "TTS waiting prompt", "")
+			err := flushWaitingText(ctx, stream)
+			promptStage.finish("", err)
+			return err
 		}
 		return nil
 	}

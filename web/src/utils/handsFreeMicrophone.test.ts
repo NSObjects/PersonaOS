@@ -48,13 +48,13 @@ describe('startHandsFreeMicrophone', () => {
     expect(stream).toBe(input);
     events.onReady?.();
     events.onStart?.();
-    events.onEnd?.(new Float32Array());
+    events.onEnd?.({ lastSpeechFrameMs: 100, endpointMs: 800 });
     expect(callbacks.onReady).toHaveBeenCalledTimes(1);
     expect(callbacks.onStart).toHaveBeenCalledWith(output);
     expect(callbacks.onEnd).toHaveBeenCalledTimes(1);
     controller.abort();
     events.onStart?.();
-    events.onEnd?.(new Float32Array());
+    events.onEnd?.({ lastSpeechFrameMs: 100, endpointMs: 800 });
     expect(callbacks.onStart).toHaveBeenCalledTimes(1);
     expect(callbacks.onEnd).toHaveBeenCalledTimes(1);
     expect(cleanup).toHaveBeenCalledTimes(1);

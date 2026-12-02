@@ -1,9 +1,16 @@
 import type { RealTimeVADOptions } from '@ricky0123/vad-web';
 
+const positiveSpeechThreshold = 0.3;
+
+export type SpeechEndTiming = {
+  lastSpeechFrameMs?: number;
+  endpointMs: number;
+};
+
 type SpeechCallbacks = {
   onReady?: () => void;
   onStart?: () => void;
-  onEnd?: (audio: Float32Array) => void;
+  onEnd?: (timing: SpeechEndTiming) => void;
   onMisfire?: () => void;
 };
 
@@ -16,6 +23,7 @@ export async function watchSileroSpeech(
   const context = new AudioContext();
   let closed = false;
   let ready = false;
+  let lastSpeechFrameMs: number | undefined;
   let vad: { destroy(): Promise<void> } | undefined;
   const cleanup = () => {
     if (closed) return;
@@ -45,6 +53,7 @@ export async function watchSileroSpeech(
       pauseStream: async () => {},
       resumeStream: async () => stream,
       redemptionMs: 700,
+      positiveSpeechThreshold,
       minSpeechMs: 150,
       preSpeechPadMs: 300,
       submitUserSpeechOnPause: false,
@@ -54,14 +63,23 @@ export async function watchSileroSpeech(
       },
       // Confirm that the model actually processed a frame, not just that
       // its assets were downloaded or the microphone was connected.
-      onFrameProcessed: () => {
-        if (closed || ready) return;
-        ready = true;
-        callbacks.onReady?.();
+      onFrameProcessed: ({ isSpeech }) => {
+        if (closed) return;
+        if (isSpeech >= positiveSpeechThreshold) lastSpeechFrameMs = performance.now();
+        if (!ready) {
+          ready = true;
+          callbacks.onReady?.();
+        }
       },
       onSpeechRealStart: () => { if (!closed) callbacks.onStart?.(); },
-      onSpeechEnd: (audio) => { if (!closed) callbacks.onEnd?.(audio); },
-      onVADMisfire: () => { if (!closed) callbacks.onMisfire?.(); },
+      onSpeechEnd: () => {
+        if (!closed) callbacks.onEnd?.({ lastSpeechFrameMs, endpointMs: performance.now() });
+        lastSpeechFrameMs = undefined;
+      },
+      onVADMisfire: () => {
+        lastSpeechFrameMs = undefined;
+        if (!closed) callbacks.onMisfire?.();
+      },
     };
     const detector = await MicVAD.new(options);
     vad = detector;

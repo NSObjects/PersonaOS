@@ -596,6 +596,11 @@ def main():
             assert exported["records"] and all(
                 row["key"].startswith("2:") for row in exported["records"]
             ), exported
+            timings = {row["key"]: row for row in exported["records"]}
+            for stage in (-3, -4, -5, -1, -6, -7):
+                measured = timings[f"2:{stage}"]
+                assert measured["clock"] == "browser_monotonic_ms" and measured["duration_ms"] >= 0, measured
+            assert timings["2:-7"]["start_ms"] == timings["2:-6"]["end_ms"], timings
             page.get_by_role("combobox", name="对话轮次").click()
             page.get_by_text("第 1 轮", exact=True).last.click()
             with page.expect_download() as download_info:
