@@ -40,9 +40,13 @@ def request(method, path, payload=None, *, media_type="application/json",
             data = response.read()
             content_type = response.headers.get_content_type()
     except urllib.error.HTTPError as exc:
-        # The request ID is enough to correlate the server's own diagnostics.
-        raise RuntimeError(f"{method} {path}: HTTP {exc.code}, "
-                           f"request_id={exc.headers.get('X-Request-ID', '')}") from None
+        with exc:
+            if exc.code != expected:
+                # The request ID is enough to correlate server diagnostics.
+                raise RuntimeError(f"{method} {path}: HTTP {exc.code}, "
+                                   f"request_id={exc.headers.get('X-Request-ID', '')}") from None
+            data = exc.read()
+            content_type = exc.headers.get_content_type()
     elapsed_ms = round((time.monotonic() - start) * 1000)
     return data, content_type, elapsed_ms
 
@@ -507,8 +511,11 @@ def configure_paid_providers():
 
     request("PATCH", f"{configs_path}/asr", {"provider": "invalid"}, expected=400)
     views, _ = api("GET", configs_path)
-    serialized = json.dumps(views)
-    assert all(secret not in serialized for secret in secrets), "Provider response exposed a credential"
+    operation_logs, _, _ = request("GET", "/api/logs/operations")
+    assert b"provider_config" in operation_logs, "No provider config audit entry"
+    system_configs, _, _ = request("GET", "/api/system/configs")
+    for record in (json.dumps(views).encode(), operation_logs, system_configs):
+        assert all(secret.encode() not in record for secret in secrets), "Management response exposed a credential"
     asr = next(view for view in views if view["id"] == "asr")
     assert asr["source"] == "database" and asr["values"]["provider"] == "aliyun", asr
     statuses, _ = api("GET", "/api/demo/status")
