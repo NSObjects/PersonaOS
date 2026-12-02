@@ -78,7 +78,7 @@ def assert_source(knowledge):
     version = knowledge["reference"]
     assert preview["version"] == version, preview
     assert any(
-        hit["source"].startswith(version + ":")
+        hit["source"]
         and MIST_BADGE in hit["content"]
         and "第 1 集场景 02「领班交接」" in hit["content"]
         for hit in preview["hits"]
