@@ -2,6 +2,7 @@ package agentdemohttp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http/httptest"
@@ -138,7 +139,11 @@ func verifyLiveASRCapture(t *testing.T, url, fixture, format string) {
 	if len(event.Perception) == 0 {
 		t.Fatal("Volcengine returned no speech perception for the synthetic fixture")
 	}
-	t.Logf("ASR_LIVE format=%s elapsed_ms=%d transcript=%q perception=%+v", format, time.Since(start).Milliseconds(), event.Text, event.Perception)
+	perception, err := json.Marshal(event.Perception)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("ASR_LIVE format=%s elapsed_ms=%d transcript=%q perception=%s", format, time.Since(start).Milliseconds(), event.Text, perception)
 }
 
 func replayLiveCapture(conn *websocket.Conn, fixture, format string) error {
