@@ -135,7 +135,10 @@ func verifyLiveASRCapture(t *testing.T, url, fixture, format string) {
 	if sendErr != nil || event.Type != "done" || !strings.Contains(event.Text, "紫色") {
 		t.Fatalf("ASR result=%+v upload=%v", event, sendErr)
 	}
-	t.Logf("ASR_LIVE format=%s elapsed_ms=%d transcript=%q", format, time.Since(start).Milliseconds(), event.Text)
+	if len(event.Perception) == 0 {
+		t.Fatal("Volcengine returned no speech perception for the synthetic fixture")
+	}
+	t.Logf("ASR_LIVE format=%s elapsed_ms=%d transcript=%q perception=%+v", format, time.Since(start).Milliseconds(), event.Text, event.Perception)
 }
 
 func replayLiveCapture(conn *websocket.Conn, fixture, format string) error {
