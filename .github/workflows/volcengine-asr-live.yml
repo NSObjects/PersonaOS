@@ -2,7 +2,7 @@ name: Volcengine browser ASR (paid)
 
 on:
   push:
-    branches: [test/volcengine-live-asr]
+    branches: [test/volcengine-live-asr, feat/turn-speech-perception]
     paths:
       - 'internal/modules/agentdemo/http/volcengine_asr_live_test.go'
       - 'internal/modules/agentdemo/**'

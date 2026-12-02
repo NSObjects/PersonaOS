@@ -1378,7 +1378,17 @@ export async function chatWithCharacter(
 
 // Voice routes use the existing authenticated session and CSRF token.
 // The browser uploads native Opus, not PCM disguised as compressed audio.
-export async function recognizeDemoSpeech(opus: Blob, signal?: AbortSignal): Promise<string> {
+export type DemoSpeechPerception = {
+  emotion?: string;
+  speech_rate?: number;
+  volume_db?: number;
+};
+export type DemoSpeechRecognition = {
+  text: string;
+  perception?: DemoSpeechPerception[];
+};
+
+export async function recognizeDemoSpeech(opus: Blob, signal?: AbortSignal): Promise<DemoSpeechRecognition> {
   if (!['audio/ogg;codecs=opus', 'audio/webm;codecs=opus'].includes(opus.type)) {
     throw new Error('Expected Ogg or WebM Opus audio');
   }
@@ -1394,9 +1404,9 @@ export async function recognizeDemoSpeech(opus: Blob, signal?: AbortSignal): Pro
     signal,
   });
   if (!response.ok) throw new Error('ASR request failed');
-  const payload: Envelope<{ text: string }> = await response.json();
+  const payload: Envelope<DemoSpeechRecognition> = await response.json();
   if (payload.code !== 100001 || !payload.data?.text) throw new Error('ASR returned no transcript');
-  return payload.data.text;
+  return payload.data;
 }
 
 export async function synthesizeDemoSpeech(
@@ -1496,6 +1506,7 @@ export async function streamCharacterSpeech(
   deviceTypeId: number, message: string, history: DemoChatTurn[],
   onAudio: (chunk: Uint8Array) => void, signal: AbortSignal,
   remember = false, sessionId = '', trajectory?: DemoTrajectoryOptions,
+  perception?: DemoSpeechPerception[],
 ): Promise<DemoChatResponse> {
   const { getCSRFToken } = await import('./csrf-token');
   const endpoint = trajectory ? `/api/demo/chat?trajectory=1&voice=${trajectory.voice ? 1 : 0}` : '/api/demo/chat';
@@ -1510,6 +1521,7 @@ export async function streamCharacterSpeech(
     body: JSON.stringify({
       device_type_id: deviceTypeId, message, history,
       ...(trajectory || remember ? { session_id: sessionId, remember } : {}),
+      ...(perception?.length ? { perception } : {}),
     }),
     signal,
   });
@@ -1563,7 +1575,7 @@ export async function streamCharacterSpeech(
 export type DemoASRSession = {
   failure(): Error | undefined;
   send(chunk: Blob): void;
-  finish(): Promise<string>;
+  finish(): Promise<DemoSpeechRecognition>;
   cancel(): void;
 };
 
@@ -1587,10 +1599,10 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
   let failure: Error | undefined;
   let settleReady!: (value: boolean) => void;
   let rejectReady!: (error: Error) => void;
-  let settleResult!: (text: string) => void;
+  let settleResult!: (value: DemoSpeechRecognition) => void;
   let rejectResult!: (error: Error) => void;
   const opened = new Promise<boolean>((resolve, reject) => { settleReady = resolve; rejectReady = reject; });
-  const result = new Promise<string>((resolve, reject) => { settleResult = resolve; rejectResult = reject; });
+  const result = new Promise<DemoSpeechRecognition>((resolve, reject) => { settleResult = resolve; rejectResult = reject; });
   void result.catch(() => undefined);
   const cleanup = () => {
     window.clearTimeout(timer);
@@ -1626,7 +1638,7 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
       } else if (ready && finishing && event.type === 'done' && typeof event.text === 'string' && event.text) {
         terminal = true;
         cleanup();
-        settleResult(event.text);
+        settleResult({ text: event.text, perception: event.perception });
         socket.close();
       } else {
         fail(new Error('Live ASR failed'));

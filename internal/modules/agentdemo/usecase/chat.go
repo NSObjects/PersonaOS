@@ -38,11 +38,12 @@ type Message struct {
 
 // ChatInput references any Device Type configured in the admin interface.
 type ChatInput struct {
-	DeviceTypeID int64     `json:"device_type_id"`
-	Message      string    `json:"message"`
-	History      []Message `json:"history"`
-	SessionID    string    `json:"session_id"`
-	Remember     bool      `json:"remember"`
+	DeviceTypeID int64              `json:"device_type_id"`
+	Message      string             `json:"message"`
+	History      []Message          `json:"history"`
+	SessionID    string             `json:"session_id"`
+	Remember     bool               `json:"remember"`
+	Perception   []SpeechPerception `json:"perception,omitempty"`
 	spoken       bool
 	expressive   bool
 }
@@ -123,6 +124,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		instruction += expressiveSpeechInstruction
 	}
 	instruction += recalled
+	instruction += perceptionInstruction(in.Perception)
 	tools, err := u.toolRegistry.Resolve(ctx, active.Tools)
 	if err != nil {
 		return "", scope, err
@@ -397,7 +399,7 @@ func finishAgentStream(reply string, emit func(string) error, bufferCorrection, 
 func validateChatInput(ctx context.Context, in ChatInput) error {
 	if ctx == nil || in.DeviceTypeID <= 0 ||
 		strings.TrimSpace(in.Message) == "" || len(in.Message) > maxDemoMessageLength ||
-		len(in.History) > maxHistoryInputItems {
+		len(in.History) > maxHistoryInputItems || len(in.Perception) > maxSpeechPerceptionSegments {
 		return apperr.NewBadRequest("invalid Demo chat request")
 	}
 	if in.Remember {

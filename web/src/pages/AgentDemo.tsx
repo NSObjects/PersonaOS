@@ -5,7 +5,7 @@ import { Alert, Button, Card, Empty, Select, Space, Spin, Switch, Tag, Tabs, Typ
 import React, { useEffect, useRef, useState } from 'react';
 
 import {
-  type ActiveDeviceConfig, type DeviceType, type DemoASRSession, type DemoExecutionEvent, type DemoRuntimeStatus,
+  type ActiveDeviceConfig, type DeviceType, type DemoASRSession, type DemoSpeechPerception, type DemoExecutionEvent, type DemoRuntimeStatus,
   getActiveDeviceConfig, getDemoRuntimeStatus, interruptDemoSession, listDeviceTypes,
   openDemoASR, recognizeDemoSpeech, streamCharacterSpeech, synthesizeDemoSpeech,
 } from '@/services/admin';
@@ -160,7 +160,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     }
   };
 
-  const completeTurn = async (input: string, speak: boolean, controller: AbortController, turn: number) => {
+  const completeTurn = async (input: string, speak: boolean, controller: AbortController, turn: number, perception?: DemoSpeechPerception[]) => {
     const content = input.trim();
     if (!content || !deviceTypeId || !config || controller.signal.aborted) return;
     setHistory((current) => [...current, {
@@ -179,7 +179,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
           if (!controller.signal.aborted) setHistory((current) => upsertReply(current, turn, text));
         },
         onGap: () => { if (!controller.signal.aborted) setIncomplete(true); },
-      }).catch((error) => {
+      }, perception).catch((error) => {
         if (pending.current === controller) setHistory((current) => markReplyIncomplete(current, turn));
         throw error;
       }).finally(() => {
@@ -271,15 +271,16 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
         const transcript = await observeBrowserStage(-1, 'ASR 结束等待（浏览器）',
           (event) => recordBrowserEvent(turn, controller, event), async () => {
             const opus = await session.stop().catch((error) => { throw live?.failure() ?? error; });
-            const text = live ? await live.finish()
-              : opus ? await recognizeDemoSpeech(opus, controller.signal) : '';
-            if (!text) throw new Error('Missing transcript');
-            return text;
+            const result = live ? await live.finish()
+              : opus ? await recognizeDemoSpeech(opus, controller.signal) : undefined;
+            if (!result?.text) throw new Error('Missing transcript');
+            return result;
           }, {
             input: `Audio format: ${session.mimeType}\nTransport: ${live ? 'WebSocket (streaming)' : 'HTTP (batch)'}`,
-            output: (text) => text,
+            output: (result) => result.perception?.length
+              ? `${result.text}\n语音感知：${JSON.stringify(result.perception)}` : result.text,
           });
-        await completeTurn(transcript, true, controller, turn);
+        await completeTurn(transcript.text, true, controller, turn, transcript.perception);
       } finally {
         controller.signal.removeEventListener('abort', cancel);
         live?.cancel();
