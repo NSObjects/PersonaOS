@@ -1,8 +1,10 @@
 # PersonaOS
 
-PersonaOS 是面向 AI 角色交互设备的后台管理与产品能力配置平台。D1 基于 module-first 的 Go 后台实现角色资源与设备类型管理。它提供登录认证、管理员管理、角色权限、菜单管理、API Token、系统配置、数据字典、文件上传和分类、操作日志、登录日志和系统错误日志，为后续设备配置、发布与 Agent Runtime 集成提供管理基础。
+PersonaOS 提供 AI 角色交互的后台配置与网页 Demo。管理员可为设备型号应用角色、音色、知识库、工具和技能配置，随后在网页验证文字与语音对话、长期记忆和执行轨迹。
 
-项目后端使用 Go 1.26、Echo v5、Casbin 和 `samber/do`。前端位于 `web/`，使用 Umi Max、React、Ant Design 和 ProComponents。
+项目后端使用 Go 1.27.4、Echo v5、Casbin、`samber/do`、Eino 和 [go-speech](go.mod)（提交 `ea5d70be76f4`）。前端在 `web/`，使用 Node.js 22+、Umi Max、React、Ant Design 和 ProComponents。
+
+首次部署或发布前验收请用 [Demo 部署与验收](docs/personaos-demo-release.md)。
 
 ## 架构边界
 
@@ -25,7 +27,7 @@ PersonaOS 是面向 AI 角色交互设备的后台管理与产品能力配置平
 ├── internal/modules/settings/   # 系统配置和数据字典
 ├── internal/modules/fileasset/  # 文件上传元数据和分类
 ├── internal/modules/audit/      # 操作日志、登录日志和系统错误日志
-├── internal/modules/catalog/    # D1 角色资源和设备类型
+├── internal/modules/catalog/    # 角色、设备类型和能力资源
 ├── internal/platform/           # HTTP runtime、配置、错误、请求响应、基础设施能力
 ├── web/                         # 前端中后台应用
 ├── k8s/                         # Kubernetes 示例
@@ -36,13 +38,13 @@ PersonaOS 是面向 AI 角色交互设备的后台管理与产品能力配置平
 
 不要把本项目改回 `service/biz/data` 分层心智。业务路由只在 `internal/boot` 通过 `NewModule`、`Provide`、`Route` 显式装配，`internal/platform/server` 不 import 业务模块。
 
-## D1 产品模型
+## 产品模型
 
-- 角色资源（Character）：可复用的人格定义，包含编码、名称、人格设定和说明。多个设备类型可以引用同一角色。
-- 设备类型（Device Type）：A3/A4 等产品型号，关联角色并声明摄像头、麦克风、扬声器等物理能力，各型号独立配置。
-- D1 尚不包含设备实例、音色、Tool、Skill、知识库、配置发布或 Agent Runtime。硬件能力不等于 Agent Tool 授权。
+- 角色资源（Character）定义可复用的角色人格，多个设备类型可引用同一个角色。
+- 设备类型（Device Type）声明产品型号的硬件能力，并独立选择音色、Tool、Skill 和知识库。
+- 保存能力草稿后点击「应用配置」生成运行快照。AI 对话 Demo 从已应用的快照读取配置。硬件声明和 Agent Tool 授权分别配置。
 
-详细 API、A3/A4 演示、已有数据库授权升级及验收要求请参阅 [D1 说明](docs/personaos-d1.md)。
+[文字对话与角色知识](docs/personaos-demo-chat.md) · [语音链路](docs/personaos-demo-voice.md) · [长期记忆](docs/personaos-demo-memory.md)
 
 ## 快速开始
 
@@ -81,7 +83,7 @@ curl http://127.0.0.1:9322/api/capabilities
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev
 ```
 
@@ -109,7 +111,7 @@ secure_cookies = true
 
 MySQL 是后台基础能力的必需存储，示例配置默认 `mysql.enabled=true`。Redis、MongoDB、tracing 等可选资源启用后会进入 `/api/ready` 和 `/api/capabilities`。上传文件默认保存到 `admin.upload_dir`，本地示例值是 `uploads`。
 
-完整配置说明见 `configs/README.md`。
+运行时模型、语音、Embedding 和 Search 凭据优先在后台「第三方服务配置」录入。知识检索还需要启用 Redis 8 Search。完整说明见 [配置文档](configs/README.md)。
 
 ## 本地 Compose
 
@@ -320,23 +322,18 @@ npm run build
 - Go: race-enabled tests, `go vet`, `go build`, gofmt and dependency verification.
 - Go static lint: the existing `.golangci.yml`, pinned to the Makefile toolchain.
 - Web: `npm ci`, `npm run lint`, `npm run test`, `npm run build`.
-- MySQL smoke：临时 MySQL 8.4 上的真实启动、初始化、D1 集成与旧库授权升级。
-- D1 browser：真实 Go/Umi/MySQL + Playwright/Chromium 浏览器验收。
+- MySQL smoke：在临时 MySQL 8.4 上验证启动、初始化、角色与设备类型及旧库授权升级。
+- Browser E2E：用 Go、Umi、MySQL 和 Playwright/Chromium 验证后台、语音操作和轨迹导出。
+- Redis：使用 Redis 8 验证知识索引和检索。
 
 CI MySQL credentials are **disposable test values**, never production credentials.
 The database connection uses `configs/config.ci.toml` with an environment-provided password.
-No checks are configured as non-blocking or skipped.
+真实服务工作流单独使用付费凭据。物理麦克风、扬声器和部署网络的验收按 [发布清单](docs/personaos-demo-release.md) 执行。
 
 Local checks: `make test`, `make vet`, `make lint`, `go build ./...`,
 and `cd web && npm ci && npm run lint && npm run test && npm run build`.
 
-## PersonaOS 角色资源与设备类型（D1）
-
-已集成角色资源、设备类型管理，复用现有 Echo / MySQL / Umi Max 后台、鉴权和审计。
-A3、A4 可以引用同一个角色，通过设备类型元数据区分摄像头等硬件能力。
-具体 API 和示例参见 [D1 开发说明](docs/personaos-d1.md)。
-
-**已初始化的数据库：版本更新后的授权升级**
+## 已初始化数据库的授权升级
 
 新增菜单或受管 API 的版本部署后，使用实际运行配置显式执行一次授权升级；建议先备份数据库并暂停管理写入：
 

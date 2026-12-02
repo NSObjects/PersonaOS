@@ -7,9 +7,9 @@
 - **配置：** 通过 `ActiveConfigUsecase.Get` 获取某个后台创建的设备类型已应用的快照。角色人格作为 Eino Agent 的 Instruction，用户输入和有限历史作为消息。
 - **API：** `POST /api/demo/chat`，使用后台现有登录/CSRF/RBAC 保护，复用 `device_type:read` 权限。此 API 不是设备公开接入协议。
 
-## 模型环境变量
+## 模型服务配置
 
-在**服务端**设置以下变量（禁止把 API Key 送入网页代码）：
+在后台「第三方服务配置 → Responses API 模型服务」保存 API Key、模型名称与可选 Base URL。未保存该服务组时，API 使用以下服务端环境变量：
 
 ```bash
 PERSONAOS_LLM_API_KEY=<server-side-token>
