@@ -46,7 +46,7 @@ func TestSpeechPerceptionABLive(t *testing.T) {
 		})
 	}
 	voiceID := os.Getenv("VOLCENGINE_TTS_VOICE")
-	client := newSeedLiveClient(t)
+	client := newSeedLiveClient(t, seedLiveProvider)
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
 		Character: domain.Character{ID: 9, Name: "林灯", Persona: "你是耐心又务实的见习守灯人。自然接住对方的话，再给一个具体的小办法。闲聊时用一到两句简短的中文。"},
 		Voice:     &domain.Resource{Provider: seedLiveProvider, Reference: voiceID, Enabled: true},

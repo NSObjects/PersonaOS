@@ -121,7 +121,7 @@ func TestSeedExpressiveDemoLive(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	client := newSeedLiveClient(t)
+	client := newSeedLiveClient(t, seedLiveProvider)
 	t.Run("paired", func(t *testing.T) {
 		runSeedPairs(t, client, voiceID, dir)
 	})
@@ -130,9 +130,9 @@ func TestSeedExpressiveDemoLive(t *testing.T) {
 	})
 }
 
-func newSeedLiveClient(t *testing.T) *seedLiveClient {
+func newSeedLiveClient(t *testing.T, provider string) *seedLiveClient {
 	t.Helper()
-	client, err := voiceconfig.NewTTS(os.Getenv, seedLiveProvider)
+	client, err := voiceconfig.NewTTS(os.Getenv, provider)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func newSeedLiveClient(t *testing.T) *seedLiveClient {
 		t.Fatal("Seed capability information missing")
 	}
 	recorder := &seedLiveClient{Client: client, duplex: duplex, caps: caps}
-	if !expressiveVoiceEnabled(seedLiveProvider, recorder) {
+	if !expressiveVoiceEnabled(provider, recorder) {
 		t.Fatal("Seed inline tag capability unavailable")
 	}
 	t.Logf("SEED_MODEL %q", caps.Capabilities().Model)
