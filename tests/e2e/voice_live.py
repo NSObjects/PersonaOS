@@ -1,5 +1,6 @@
 """Paid, real-provider acceptance against a disposable PersonaOS CI database."""
 
+import argparse
 import base64
 import http.cookiejar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,9 +40,13 @@ def request(method, path, payload=None, *, media_type="application/json",
             data = response.read()
             content_type = response.headers.get_content_type()
     except urllib.error.HTTPError as exc:
-        # The request ID is enough to correlate the server's own diagnostics.
-        raise RuntimeError(f"{method} {path}: HTTP {exc.code}, "
-                           f"request_id={exc.headers.get('X-Request-ID', '')}") from None
+        with exc:
+            if exc.code != expected:
+                # The request ID is enough to correlate server diagnostics.
+                raise RuntimeError(f"{method} {path}: HTTP {exc.code}, "
+                                   f"request_id={exc.headers.get('X-Request-ID', '')}") from None
+            data = exc.read()
+            content_type = exc.headers.get_content_type()
     elapsed_ms = round((time.monotonic() - start) * 1000)
     return data, content_type, elapsed_ms
 
@@ -473,6 +478,108 @@ def live_configured_tool_feedback(device_id, voice_id):
     assert not published.get("tools"), published.get("tools")
 
 
+
+def configure_paid_providers():
+    configs_path = "/api/system/provider-configs"
+    statuses, _ = api("GET", "/api/demo/status")
+    assert not statuses["llm"] and not statuses["knowledge"], statuses
+    assert not statuses["tts"]["aliyun"], statuses
+    secrets = []
+
+    def configure(service, changes, secret_fields=()):
+        path = f"{configs_path}/{service}"
+        view, _ = api("PATCH", path, changes)
+        assert view["source"] == "database", service
+        for field in secret_fields:
+            assert field not in view["values"] and view["secrets"][field] is bool(changes[field]), (service, field)
+            if changes[field]:
+                secrets.append(changes[field])
+
+    configure("llm", {
+        "api_key": os.environ["PERSONAOS_LLM_API_KEY"],
+        "model": os.environ["PERSONAOS_LLM_MODEL"],
+        "base_url": os.environ.get("PERSONAOS_LLM_BASE_URL", ""),
+        "extra_fields": os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS", ""),
+    }, ("api_key",))
+    configure("asr", {"provider": "aliyun"})
+    configure("aliyun", {"api_key": os.environ["DASHSCOPE_API_KEY"]}, ("api_key",))
+    configure("volcengine", {
+        "ark_api_key": os.environ["PERSONAOS_EMBEDDING_API_KEY"],
+        "speech_api_key": os.environ.get("VOLCENGINE_API_KEY", ""),
+    }, ("ark_api_key", "speech_api_key"))
+    configure("deepseek", {"api_key": os.environ.get("DEEPSEEK_API_KEY", "")}, ("api_key",))
+
+    request("PATCH", f"{configs_path}/asr", {"provider": "invalid"}, expected=400)
+    views, _ = api("GET", configs_path)
+    operation_logs, _, _ = request("GET", "/api/logs/operations")
+    assert b"provider_config" in operation_logs, "No provider config audit entry"
+    system_configs, _, _ = request("GET", "/api/system/configs")
+    for record in (json.dumps(views).encode(), operation_logs, system_configs):
+        assert all(secret.encode() not in record for secret in secrets), "Management response exposed a credential"
+    asr = next(view for view in views if view["id"] == "asr")
+    assert asr["source"] == "database" and asr["values"]["provider"] == "aliyun", asr
+    statuses, _ = api("GET", "/api/demo/status")
+    assert statuses["llm"] and statuses["asr"] and statuses["knowledge"] and statuses["tts"]["aliyun"], statuses
+    print("PASS: admin-managed paid credentials are redacted and hot-applied; invalid update was rejected", flush=True)
+
+
+def live_admin_volcengine(device_id, original_voice, directory):
+    voice_id = os.environ.get("VOLCENGINE_TTS_VOICE")
+    if not os.environ.get("VOLCENGINE_API_KEY") or not voice_id:
+        print("Volcengine admin ASR/TTS NOT VALIDATED: missing key or official voice.", flush=True)
+        return
+    voice, _ = api("POST", "/api/capability-resources", {
+        "kind": "voice", "code": "live_seed_voice", "name": "CI Seed voice",
+        "provider": "volcengine", "reference": voice_id, "enabled": True,
+    }, expected=201)
+
+    def apply_voice(voice_id):
+        api("PUT", f"/api/device-types/{device_id}/capability-draft", {
+            "voice_id": voice_id, "tool_ids": [], "skill_ids": [], "knowledge_base_ids": [],
+        })
+        api("PUT", f"/api/device-types/{device_id}/active-config", {})
+
+    apply_voice(voice["id"])
+    api("PATCH", "/api/system/provider-configs/asr", {"provider": "volcengine"})
+    try:
+        audio, _ = synthesize(device_id, SAMPLE, directory / "db-seed.ogg")
+        data, _, _ = request("POST", "/api/demo/asr", audio, media_type="audio/ogg;codecs=opus")
+        text = json.loads(data)["data"]["text"]
+        assert "紫色" in text, f"Volcengine ASR did not recognize test phrase: {text!r}"
+        print("PASS: database-managed Seed-TTS and Volcengine ASR after live provider switch", flush=True)
+    finally:
+        api("PATCH", "/api/system/provider-configs/asr", {"provider": "aliyun"})
+        apply_voice(original_voice)
+    print("Trained clone status and synthesis NOT VALIDATED in this lane: requires an authorized existing clone.",
+          flush=True)
+
+
+def live_admin_search(device_id, voice_id, directory):
+    if not os.environ.get("DEEPSEEK_API_KEY"):
+        print("DeepSeek Search NOT VALIDATED: missing key.", flush=True)
+        return
+    tool, _ = api("POST", "/api/capability-resources", {
+        "kind": "tool", "code": "live_db_search", "name": "CI live search",
+        "provider": "builtin", "reference": "web_search", "enabled": True,
+    }, expected=201)
+    api("PUT", f"/api/device-types/{device_id}/capability-draft", {
+        "voice_id": voice_id, "tool_ids": [tool["id"]], "skill_ids": [], "knowledge_base_ids": [],
+    })
+    api("PUT", f"/api/device-types/{device_id}/active-config", {})
+    session = str(uuid.uuid4())
+    stream_reply({
+        "device_type_id": device_id, "message": "请先调用 web_search 搜索 Go 官方网站的 Go 1.26 发布说明，再给我一句摘要。",
+        "history": [], "session_id": session,
+    }, directory / "db-search.ogg")
+    batch, _ = api("GET", f"/api/demo/sessions/{session}/events?after=0")
+    results = [event["trace"] for event in batch["events"] if event.get("trace", {}).get("kind") == "tool"
+               and event["trace"]["name"] == "web_search" and event["trace"]["phase"] == "end"]
+    assert results, "LLM did not invoke web_search in the explicit search fixture"
+    assert any(not result.get("error") and result.get("output", "").startswith("[")
+               and '"url":' in result["output"] for result in results), results
+    print("PASS: database-managed DeepSeek Search returned source links to the Agent", flush=True)
+
+
 def main():
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
@@ -574,6 +681,10 @@ def main():
     print("PASS: document upload creates new immutable version; active snapshot changes only on apply", flush=True)
 
 
+    with tempfile.TemporaryDirectory(prefix="personaos-provider-smoke-") as directory:
+        live_admin_volcengine(device_id, voice["id"], Path(directory))
+        live_admin_search(device_id, voice["id"], Path(directory))
+
     if json.loads(os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS") or "{}").get("reasoning", {}).get("effort") != "none":
         print("Non-thinking mode NOT VALIDATED: configure reasoning.effort=none for a supported model.", flush=True)
 
@@ -582,4 +693,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--configure", action="store_true", help="configure the disposable API before acceptance")
+    if parser.parse_args().configure:
+        api("POST", "/api/auth/login", {"username": "ciadmin", "password": "ci-administrator-only"})
+        configure_paid_providers()
+    else:
+        main()

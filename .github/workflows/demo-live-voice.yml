@@ -136,11 +136,19 @@ jobs:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           DASHSCOPE_WS_ENDPOINT: ${{ vars.DASHSCOPE_WS_ENDPOINT }}
           DASHSCOPE_TTS_VOICE: ${{ vars.DASHSCOPE_TTS_VOICE || 'longanyang' }}
+          VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
+          VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           set -euo pipefail
           printf '月光徽章的编号是 LX-7429。\n' > /tmp/personaos-ci-lore.txt
           /tmp/personaos-live --config configs/config.ci.toml knowledge-index ci-lore /tmp/personaos-ci-lore.txt
-          /tmp/personaos-live --config configs/config.ci.toml > /tmp/personaos-live.log 2>&1 &
+          # Keep credentials available to the acceptance client only. The app
+          # must resolve every paid credential from the admin-managed database.
+          env -u PERSONAOS_LLM_API_KEY -u PERSONAOS_LLM_MODEL -u PERSONAOS_LLM_BASE_URL \
+            -u PERSONAOS_LLM_EXTRA_FIELDS -u PERSONAOS_EMBEDDING_API_KEY \
+            -u DASHSCOPE_API_KEY -u VOLCENGINE_API_KEY -u DEEPSEEK_API_KEY -u PERSONAOS_ASR_PROVIDER \
+            /tmp/personaos-live --config configs/config.ci.toml > /tmp/personaos-live.log 2>&1 &
           app_pid=$!
           trap 'kill "$app_pid" 2>/dev/null || true' EXIT
           ready=0
@@ -160,6 +168,7 @@ jobs:
             -H 'Content-Type: application/json' \
             --data '{"username":"ciadmin","display_name":"CI Admin","password":"ci-administrator-only","site_name":"PersonaOS Voice CI"}' \
             http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
+          python3 -u tests/e2e/voice_live.py --configure | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -u tests/e2e/character_knowledge_live.py | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Report server voice timing
