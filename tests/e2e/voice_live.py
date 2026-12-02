@@ -1,5 +1,6 @@
 """Paid, real-provider acceptance against a disposable PersonaOS CI database."""
 
+import argparse
 import base64
 import http.cookiejar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -576,7 +577,6 @@ def main():
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
     })
-    configure_paid_providers()
     character, _ = api("POST", "/api/characters", {
         "code": "live_voice_character", "name": "语音测试角色",
         "persona": "用中文友好自然地回答，每次只说一到两句简短的话。",
@@ -686,4 +686,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--configure", action="store_true", help="configure the disposable API before acceptance")
+    if parser.parse_args().configure:
+        api("POST", "/api/auth/login", {"username": "ciadmin", "password": "ci-administrator-only"})
+        configure_paid_providers()
+    else:
+        main()

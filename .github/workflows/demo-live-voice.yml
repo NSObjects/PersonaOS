@@ -168,6 +168,7 @@ jobs:
             -H 'Content-Type: application/json' \
             --data '{"username":"ciadmin","display_name":"CI Admin","password":"ci-administrator-only","site_name":"PersonaOS Voice CI"}' \
             http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
+          python3 -u tests/e2e/voice_live.py --configure | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -u tests/e2e/character_knowledge_live.py | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Report server voice timing
