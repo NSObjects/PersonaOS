@@ -74,12 +74,14 @@ func TestKnowledgeRejectsPathAndMissingConfiguration(t *testing.T) {
 }
 
 type knowledgeCallingModel struct {
+	sawInstruction bool
 	grounded       bool
 	unavailable    bool
 	sawUnavailable bool
 }
 
 func (m *knowledgeCallingModel) Generate(_ context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
+	m.sawInstruction = strings.Contains(testMessageText(messages[0]), knowledgeInstruction)
 	last := messages[len(messages)-1]
 	if firstToolResult(last) != nil {
 		if m.unavailable {
@@ -126,8 +128,8 @@ func TestAgentRetrievesKnowledgeInTextAndVoice(t *testing.T) {
 		var records []ExecutionEvent
 		ctx := WithExecutionObserver(context.Background(), func(event ExecutionEvent) { records = append(records, event) })
 		reply, _, err := u.runChat(ctx, ChatInput{DeviceTypeID: 7, Message: knowledgeFixtureQuestion}, active, emit)
-		if err != nil || !m.grounded || reply != knowledgeFixtureFact {
-			t.Fatalf("stream=%t grounded=%t reply=%q err=%v", streaming, m.grounded, reply, err)
+		if err != nil || !m.sawInstruction || !m.grounded || reply != knowledgeFixtureFact {
+			t.Fatalf("stream=%t instruction=%t grounded=%t reply=%q err=%v", streaming, m.sawInstruction, m.grounded, reply, err)
 		}
 		var retrieved bool
 		for _, record := range records {
@@ -141,6 +143,21 @@ func TestAgentRetrievesKnowledgeInTextAndVoice(t *testing.T) {
 		if streaming && spoken.String() != reply {
 			t.Fatalf("spoken=%q reply=%q", spoken.String(), reply)
 		}
+	}
+}
+
+func TestAgentOmitsKnowledgeInstructionWithoutBoundCorpus(t *testing.T) {
+	active := domain.PublishedDeviceConfig{
+		Character: domain.Character{Name: testCharacterName, Persona: knowledgeFixturePersona},
+	}
+	m := &knowledgeCallingModel{}
+	u := NewChatUsecase(&fakeConfigReader{value: active}, m).WithKnowledgeRetriever(&knowledgeRetrieverStub{})
+	_, err := u.Chat(t.Context(), ChatInput{DeviceTypeID: 7, Message: knowledgeFixtureQuestion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.sawInstruction {
+		t.Fatal("knowledge instruction present without a bound corpus")
 	}
 }
 

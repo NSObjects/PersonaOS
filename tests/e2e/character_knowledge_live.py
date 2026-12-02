@@ -111,8 +111,8 @@ def main():
     assert searched and "林栀" in reply and "白阶灯塔" in reply, reply
     reply, searched = ask(grounded, mist["name"], "第2集停电时，你用什么给回港的船指路？")
     assert searched and "铜铃" in reply, reply
-    reply, _ = ask(grounded, mist["name"], "你最喜欢吃什么水果？")
-    assert reply.strip().rstrip("。") == "资料未提及", reply
+    reply, searched = ask(grounded, mist["name"], "你最喜欢吃什么水果？")
+    assert searched and reply.strip().rstrip("。") == "资料未提及", reply
     for device_id in (persona_only, grounded):
         reply, searched = ask(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
