@@ -224,10 +224,7 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		timing.recordSend(pending, time.Since(start), waiting)
 		pending = ""
 		if waiting {
-			promptStage := startExecutionStage(ctx, "audio", "TTS waiting prompt", "")
-			err := flushWaitingText(ctx, stream)
-			promptStage.finish("", err)
-			return err
+			return flushWaitingText(ctx, stream)
 		}
 		return nil
 	}
@@ -290,11 +287,15 @@ func finishSpeechText(enabled bool, reply string, expressive *expressiveReplyEnc
 // flushWaitingText submits a short waiting phrase on providers that buffer
 // incremental text (e.g. Seed-TTS 3.0), without closing the duplex session.
 func flushWaitingText(ctx context.Context, stream tts.DuplexStream) error {
+	finish := observeStage(ctx, "audio", "TTS waiting prompt")
 	if flusher, ok := stream.(interface{ Flush(context.Context) error }); ok {
 		if err := flusher.Flush(ctx); err != nil {
-			return fmt.Errorf("flush duplex TTS waiting text: %w", err)
+			err = fmt.Errorf("flush duplex TTS waiting text: %w", err)
+			finish(err)
+			return err
 		}
 	}
+	finish(nil)
 	return nil
 }
 
