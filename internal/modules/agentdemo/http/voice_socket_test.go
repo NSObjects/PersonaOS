@@ -1,6 +1,7 @@
 package agentdemohttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -24,6 +25,8 @@ import (
 const (
 	socketTestPath         = "/api/demo/asr/live"
 	socketTestOriginHeader = "Origin"
+	socketTestTranscript   = "你好呀"
+	socketTestEmotion      = "happy"
 )
 
 func TestLiveASRRejectsCrossOrigin(t *testing.T) {
@@ -65,9 +68,10 @@ func (s socketRecognizer) OpenStream(context.Context, asr.Config) (asr.Stream, e
 }
 
 type socketRecognitionStream struct {
-	sent  chan struct{}
-	end   chan struct{}
-	final bool
+	sent      chan struct{}
+	end       chan struct{}
+	final     bool
+	utterance *asr.Utterance
 }
 
 func (s *socketRecognitionStream) Send(ctx context.Context, _ []byte) error {
@@ -89,7 +93,7 @@ func (s *socketRecognitionStream) Recv(ctx context.Context) (asr.Event, error) {
 	case <-s.end:
 		if !s.final {
 			s.final = true
-			return asr.Event{Type: asr.EventFinal, Text: "你好呀"}, nil
+			return asr.Event{Type: asr.EventFinal, Text: socketTestTranscript, Utterance: s.utterance}, nil
 		}
 		return asr.Event{}, io.EOF
 	case <-ctx.Done():
@@ -109,7 +113,10 @@ func socketOggPage(data []byte, granule uint64) []byte {
 }
 
 func TestLiveASRForwardsBeforeEnd(t *testing.T) {
-	stream := &socketRecognitionStream{sent: make(chan struct{}), end: make(chan struct{})}
+	stream := &socketRecognitionStream{
+		sent: make(chan struct{}), end: make(chan struct{}),
+		utterance: &asr.Utterance{Emotion: socketTestEmotion},
+	}
 	voice := usecase.NewVoiceUsecase(nil, socketRecognizer{stream: stream}, nil,
 		audio.Format{Encoding: audio.EncodingOpus, Channels: 1})
 	e := echo.New()
@@ -133,11 +140,7 @@ func TestLiveASRForwardsBeforeEnd(t *testing.T) {
 	if err := conn.ReadJSON(&event); err != nil || event.Type != "ready" {
 		t.Fatalf("ready event=%+v err=%v", event, err)
 	}
-	header := make([]byte, 19)
-	copy(header, "OpusHead")
-	header[8], header[9] = 1, 1
-	binary.LittleEndian.PutUint32(header[12:16], 24000)
-	for _, data := range [][]byte{socketOggPage(header, 0), socketOggPage([]byte("OpusTags"), 0), socketOggPage([]byte{1, 2}, 960)} {
+	for _, data := range socketOpusFixture() {
 		if err := conn.WriteMessage(websocket.BinaryMessage, data); err != nil {
 			t.Fatal(err)
 		}
@@ -150,8 +153,61 @@ func TestLiveASRForwardsBeforeEnd(t *testing.T) {
 	if err := conn.WriteMessage(websocket.TextMessage, []byte("end")); err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.ReadJSON(&event); err != nil || event.Type != "done" || event.Text != "你好呀" {
+	if err := conn.ReadJSON(&event); err != nil || event.Type != "done" || event.Text != socketTestTranscript {
 		t.Fatalf("final event=%+v err=%v", event, err)
+	}
+	if len(event.Perception) != 1 || event.Perception[0].Emotion != socketTestEmotion {
+		t.Fatalf("WebSocket perception got %+v, want emotion happy", event.Perception)
+	}
+}
+
+func socketOpusFixture() [][]byte {
+	header := make([]byte, 19)
+	copy(header, "OpusHead")
+	header[8], header[9] = 1, 1
+	binary.LittleEndian.PutUint32(header[12:16], 24000)
+	return [][]byte{socketOggPage(header, 0), socketOggPage([]byte("OpusTags"), 0), socketOggPage([]byte{1, 2}, 960)}
+}
+
+func TestBatchASRReturnsOptionalPerception(t *testing.T) {
+	zero := 0.0
+	for _, tc := range []struct {
+		name      string
+		utterance *asr.Utterance
+	}{
+		{"with perception", &asr.Utterance{Emotion: socketTestEmotion, VolumeDB: &zero}},
+		{"without perception", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opus := socketOpusFixture()
+			stream := &socketRecognitionStream{
+				sent: make(chan struct{}, len(opus)), end: make(chan struct{}), utterance: tc.utterance,
+			}
+			handler := NewVoiceHandler(usecase.NewVoiceUsecase(nil, socketRecognizer{stream: stream}, nil,
+				audio.Format{Encoding: audio.EncodingOpus, Channels: 1}))
+			e := echo.New()
+			e.POST("/api/demo/asr", handler.ASR)
+			request := httptest.NewRequest("POST", "/api/demo/asr", bytes.NewReader(bytes.Join(opus, nil)))
+			request.Header.Set(echo.HeaderContentType, "audio/ogg;codecs=opus")
+			response := httptest.NewRecorder()
+			e.ServeHTTP(response, request)
+			var envelope struct {
+				Data usecase.SpeechRecognition `json:"data"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil || envelope.Data.Text != socketTestTranscript {
+				t.Fatalf("batch response got %s (error %v), want transcript 你好呀", response.Body, err)
+			}
+			got := envelope.Data.Perception
+			if tc.utterance == nil {
+				if len(got) != 0 || bytes.Contains(response.Body.Bytes(), []byte(`"perception"`)) {
+					t.Fatalf("batch response got %s, want perception omitted", response.Body)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Emotion != socketTestEmotion || got[0].VolumeDB == nil || *got[0].VolumeDB != zero {
+				t.Fatalf("batch response got %s, want emotion happy and volume zero", response.Body)
+			}
+		})
 	}
 }
 

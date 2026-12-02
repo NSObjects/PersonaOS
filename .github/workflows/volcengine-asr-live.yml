@@ -2,7 +2,7 @@ name: Volcengine browser ASR (paid)
 
 on:
   push:
-    branches: [test/volcengine-live-asr, feat/turn-speech-perception]
+    branches: [test/volcengine-live-asr, feat/turn-speech-perception, codex/117-speech-perception-acceptance]
     paths:
       - 'internal/modules/agentdemo/http/volcengine_asr_live_test.go'
       - 'internal/modules/agentdemo/**'
@@ -30,6 +30,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Verify credentials and audio tools
         run: |
+          set -euo pipefail
           for name in VOLCENGINE_API_KEY DASHSCOPE_API_KEY DASHSCOPE_TTS_VOICE; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing repository secret or variable: $name"
@@ -37,10 +38,23 @@ jobs:
             fi
           done
           if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq ffmpeg
+            # Use the same pinned FFmpeg build as the paid Demo voice workflow.
+            bin="$RUNNER_TEMP/personaos-ffmpeg"
+            mkdir -p "$bin"
+            curl --fail --location --silent --show-error --retry 1 --max-time 90 \
+              https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-linux-x64.gz \
+              -o "$bin/ffmpeg.gz"
+            (
+              cd "$bin"
+              printf '%s  %s\n' bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa ffmpeg.gz | sha256sum --check
+              gzip -d ffmpeg.gz
+              chmod +x ffmpeg
+            )
+            "$bin/ffmpeg" -version
+            echo "$bin" >> "$GITHUB_PATH"
           fi
       - uses: actions/setup-go@v7
+        id: setup-go
         with:
           go-version-file: go.mod
           cache: true
@@ -48,3 +62,25 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -v -timeout=4m ./internal/modules/agentdemo/http -run '^TestVolcengineBrowserASRLive$' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare real voice replies with and without speech perception
+        if: ${{ !cancelled() && steps.setup-go.outcome == 'success' }}
+        env:
+          PERSONAOS_TEST_PERCEPTION_AB: "1"
+          VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
+          VOLCENGINE_TTS_MODEL_ID: ${{ vars.VOLCENGINE_TTS_MODEL_ID }}
+          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          PERSONAOS_PERCEPTION_ARTIFACT_DIR: ${{ github.workspace }}/perception-listening
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -timeout=4m ./internal/modules/agentdemo/usecase -run '^TestSpeechPerceptionABLive$' | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in perception-listening/*.ogg; do
+            ffmpeg -nostdin -v error -xerror -i "$f" -f null -
+          done
+      - name: Upload perception and audio for listening
+        if: ${{ !cancelled() && steps.setup-go.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: speech-perception-listening
+          path: perception-listening/
+          if-no-files-found: warn
+          retention-days: 7

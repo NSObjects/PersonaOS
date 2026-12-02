@@ -52,14 +52,23 @@ func TestAgentCoreMemoryReadsCacheAndQueuesWithoutExtraction(t *testing.T) {
 		DeviceTypeID: 1, Message: "今天很开心", Remember: true,
 		SessionID: "6cd7b268-c143-4a8e-96e6-fb0872e3efcb",
 	}
-	for range 2 {
+	for turn := range 2 {
+		if turn == 0 {
+			in.Perception = []SpeechPerception{{Emotion: perceptionHappy}}
+		} else {
+			in.Perception = nil
+		}
 		out, err := u.Chat(ctx, in)
 		if err != nil || !out.MemoryQueued {
 			t.Fatalf("chat did not enqueue: %+v err=%v", out, err)
 		}
-		if !strings.Contains(testMessageText(dialog.last[0]), store.values[scope].Stable) ||
-			!strings.Contains(testMessageText(dialog.last[0]), store.values[scope].Dynamic) {
+		instruction := testMessageText(dialog.last[0])
+		if !strings.Contains(instruction, store.values[scope].Stable) ||
+			!strings.Contains(instruction, store.values[scope].Dynamic) {
 			t.Fatal("published memory missing from agent instruction")
+		}
+		if hasPerception := strings.Contains(instruction, `"emotion":"happy"`); hasPerception != (turn == 0) {
+			t.Errorf("turn %d got perception in prompt=%t, want %t", turn, hasPerception, turn == 0)
 		}
 		assertQueuedCoreExchange(t, pending.queued, scope, in, out.Reply)
 	}
