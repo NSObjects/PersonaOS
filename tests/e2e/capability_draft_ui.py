@@ -324,8 +324,29 @@ def main():
                 "code": 100001,
                 "data": {"llm": True, "asr": True, "knowledge": False, "tts": {}},
             }))
-            page.route_web_socket(re.compile(r"/api/demo/asr/live(?:\?.*)?$"),
-                                  lambda ws: ws.send(json.dumps({"type": "batch"})))
+            live_asr_enabled = False
+            live_asr_bytes = []
+            http_perception = [{"emotion": "happy", "speech_rate": 3.5, "volume_db": 0}]
+            ws_perception = [{"emotion": "sad", "speech_rate": 2.1, "volume_db": -22.5}]
+
+            def mock_live_asr(ws):
+                if not live_asr_enabled:
+                    ws.send(json.dumps({"type": "batch"}))
+                    return
+
+                def receive(data):
+                    if isinstance(data, bytes):
+                        live_asr_bytes.append(len(data))
+                    elif data == "end":
+                        ws.send(json.dumps({
+                            "type": "done", "text": "Second test utterance",
+                            "perception": ws_perception,
+                        }))
+
+                ws.on_message(receive)
+                ws.send(json.dumps({"type": "ready"}))
+
+            page.route_web_socket(re.compile(r"/api/demo/asr/live(?:\?.*)?$"), mock_live_asr)
             asset_responses = {}
             def record_vad_asset(response):
                 if response.url.startswith(BASE + "/vad/"):
@@ -406,10 +427,10 @@ def main():
                 assert payload and len(payload) > 100
                 assert "opus" in route.request.headers.get("content-type", "")
                 asr_requests.append(len(payload))
-                route.fulfill(json={"code": 100001, "data": {
-                    "text": "First test utterance" if len(asr_requests) == 1
-                    else "Second test utterance",
-                }})
+                data = {"text": "Speech without perception"}
+                if len(asr_requests) == 1:
+                    data = {"text": "First test utterance", "perception": http_perception}
+                route.fulfill(json={"code": 100001, "data": data})
 
             def mock_chat(route):
                 body = route.request.post_data_json
@@ -433,16 +454,21 @@ def main():
             with page.expect_request(re.compile(r"/api/demo/chat\?"), timeout=20000):
                 page.evaluate("window.__testSpeak()")
             expect(page.get_by_text("First test utterance", exact=True)).to_be_visible()
+            live_asr_enabled = True
             with page.expect_request(re.compile(r"/api/demo/sessions/[^/]+/interrupt$"), timeout=15000):
                 page.evaluate("window.__testSpeak()")
             expect(page.get_by_text("Second turn completed", exact=True)).to_be_visible(timeout=20000)
-            assert len(asr_requests) == len(chat_requests) == 2, (asr_requests, chat_requests)
+            assert len(asr_requests) == 1 and len(chat_requests) == 2, (asr_requests, chat_requests)
+            assert sum(live_asr_bytes) > 100, live_asr_bytes
+            assert chat_requests[0]["perception"] == http_perception, chat_requests[0]
+            assert chat_requests[1]["perception"] == ws_perception, chat_requests[1]
+            live_asr_enabled = False
             assert len(interrupts) == 1, interrupts
             assert chat_requests[0]["session_id"] == chat_requests[1]["session_id"]
             assert chat_requests[1]["message"] == "Second test utterance"
             hands_free.click()
             page.evaluate("window.__testSpeechContext.close()")
-            print("Hands-free speech acceptance passed: real speech, Opus, interrupted Agent, next turn")
+            print("Hands-free speech acceptance passed: HTTP/WS perception relay, interrupted Agent, isolated next turn")
 
             # The previous test interrupts a pending Agent, not playback.
             # Use an applied voice and real Ogg Opus, with a completed Agent
@@ -545,6 +571,7 @@ def main():
             page.wait_for_function("baseline => window.__testStartedPlayback > baseline + 65",
                                    arg=starts_at_next_chat[0], timeout=10000)
             assert len(playback_chats) == 2, playback_chats
+            assert all("perception" not in payload for payload in playback_chats), playback_chats
             assert stops_at_next_chat and stops_at_next_chat[0] > 0, stops_at_next_chat
             assert len(interrupts) == 1, "Completed Agent must not require another server interrupt"
             hands_free.click()

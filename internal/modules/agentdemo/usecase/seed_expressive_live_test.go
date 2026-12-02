@@ -13,6 +13,7 @@ import (
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/NSObjects/go-speech/tts"
 	"github.com/cloudwego/eino-ext/components/model/agenticopenai"
+	"github.com/cloudwego/eino/components/model"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/voiceconfig"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
@@ -230,15 +231,7 @@ func runSeedAgent(t *testing.T, client *seedLiveClient, key, voiceID, dir string
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
-	timeout, retries, store := 40*time.Second, 0, false
-	chatModel, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
-		APIKey: key, Model: "deepseek-flash", BaseURL: "https://api.deepseek.com",
-		Timeout: &timeout, MaxRetries: &retries, Store: &store,
-		ExtraFields: map[string]any{"reasoning": map[string]any{"effort": "none"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	chatModel := newSeedDemoChatModel(t, ctx, key)
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
 		Character: domain.Character{ID: 9, Name: "探险伙伴", Persona: "豪爽自信，爱冒险，幽默但尊重朋友的决定。"},
 		Voice:     &domain.Resource{Provider: seedLiveProvider, Reference: voiceID, Enabled: true},
@@ -274,4 +267,18 @@ func runSeedAgent(t *testing.T, client *seedLiveClient, key, voiceID, dir string
 		a.save(t, dir, turn.name, turn.user, out.Reply, submitted)
 		history = append(history, Message{Role: seedLiveUser, Content: turn.user}, Message{Role: "assistant", Content: out.Reply})
 	}
+}
+
+func newSeedDemoChatModel(t *testing.T, ctx context.Context, key string) model.AgenticModel {
+	t.Helper()
+	timeout, retries, store := 40*time.Second, 0, false
+	chatModel, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
+		APIKey: key, Model: "deepseek-flash", BaseURL: "https://api.deepseek.com",
+		Timeout: &timeout, MaxRetries: &retries, Store: &store,
+		ExtraFields: map[string]any{"reasoning": map[string]any{"effort": "none"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return chatModel
 }
