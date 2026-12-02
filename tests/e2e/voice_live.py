@@ -181,7 +181,13 @@ def verify_tool_feedback(mode, traces, early_audio, reply):
         assert spoken.count("我查查。") <= 1, spoken
         assert "HT-8396" in reply["reply"], reply
     else:
-        assert spoken.startswith("我查查。") and spoken.count("我查查。") == 1, {
+        # A model may already have emitted its own waiting phrase before
+        # the tool starts. The feedback gate deliberately avoids duplicating it.
+        # Require playable audio before completion in either case.
+        fixed_wait = spoken.startswith("我查查。") and spoken.count("我查查。") == 1
+        model_wait = (spoken.count("我查查。") == 0 and
+                      spoken.startswith(("我帮你查", "我来查", "让我查", "我查一下")))
+        assert fixed_wait or model_wait, {
             "spoken": spoken, "tools": tool,
             "policy": [item for item in traces if item["kind"] == "tool_policy"],
         }
