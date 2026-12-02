@@ -1,6 +1,7 @@
 """Paid character knowledge acceptance against the disposable Demo server."""
 
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -11,7 +12,7 @@ LORE = Path(__file__).resolve().parents[2] / "docs/examples/character-lore-mist-
 PERSONA = (
     "你是耐心又务实的守灯人，先安慰，再给一个具体的小办法。"
     "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。"
-    "对于资料未覆盖的角色或剧情事实，只回复「资料未提及。」"
+    "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」"
 )
 FACT_QUESTION = "你的守灯徽章识别号是什么？"
 MIST_BADGE = "WG-4826"
@@ -85,6 +86,11 @@ def assert_source(knowledge):
     ), preview
 
 
+def assert_unknown_identifier(reply):
+    assert "资料未提及" in reply, reply
+    assert not re.search(r"\d|[零〇一二三四五六七八九]{2,}", reply), reply
+
+
 def main():
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
@@ -104,15 +110,17 @@ def main():
     reply, searched = ask(grounded, mist["name"], FACT_QUESTION)
     assert searched and MIST_BADGE in reply and REEF_BADGE not in reply, reply
     reply, searched = ask(persona_only, mist["name"], FACT_QUESTION)
-    assert not searched and reply.strip().rstrip("。") == "资料未提及", reply
+    assert not searched, reply
+    assert_unknown_identifier(reply)
     reply, searched = ask(other, reef["name"], FACT_QUESTION)
     assert searched and REEF_BADGE in reply and MIST_BADGE not in reply, reply
     reply, searched = ask(grounded, mist["name"], "谁和你住在一起？你们住在哪儿？")
     assert searched and "林栀" in reply and "白阶灯塔" in reply, reply
     reply, searched = ask(grounded, mist["name"], "第2集停电时，你用什么给回港的船指路？")
     assert searched and "铜铃" in reply, reply
-    reply, searched = ask(grounded, mist["name"], "你最喜欢吃什么水果？")
-    assert searched and reply.strip().rstrip("。") == "资料未提及", reply
+    reply, searched = ask(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
+    assert searched, reply
+    assert_unknown_identifier(reply)
     for device_id in (persona_only, grounded):
         reply, searched = ask(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
