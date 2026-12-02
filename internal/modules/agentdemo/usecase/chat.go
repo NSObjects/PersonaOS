@@ -134,6 +134,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		return "", scope, err
 	}
 	if knowledgeTool != nil {
+		instruction += knowledgeInstruction
 		tools = append(tools, knowledgeTool)
 	}
 	handlers, err := demoSkillHandlers(ctx, active.Skills)

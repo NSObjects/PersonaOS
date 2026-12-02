@@ -17,6 +17,8 @@ import (
 
 const (
 	knowledgeToolName    = "search_knowledge"
+	knowledgeInstruction = "\n已提供 " + knowledgeToolName + "。用户询问你的背景、家人、住处、喜好、随身物件、具体台词或剧情时，" +
+		"即使直接称呼你、没提到资料或知识库，也先检索当前角色资料，再依据结果回答。检索后仍无依据才说明资料未提及。普通闲聊无需检索。"
 	knowledgeProvider    = "redis"
 	knowledgeMaxDocs     = 16
 	knowledgeReadTimeout = 2 * time.Second
