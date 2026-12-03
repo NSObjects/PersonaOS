@@ -23,20 +23,20 @@ func TestDeviceVoiceReplyAndNextListen(t *testing.T) {
 		if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		sendCaptureControl(t, conn, sid, "start", xiaozhi.ModeManual)
+		sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeManual)
 		if err := conn.WriteMessage(websocket.BinaryMessage, []byte{0x18, 1, 2}); err != nil {
 			t.Fatal(err)
 		}
-		sendCaptureControl(t, conn, sid, "stop", "")
-		assertReplyEvent(t, conn, sid, "stt", "")
-		assertReplyEvent(t, conn, sid, ttsMessage, "start")
+		sendCaptureControl(t, conn, sid, deviceStopState, "")
+		assertReplyEvent(t, conn, sid, sttMessage, "")
+		assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
 		for range 2 {
 			kind, data, err := conn.ReadMessage()
 			if err != nil || kind != websocket.BinaryMessage || !bytes.Equal(data, packet) {
 				t.Fatalf("raw playback frame = %x, %v", data, err)
 			}
 		}
-		assertReplyEvent(t, conn, sid, ttsMessage, "stop")
+		assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 	}
 }
 
