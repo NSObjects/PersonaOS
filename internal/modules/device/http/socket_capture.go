@@ -127,6 +127,7 @@ type deviceCaptureSession struct {
 	workers      sync.WaitGroup
 	slots        chan struct{}
 	active       *captureInput // Owned only by the socket read loop.
+	history      []agent.Message // Access only inside the turn generation lock.
 }
 
 func (s *deviceCaptureSession) run(ctx context.Context) {
