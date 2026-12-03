@@ -10,6 +10,7 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
 )
 
+// V1 wire parameters for the supported firmware.
 const (
 	Version       = 1
 	Transport     = "websocket"
@@ -19,10 +20,11 @@ const (
 	MaxHelloBytes = 4096
 )
 
-var (
-	ErrInvalidHello       = errors.New("invalid xiaozhi hello")
-	ErrUnsupportedVersion = errors.New("unsupported xiaozhi protocol version")
-)
+// ErrInvalidHello indicates malformed or incompatible audio negotiation.
+var ErrInvalidHello = errors.New("invalid xiaozhi hello")
+
+// ErrUnsupportedVersion indicates a protocol version other than V1.
+var ErrUnsupportedVersion = errors.New("unsupported xiaozhi protocol version")
 
 // Credentials are taken from the firmware's HTTP upgrade request, never a login cookie.
 type Credentials struct {
@@ -87,6 +89,11 @@ func ServerHello(sessionID string, rate, duration int) (Hello, error) {
 		(duration != 20 && duration != 40 && duration != 60) {
 		return Hello{}, ErrInvalidHello
 	}
-	return Hello{Type: "hello", Version: Version, Transport: Transport, SessionID: sessionID,
-		Audio: AudioParams{Format: Encoding, SampleRate: rate, Channels: 1, FrameDuration: duration}}, nil
+	return Hello{
+		Type:      "hello",
+		Version:   Version,
+		Transport: Transport,
+		SessionID: sessionID,
+		Audio:     AudioParams{Format: Encoding, SampleRate: rate, Channels: 1, FrameDuration: duration},
+	}, nil
 }
