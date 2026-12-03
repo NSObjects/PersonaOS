@@ -65,4 +65,4 @@ export PERSONAOS_DEVICE_WS_URL=wss://voice.example.com/api/device/ws
 
 物理预配操作仍需在开发板验证；没有实现远程配对或自动签发凭证。已初始化的 PersonaOS 环境需要执行项目现有的 access authorization upgrade，确保新增设备实例菜单与 API 权限同步。
 
-当前下行按 24kHz 解码、20ms 包发送。真实 Seed-TTS 连续合成探针已收到 111 个 20ms 包（2220ms），但首次 Flush 探针失败；已增加在完整 EOS/BOS 边界接受后续 Ogg 逻辑流的兼容处理，修复后需重跑真实探针。相关 CI 为 Device Seed playback (paid)，不在普通单元测试中调用付费服务。真实 ESP32 解码、流切换和尾音仍需独立验收。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作仍在后续范围。
+当前下行按 24kHz 解码、20ms 包发送。真实 Seed-TTS 连续合成探针已收到 111 个 20ms 包（2220ms），首次 Flush 探针失败；增加在完整 EOS/BOS 边界接受后续 Ogg 逻辑流的兼容处理后，真实探针两项均通过：连续合成 111 包（2220ms），Flush 合成 122 包（2440ms）。见 [真实探针运行 #47047683374](https://github.com/NSObjects/PersonaOS/actions/runs/47047683374)。本次未验证克隆音色。相关 CI 为 Device Seed playback (paid)，不在普通单元测试中调用付费服务。真实 ESP32 解码、流切换和尾音仍需独立验收。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作仍在后续范围。
