@@ -36,3 +36,17 @@ func TestDeviceCredential(t *testing.T) {
 		t.Fatal("unbound device authenticated")
 	}
 }
+
+func TestNormalizeMAC(t *testing.T) {
+	for _, input := range []string{"AA:BB:CC:DD:EE:FF", " aa-bb-cc-dd-ee-ff "} {
+		got, err := NormalizeMAC(input)
+		if err != nil || got != "aa:bb:cc:dd:ee:ff" {
+			t.Fatalf("normalize %q: %q, %v", input, got, err)
+		}
+	}
+	for _, input := range []string{"", "invalid", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "01:00:00:00:00:01", "aa:bb:cc:dd:ee:ff:00:11"} {
+		if _, err := NormalizeMAC(input); err == nil {
+			t.Fatalf("invalid address accepted: %q", input)
+		}
+	}
+}
