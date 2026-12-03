@@ -1,12 +1,6 @@
 name: Device Seed playback (paid)
 
 on:
-  push:
-    branches: [feat/device-instance-identity]
-    paths:
-      - 'internal/modules/device/protocol/xiaozhi/playback.go'
-      - 'internal/modules/device/protocol/xiaozhi/playback_live_test.go'
-      - '.github/workflows/device-playback-live.yml'
   workflow_dispatch:
 
 permissions:
