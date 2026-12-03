@@ -12,6 +12,11 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/platform/server/httpresp"
 )
 
+const (
+	cacheControlHeader  = "Cache-Control"
+	cacheControlNoStore = "no-store"
+)
+
 // Handler exposes management operations, not device authentication.
 type Handler struct {
 	uc    *usecase.Usecase
