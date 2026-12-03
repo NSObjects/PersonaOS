@@ -132,6 +132,10 @@ func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
 	if err != nil {
 		return nil, err
 	}
+	chat, err := do.Invoke[*agentdemousecase.ChatUsecase](i)
+	if err != nil {
+		return nil, err
+	}
 	return devicehttp.NewSocket(uc.Authenticate, func(ctx context.Context, id int64) error {
 		_, err := active.Get(ctx, id)
 		return err
@@ -142,7 +146,7 @@ func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
 		}
 		defer release()
 		return snapshot.RecognizeDeviceOpus(ctx, source, onFinal)
-	}), nil
+	}).WithReply(deviceReplyRuntime(chat, voice)), nil
 }
 
 func catalogModule() Module {
