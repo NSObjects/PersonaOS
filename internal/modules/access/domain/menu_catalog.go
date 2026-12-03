@@ -110,7 +110,7 @@ var menuCatalog = []MenuSeed{
 		{Name: "create", Description: "新增设备类型"}, {Name: "update", Description: "编辑设备类型"}, {Name: "delete", Description: "删除设备类型"},
 	}},
 	{Name: deviceInstanceLabel, Path: "/device-instances", ParentPath: "/personaos", Icon: "server", Component: "./DeviceInstances", Permission: PermissionDeviceInstanceRead, Sort: 52, Buttons: []MenuButtonSeed{
-		{Name: "create", Description: "签发设备凭证"}, {Name: "delete", Description: "停用设备实例"},
+		{Name: "create", Description: deviceInstanceCreateLabel}, {Name: "delete", Description: deviceInstanceRevokeLabel},
 	}},
 	{Name: "音色管理", Path: "/voices", ParentPath: "/personaos", Icon: "appstore", Component: "./Voices", Permission: PermissionCapabilityResourceRead, Sort: 48, Buttons: []MenuButtonSeed{
 		{Name: "create", Description: "新增音色"}, {Name: "update", Description: "编辑音色"}, {Name: "delete", Description: "删除音色"},
