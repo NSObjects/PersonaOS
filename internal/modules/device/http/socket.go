@@ -122,7 +122,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 		return
 	}
 	session := deviceCaptureSession{
-		conn: conn, sessionID: sessionID, deviceTypeID: device.DeviceTypeID,
+		conn: conn, sessionID: sessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
 		recognize: h.recognize, reply: h.reply,
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)

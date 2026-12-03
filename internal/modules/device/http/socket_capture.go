@@ -120,6 +120,7 @@ func (c *captureInput) sendPackets(ctx context.Context, mux *xiaozhi.Capture, se
 type deviceCaptureSession struct {
 	conn         *websocket.Conn
 	sessionID    string
+	deviceID     int64
 	deviceTypeID int64
 	recognize    deviceRecognizer
 	reply        deviceReply
@@ -209,26 +210,38 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 		defer s.workers.Done()
 		defer func() { <-s.slots }()
 		defer func() { s.turns.Finish(turn) }()
-		if s.authorize != nil {
-			if err := s.authorize(turn.Context()); err != nil {
-				s.complete(turn, agent.SpeechRecognition{}, err)
-				return
-			}
-		}
-		var onFinal func()
-		if mode == xiaozhi.ModeAuto {
-			onFinal = func() { close(input.final) }
-		}
-		result, err := s.recognize(turn.Context(), input.sendPages, onFinal)
-		if err != nil || s.reply == nil {
-			s.complete(turn, result, err)
-			return
-		}
-		if err := s.playReply(turn, result); err != nil {
-			s.failReply(turn, err)
-		}
+		s.executeTurn(turn, input, mode)
 	}()
 	return true
+}
+
+func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, input *captureInput, mode xiaozhi.ListeningMode) {
+	trace := newDeviceTurnTrace(s, turn, mode)
+	ctx := agent.WithExecutionObserver(turn.Context(), trace.record)
+	stage := "authorize"
+	var err error
+	defer func() { trace.finish(stage, err) }()
+	if s.authorize != nil {
+		if err = s.authorize(ctx); err != nil {
+			s.complete(turn, agent.SpeechRecognition{}, err)
+			return
+		}
+	}
+	stage = "asr"
+	var onFinal func()
+	if mode == xiaozhi.ModeAuto {
+		onFinal = func() { close(input.final) }
+	}
+	result, err := s.recognize(ctx, input.sendPages, onFinal)
+	if err != nil || s.reply == nil {
+		s.complete(turn, result, err)
+		return
+	}
+	stage = "reply"
+	err = s.playReply(ctx, turn, result, trace)
+	if err != nil {
+		s.failReply(turn, err)
+	}
 }
 
 func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechRecognition, recognitionErr error) {
@@ -238,9 +251,7 @@ func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechR
 				log.Debug().Err(closeErr).Msg("close completed device capture")
 			}
 		}()
-		if recognitionErr != nil {
-			log.Warn().Err(recognitionErr).Str("device_session_id", s.sessionID).Msg("device voice turn failed")
-		} else {
+		if recognitionErr == nil {
 			if err := s.writeEvent(deviceEvent{Type: sttMessage, Text: result.Text}); err != nil {
 				return err
 			}

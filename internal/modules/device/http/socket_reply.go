@@ -45,7 +45,7 @@ func (s *deviceCaptureSession) sendEvent(turn *xiaozhi.Turn, event deviceEvent) 
 	return s.turns.Emit(turn, func() error { return s.writeEvent(event) })
 }
 
-func (s *deviceCaptureSession) playReply(turn *xiaozhi.Turn, result agent.SpeechRecognition) error {
+func (s *deviceCaptureSession) playReply(ctx context.Context, turn *xiaozhi.Turn, result agent.SpeechRecognition, trace *deviceTurnTrace) error {
 	var history []agent.Message
 	if err := s.turns.Emit(turn, func() error {
 		history = slices.Clone(s.history)
@@ -55,7 +55,7 @@ func (s *deviceCaptureSession) playReply(turn *xiaozhi.Turn, result agent.Speech
 	}
 	var playback xiaozhi.Playback
 	var nextPacket time.Time
-	out, err := s.reply(turn.Context(), agent.ChatInput{
+	out, err := s.reply(ctx, agent.ChatInput{
 		DeviceTypeID: s.deviceTypeID,
 		SessionID:    s.sessionID,
 		Message:      result.Text,
@@ -66,7 +66,11 @@ func (s *deviceCaptureSession) playReply(turn *xiaozhi.Turn, result agent.Speech
 			return xiaozhi.ErrInvalidPlayback
 		}
 		return playback.Write(chunk.Data, func(packet []byte) error {
-			return s.sendPacket(turn, &nextPacket, packet)
+			if err := s.sendPacket(turn, &nextPacket, packet); err != nil {
+				return err
+			}
+			trace.packet()
+			return nil
 		})
 	})
 	if err != nil {

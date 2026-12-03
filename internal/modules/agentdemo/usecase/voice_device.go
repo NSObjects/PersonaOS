@@ -44,10 +44,13 @@ func (u *VoiceUsecase) RecognizeDeviceOpus(ctx context.Context, source OpusPageS
 	runCtx, cancel := context.WithTimeout(ctx, voiceTimeout)
 	defer cancel()
 	format := audio.Format{Encoding: audio.EncodingOpus, SampleRate: 16000, Channels: 1}
-	return u.recognizeStreamObserved(runCtx, cancel, format, options, func(stream asr.Stream) error {
+	stage := startExecutionStage(runCtx, "asr", "Device Opus ASR", "Volcengine streaming Ogg Opus; 16000Hz; mono")
+	result, err := u.recognizeStreamObserved(runCtx, cancel, format, options, func(stream asr.Stream) error {
 		if err := source(runCtx, func(page []byte) error { return stream.Send(runCtx, page) }); err != nil {
 			return err
 		}
 		return stream.CloseSend(runCtx)
 	}, onFinal, true)
+	stage.finish(result.Text, err)
+	return result, err
 }

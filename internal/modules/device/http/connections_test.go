@@ -35,11 +35,11 @@ func TestConnectionRegistryBoundedCapacity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := registry.acquire(maxDeviceConnections + 1, func() {}); err == nil {
+	if err := registry.acquire(maxDeviceConnections+1, func() {}); err == nil {
 		t.Fatal("connection capacity exceeded")
 	}
 	registry.release(1)
-	if err := registry.acquire(maxDeviceConnections + 1, func() {}); err != nil {
+	if err := registry.acquire(maxDeviceConnections+1, func() {}); err != nil {
 		t.Fatal(err)
 	}
 }
