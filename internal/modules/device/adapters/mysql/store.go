@@ -104,3 +104,23 @@ func (s *Store) Revoke(ctx context.Context, id int64) error {
 	}
 	return nil
 }
+
+// Reissue atomically replaces a revoked instance's binding and token digest.
+// A concurrent reissue cannot issue a second valid credential.
+func (s *Store) Reissue(ctx context.Context, id, typeID int64, hash [sha256.Size]byte) (domain.Instance, error) {
+	var device domain.Instance
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&instanceModel{}).Where("id = ? AND enabled = ? AND mac IS NOT NULL", id, false).
+			Updates(map[string]any{"device_type_id": typeID, "enabled": true, "token_hash": hash[:]})
+		if result.Error != nil {
+			return apperr.WrapDatabase(result.Error, "reissue device credential")
+		}
+		if result.RowsAffected != 1 {
+			return apperr.NewConflict("device must be registered and revoked before reissue")
+		}
+		var err error
+		device, err = (&Store{db: tx}).find(ctx, deviceIDPredicate, id)
+		return err
+	})
+	return device, err
+}
