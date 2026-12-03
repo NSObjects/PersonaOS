@@ -23,6 +23,7 @@ type SocketHandler struct {
 	authenticate func(context.Context, string, string) (domain.Instance, error)
 	checkConfig  func(context.Context, int64) error
 	recognize    deviceRecognizer
+	reply        deviceReply
 }
 
 // NewSocket constructs the hardware connection boundary.
@@ -33,6 +34,12 @@ func NewSocket(authenticate func(context.Context, string, string) (domain.Instan
 // WithRecognition connects the shared speech runtime before route registration.
 func (h *SocketHandler) WithRecognition(recognize deviceRecognizer) *SocketHandler {
 	h.recognize = recognize
+	return h
+}
+
+// WithReply connects the shared streaming Agent and TTS runtime.
+func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
+	h.reply = reply
 	return h
 }
 
@@ -79,11 +86,11 @@ func (h *SocketHandler) Connect(c *echo.Context) error {
 			log.Debug().Err(err).Msg("close device socket")
 		}
 	}()
-	h.serve(req.Context(), conn)
+	h.serve(req.Context(), conn, device.DeviceTypeID)
 	return nil
 }
 
-func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn) {
+func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, deviceTypeID int64) {
 	sessionID := negotiate(conn)
 	if sessionID == "" {
 		return
@@ -92,7 +99,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn) {
 		closeDeviceSocket(conn, websocket.CloseTryAgainLater, "voice runtime not connected")
 		return
 	}
-	session := deviceCaptureSession{conn: conn, sessionID: sessionID, recognize: h.recognize}
+	session := deviceCaptureSession{conn: conn, sessionID: sessionID, deviceTypeID: deviceTypeID, recognize: h.recognize, reply: h.reply}
 	session.run(ctx)
 }
 
@@ -109,7 +116,7 @@ func negotiate(conn *websocket.Conn) string {
 		closeDeviceSocket(conn, websocket.ClosePolicyViolation, "invalid device hello")
 		return ""
 	}
-	reply, err := xiaozhi.ServerHello(uuid.NewString(), 24000, 60)
+	reply, err := xiaozhi.ServerHello(uuid.NewString(), xiaozhi.PlaybackRate, xiaozhi.PlaybackFrameDuration)
 	if err != nil {
 		return ""
 	}
