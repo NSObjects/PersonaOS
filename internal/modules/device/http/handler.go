@@ -32,6 +32,7 @@ func New(uc *usecase.Usecase, audit *oprec.Recorder) *Handler {
 func Register(group *echo.Group, h *Handler) {
 	group.GET("/device-instances", h.List)
 	group.POST("/device-instances", h.Provision)
+	group.POST("/device-instances/:id/reissue", h.Reissue)
 	group.DELETE("/device-instances/:id", h.Revoke)
 }
 
@@ -60,6 +61,27 @@ func (h *Handler) Provision(c *echo.Context) error {
 	}
 	c.Response().Header().Set(cacheControlHeader, cacheControlNoStore)
 	return httpresp.Created(c, out)
+}
+
+// Reissue replaces the binding and token of a stopped device.
+func (h *Handler) Reissue(c *echo.Context) error {
+	id, err := httpreq.PathID(c, "id", "device instance")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		DeviceTypeID int64 `json:"device_type_id"`
+	}
+	if err := httpreq.BindAndValidate(c, &in); err != nil {
+		return err
+	}
+	out, err := h.uc.Reissue(c.Request().Context(), id, in.DeviceTypeID)
+	err = h.audit.Record(c, "create", "device_instance", strconv.FormatInt(id, 10), "reissued device credential", err)
+	if err != nil {
+		return err
+	}
+	c.Response().Header().Set(cacheControlHeader, cacheControlNoStore)
+	return httpresp.OK(c, out)
 }
 
 // Revoke disables a device without returning credential material.
