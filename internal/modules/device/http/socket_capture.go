@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	captureQueueSize        = 16
 	maxCapturePackets       = 250 // 15 seconds of 60ms packets.
 	deviceSocketIdleTimeout = 120 * time.Second
 	maxCaptureWorkers       = 2
@@ -31,7 +30,9 @@ type captureInput struct {
 }
 
 func newCaptureInput() *captureInput {
-	return &captureInput{packets: make(chan []byte, captureQueueSize), final: make(chan struct{})}
+	// The device starts sending immediately. Keep up to one bounded turn
+	// while the recognizer establishes its upstream connection.
+	return &captureInput{packets: make(chan []byte, maxCapturePackets), final: make(chan struct{})}
 }
 
 func (c *captureInput) end() {
@@ -41,27 +42,22 @@ func (c *captureInput) end() {
 	}
 }
 
-// enqueue is called only by the WebSocket reader. A slow provider cannot block
-// delivery of abort messages; queue overflow instead terminates the connection.
-func (c *captureInput) enqueue(packet []byte) bool {
+// Only the socket reader calls enqueue and end. The queue holds the entire
+// permitted capture, so sending cannot delay control messages like abort.
+func (c *captureInput) enqueue(packet []byte) {
 	if c.ended {
-		return true
+		return
 	}
 	select {
 	case <-c.final:
 		c.end()
-		return true
+		return
 	default:
 	}
-	select {
-	case c.packets <- packet:
-		c.count++
-		if c.count >= maxCapturePackets {
-			c.end()
-		}
-		return true
-	default:
-		return false
+	c.packets <- packet
+	c.count++
+	if c.count == maxCapturePackets {
+		c.end()
 	}
 }
 
@@ -158,7 +154,10 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte) bool {
 	if kind == websocket.BinaryMessage {
 		// Firmware can upload wake-word audio before listen/detect or start.
-		return s.active == nil || !s.turns.IsActive(s.active.turn) || s.active.enqueue(data)
+		if s.active != nil && s.turns.IsActive(s.active.turn) {
+			s.active.enqueue(data)
+		}
+		return true
 	}
 	if kind != websocket.TextMessage {
 		return false

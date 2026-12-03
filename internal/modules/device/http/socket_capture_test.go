@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -48,6 +49,55 @@ func TestDeviceCaptureModes(t *testing.T) {
 				t.Fatalf("expected diagnostic runtime close, got %v", err)
 			}
 		})
+	}
+}
+
+func TestDeviceCaptureBuffersAudioDuringASRStartup(t *testing.T) {
+	const packetsDuringStartup = 26 // 1.56 seconds of hardware audio.
+	providerReady := make(chan struct{})
+	conn := captureTestConn(t, func(ctx context.Context, source agent.OpusPageSource, _ func()) (agent.SpeechRecognition, error) {
+		select {
+		case <-providerReady:
+		case <-ctx.Done():
+			return agent.SpeechRecognition{}, ctx.Err()
+		}
+		var packets int
+		err := source(ctx, func(page []byte) error {
+			if bytes.HasSuffix(page, []byte{0x18, 1, 2}) {
+				packets++
+			}
+			return nil
+		})
+		if err != nil {
+			return agent.SpeechRecognition{}, err
+		}
+		if packets != packetsDuringStartup {
+			return agent.SpeechRecognition{}, fmt.Errorf("buffered audio packets: got %d, want %d", packets, packetsDuringStartup)
+		}
+		return agent.SpeechRecognition{Text: simulatedTranscript}, nil
+	})
+	sid := readFirmwareHello(t, conn)
+	sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeManual)
+	for range packetsDuringStartup {
+		if err := conn.WriteMessage(websocket.BinaryMessage, []byte{0x18, 1, 2}); err != nil {
+			t.Fatalf("send audio before ASR is ready: %v", err)
+		}
+	}
+	sendCaptureControl(t, conn, sid, deviceStopState, "")
+	// A pong proves the reader processed the preceding capture while ASR was still opening.
+	conn.SetPongHandler(func(string) error {
+		close(providerReady)
+		return nil
+	})
+	if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)); err != nil {
+		t.Fatalf("ping capture socket: %v", err)
+	}
+	var reply deviceEvent
+	if err := conn.ReadJSON(&reply); err != nil {
+		t.Fatalf("read recognition after ASR startup: got %v, want %s", err, simulatedTranscript)
+	}
+	if reply.Type != sttMessage || reply.Text != simulatedTranscript {
+		t.Fatalf("recognition: got %+v, want %s with %q", reply, sttMessage, simulatedTranscript)
 	}
 }
 
