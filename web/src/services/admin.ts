@@ -1720,3 +1720,10 @@ export async function provisionDeviceInstance(deviceTypeID: number, mac: string)
 export async function revokeDeviceInstance(id: number): Promise<void> {
   await request('/api/device-instances/' + id, { method: 'DELETE' });
 }
+
+export async function reissueDeviceInstance(id: number, deviceTypeID: number): Promise<ProvisionedDevice> {
+  const response = await request<Envelope<ProvisionedDevice>>('/api/device-instances/' + id + '/reissue', {
+    method: 'POST', data: { device_type_id: deviceTypeID },
+  });
+  return response.data;
+}
