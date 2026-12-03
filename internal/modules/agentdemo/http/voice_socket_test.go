@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	socketTestOggMagic     = "OggS"
 	socketTestPath         = "/api/demo/asr/live"
 	socketTestOriginHeader = "Origin"
 	socketTestTranscript   = "你好呀"
@@ -105,7 +106,7 @@ func (s *socketRecognitionStream) Close() error { return nil }
 
 func socketOggPage(data []byte, granule uint64) []byte {
 	page := make([]byte, 28+len(data))
-	copy(page, "OggS")
+	copy(page, socketTestOggMagic)
 	binary.LittleEndian.PutUint64(page[6:14], granule)
 	page[26], page[27] = 1, byte(len(data))
 	copy(page[28:], data)
@@ -137,7 +138,7 @@ func TestLiveASRForwardsBeforeEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	var event asrSocketEvent
-	if err := conn.ReadJSON(&event); err != nil || event.Type != "ready" {
+	if err := conn.ReadJSON(&event); err != nil || event.Type != streamEventReady {
 		t.Fatalf("ready event=%+v err=%v", event, err)
 	}
 	for _, data := range socketOpusFixture() {

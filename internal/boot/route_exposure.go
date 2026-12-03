@@ -36,6 +36,7 @@ const (
 	apiRouteSystem
 	apiRouteBootstrap
 	apiRouteManaged
+	apiRouteDevice
 )
 
 // exemptAPIRoute is the single route identity declaration: classification,
@@ -64,6 +65,8 @@ var exemptAPIRoutes = [...]exemptAPIRoute{
 	{method: http.MethodGet, pattern: "/api/setup/state", class: apiRouteBootstrap, preInitReachable: true},
 	{method: http.MethodPost, pattern: "/api/setup", class: apiRouteBootstrap, preInitReachable: true},
 	{method: http.MethodPost, pattern: "/api/auth/login", class: apiRouteBootstrap},
+	// Device socket performs its own mandatory hardware credential check.
+	{method: http.MethodGet, pattern: "/api/device/ws", class: apiRouteDevice},
 }
 
 type routeManifest struct {
@@ -138,7 +141,7 @@ func preInitRouteExemptions() []middlewares.RouteExemption {
 }
 
 // unauthenticatedRouteExemptions derives the login-session exemptions: every
-// System API Route and Bootstrap API Route has no login session to check.
+// System, Bootstrap, and Device API Route has no browser login session to check.
 func unauthenticatedRouteExemptions() []middlewares.RouteExemption {
 	exemptions := make([]middlewares.RouteExemption, 0, len(exemptAPIRoutes))
 	for _, route := range exemptAPIRoutes {

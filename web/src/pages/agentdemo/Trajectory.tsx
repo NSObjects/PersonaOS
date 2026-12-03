@@ -9,9 +9,10 @@ type Props = {
   records: ExecutionRecord[];
   messages: SessionMessage[];
   incomplete: boolean;
+  onExport?: () => void;
 };
 
-const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', tool_network: '工具网络', turn: '轮次', audio: '语音', memory: '记忆', rag: '知识检索', skill: '技能' };
+const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', tool_network: '工具网络', turn: '轮次', audio: '语音', asr: '语音识别', memory: '记忆', rag: '知识检索', skill: '技能' };
 const colors: Record<string, string> = { context: '#8a96a6', model: '#527ac1', tool: '#b18b4f', audio: '#4d9b8b', memory: '#8c70b5', rag: '#388e91', skill: '#b477a0' };
 
 function RecordStatus({ record }: { record: ExecutionRecord }) {
@@ -124,7 +125,7 @@ function Inspector({ record, close }: { record: ExecutionRecord; close: () => vo
   );
 }
 
-export default function Trajectory({ records, messages, incomplete }: Props) {
+export default function Trajectory({ records, messages, incomplete, onExport }: Props) {
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [turnChoice, setTurnChoice] = useState<number | 'all'>('all');
@@ -158,7 +159,7 @@ export default function Trajectory({ records, messages, incomplete }: Props) {
           options={[{ value: 'all', label: '全部轮次' }, ...turns.map((value) => ({ value, label: `第 ${value} 轮` }))]}
           onChange={(value) => { setTurnChoice(value); setSelected(undefined); }} style={{ minWidth: 120 }} />
         <Button size="small" disabled={exportTurn === undefined}
-          onClick={() => { if (exportTurn !== undefined) downloadTurnExport(records, messages, exportTurn, incomplete); }}>
+          onClick={() => { if (onExport) onExport(); else if (exportTurn !== undefined) downloadTurnExport(records, messages, exportTurn, incomplete); }}>
           {turn === 'all' ? '导出最新一轮 JSON' : `导出第 ${turn} 轮 JSON`}
         </Button>
         <Input.Search size="small" placeholder="搜索执行记录" value={query} onChange={(event) => setQuery(event.target.value)} style={{ maxWidth: 240 }} />

@@ -70,10 +70,15 @@ const (
 	PermissionFileCategoryUpdate = "file_category:update"
 	PermissionFileCategoryDelete = "file_category:delete"
 
-	PermissionCharacterRead    = "character:read"
-	PermissionCharacterCreate  = "character:create"
-	PermissionCharacterUpdate  = "character:update"
-	PermissionCharacterDelete  = "character:delete"
+	PermissionCharacterRead   = "character:read"
+	PermissionCharacterCreate = "character:create"
+	PermissionCharacterUpdate = "character:update"
+	PermissionCharacterDelete = "character:delete"
+
+	PermissionDeviceInstanceRead   = "device_instance:read"
+	PermissionDeviceInstanceCreate = "device_instance:create"
+	PermissionDeviceInstanceDelete = "device_instance:delete"
+
 	PermissionDeviceTypeRead   = "device_type:read"
 	PermissionDeviceTypeCreate = "device_type:create"
 	PermissionDeviceTypeUpdate = "device_type:update"
@@ -401,6 +406,12 @@ func RestoreAPI(id int64, method, path, description, group, permission string, c
 	}, nil
 }
 
+const (
+	deviceInstanceLabel       = "设备实例"
+	deviceInstanceCreateLabel = "签发设备凭证"
+	deviceInstanceRevokeLabel = "停用设备实例"
+)
+
 var permissionCatalog = []PermissionDefinition{
 	{Token: PermissionAdminRead, Resource: "管理员", Action: "查看", Name: "查看管理员"},
 	{Token: PermissionAdminCreate, Resource: "管理员", Action: "创建", Name: "创建管理员"},
@@ -448,6 +459,9 @@ var permissionCatalog = []PermissionDefinition{
 	{Token: PermissionCharacterCreate, Resource: "角色资源", Action: "创建", Name: "创建角色资源"},
 	{Token: PermissionCharacterUpdate, Resource: "角色资源", Action: "更新", Name: "更新角色资源"},
 	{Token: PermissionCharacterDelete, Resource: "角色资源", Action: "删除", Name: "删除角色资源"},
+	{Token: PermissionDeviceInstanceRead, Resource: deviceInstanceLabel, Action: "查看", Name: "查看设备实例"},
+	{Token: PermissionDeviceInstanceCreate, Resource: deviceInstanceLabel, Action: "创建", Name: deviceInstanceCreateLabel},
+	{Token: PermissionDeviceInstanceDelete, Resource: deviceInstanceLabel, Action: "删除", Name: deviceInstanceRevokeLabel},
 	{Token: PermissionDeviceTypeRead, Resource: "设备类型", Action: "查看", Name: "查看设备类型"},
 	{Token: PermissionDeviceTypeCreate, Resource: "设备类型", Action: "创建", Name: "创建设备类型"},
 	{Token: PermissionDeviceTypeUpdate, Resource: "设备类型", Action: "更新", Name: "更新设备类型"},

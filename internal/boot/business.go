@@ -29,6 +29,9 @@ import (
 	catalogmysql "github.com/NSObjects/PersonaOS/internal/modules/catalog/adapters/mysql"
 	cataloghttp "github.com/NSObjects/PersonaOS/internal/modules/catalog/http"
 	catalogusecase "github.com/NSObjects/PersonaOS/internal/modules/catalog/usecase"
+	devicemysql "github.com/NSObjects/PersonaOS/internal/modules/device/adapters/mysql"
+	devicehttp "github.com/NSObjects/PersonaOS/internal/modules/device/http"
+	deviceusecase "github.com/NSObjects/PersonaOS/internal/modules/device/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/fileasset/adapters/localstorage"
 	filemysql "github.com/NSObjects/PersonaOS/internal/modules/fileasset/adapters/mysql"
 	filehttp "github.com/NSObjects/PersonaOS/internal/modules/fileasset/http"
@@ -62,8 +65,85 @@ func BusinessModules() []Module {
 		providerConfigModule(),
 		fileModule(),
 		catalogModule(),
+		deviceModule(),
 		agentDemoModule(),
 	}
+}
+
+func deviceModule() Module {
+	return NewModule("device",
+		Provide(newDeviceStore),
+		Provide(newDeviceUsecase),
+		Provide(newDeviceHandler),
+		Provide(newDeviceSocket),
+		Route(devicehttp.Register),
+		Route(devicehttp.RegisterSocket),
+	)
+}
+
+func newDeviceStore(i do.Injector) (*devicemysql.Store, error) {
+	ctx, db, err := startupMySQL(i)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := do.Invoke[*catalogmysql.Store](i); err != nil {
+		return nil, err
+	}
+	return devicemysql.NewStore(ctx, db)
+}
+
+func newDeviceUsecase(i do.Injector) (*deviceusecase.Usecase, error) {
+	store, err := do.Invoke[*devicemysql.Store](i)
+	if err != nil {
+		return nil, err
+	}
+	catalog, err := do.Invoke[*catalogusecase.Usecase](i)
+	if err != nil {
+		return nil, err
+	}
+	return deviceusecase.New(store, func(ctx context.Context, id int64) error {
+		_, err := catalog.FindDeviceType(ctx, id)
+		return err
+	}), nil
+}
+
+func newDeviceHandler(i do.Injector) (*devicehttp.Handler, error) {
+	uc, err := do.Invoke[*deviceusecase.Usecase](i)
+	if err != nil {
+		return nil, err
+	}
+	audit, err := do.Invoke[*auditusecase.Usecase](i)
+	if err != nil {
+		return nil, err
+	}
+	socket, err := do.Invoke[*devicehttp.SocketHandler](i)
+	if err != nil {
+		return nil, err
+	}
+	return devicehttp.New(uc, oprec.New(audit)).WithDisconnect(socket.Disconnect).WithTraces(socket.RecentTraces), nil
+}
+
+func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
+	uc, err := do.Invoke[*deviceusecase.Usecase](i)
+	if err != nil {
+		return nil, err
+	}
+	active, err := do.Invoke[*catalogusecase.ActiveConfigUsecase](i)
+	if err != nil {
+		return nil, err
+	}
+	voice, err := do.Invoke[*agentdemousecase.VoiceUsecase](i)
+	if err != nil {
+		return nil, err
+	}
+	chat, err := do.Invoke[*agentdemousecase.ChatUsecase](i)
+	if err != nil {
+		return nil, err
+	}
+	return devicehttp.NewSocket(uc.Authenticate, func(ctx context.Context, id int64) error {
+		_, err := active.Get(ctx, id)
+		return err
+	}).WithRecognition(voice.RecognizeDeviceOpus).WithReply(voice.ReplyRuntime(chat)), nil
 }
 
 func catalogModule() Module {

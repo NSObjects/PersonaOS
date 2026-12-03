@@ -1,10 +1,6 @@
 name: TTS latency probe (paid)
 
 on:
-  push:
-    paths:
-      - 'internal/modules/agentdemo/voiceconfig/tts_latency_live_test.go'
-      - '.github/workflows/tts-latency.yml'
   workflow_dispatch:
 
 permissions:

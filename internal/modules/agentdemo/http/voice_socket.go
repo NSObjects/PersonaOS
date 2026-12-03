@@ -68,7 +68,7 @@ func (h *VoiceHandler) LiveASR(c *echo.Context) error {
 		writeASREvent(conn, asrSocketEvent{Type: "batch"})
 		return nil
 	}
-	if !writeASREvent(conn, asrSocketEvent{Type: "ready"}) {
+	if !writeASREvent(conn, asrSocketEvent{Type: streamEventReady}) {
 		return nil
 	}
 	input := &socketAudioReader{conn: conn}
@@ -112,6 +112,7 @@ type socketAudioReader struct {
 	total   int
 	ended   bool
 	readErr error
+	onEnd   func()
 }
 
 func (r *socketAudioReader) Read(p []byte) (int, error) {
@@ -136,6 +137,9 @@ func (r *socketAudioReader) readFrame() error {
 	}
 	if kind == websocket.TextMessage && string(data) == "end" {
 		r.ended = true
+		if r.onEnd != nil {
+			r.onEnd()
+		}
 		return io.EOF
 	}
 	if kind != websocket.BinaryMessage || len(data) == 0 || len(data) > maxDemoOpusRequestBytes-r.total {

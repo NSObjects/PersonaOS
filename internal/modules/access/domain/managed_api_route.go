@@ -13,6 +13,8 @@ type ManagedAPIRouteDefinition struct {
 	Permission string
 }
 
+const deviceInstanceGroup = "device_instance"
+
 var managedAPIRouteCatalog = [...]ManagedAPIRouteDefinition{
 	{Method: "POST", Pattern: "/api/auth/logout", Description: "服务端退出当前登录会话", Group: "auth"},
 	{Method: "POST", Pattern: "/api/auth/logout-others", Description: "撤销其他登录会话", Group: "auth"},
@@ -89,6 +91,11 @@ var managedAPIRouteCatalog = [...]ManagedAPIRouteDefinition{
 	{Method: "GET", Pattern: "/api/characters/:id", Description: "角色资源详情", Group: "character", Permission: PermissionCharacterRead},
 	{Method: "PATCH", Pattern: "/api/characters/:id", Description: "更新角色资源", Group: "character", Permission: PermissionCharacterUpdate},
 	{Method: "DELETE", Pattern: "/api/characters/:id", Description: "删除角色资源", Group: "character", Permission: PermissionCharacterDelete},
+	{Method: "GET", Pattern: "/api/device-instances", Description: "设备实例列表", Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceRead},
+	{Method: "GET", Pattern: "/api/device-instances/:id/traces", Description: "设备执行轨迹", Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceRead},
+	{Method: "POST", Pattern: "/api/device-instances", Description: deviceInstanceCreateLabel, Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceCreate},
+	{Method: "POST", Pattern: "/api/device-instances/:id/reissue", Description: "重新签发设备凭证", Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceCreate},
+	{Method: "DELETE", Pattern: "/api/device-instances/:id", Description: deviceInstanceRevokeLabel, Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceDelete},
 	{Method: "GET", Pattern: "/api/device-types", Description: "设备类型列表", Group: "device_type", Permission: PermissionDeviceTypeRead},
 	{Method: "POST", Pattern: "/api/device-types", Description: "创建设备类型", Group: "device_type", Permission: PermissionDeviceTypeCreate},
 	{Method: "GET", Pattern: "/api/device-types/:id", Description: "设备类型详情", Group: "device_type", Permission: PermissionDeviceTypeRead},
@@ -116,6 +123,7 @@ var managedAPIRouteCatalog = [...]ManagedAPIRouteDefinition{
 	{Method: "POST", Pattern: "/api/demo/chat", Description: "基于生效设备配置的 Eino 文字对话", Group: "device_type", Permission: PermissionDeviceTypeRead},
 	{Method: "POST", Pattern: "/api/demo/asr", Description: "Demo 语音识别", Group: "device_type", Permission: PermissionDeviceTypeRead},
 	{Method: "GET", Pattern: "/api/demo/asr/live", Description: "Demo 实时语音识别", Group: "device_type", Permission: PermissionDeviceTypeRead},
+	{Method: "GET", Pattern: "/api/demo/voice/live", Description: "Demo 实时语音对话", Group: "device_type", Permission: PermissionDeviceTypeRead},
 	{Method: "POST", Pattern: "/api/demo/voices/:id/preview", Description: "试听已保存的音色资源", Group: "capability_resource", Permission: PermissionCapabilityResourceRead},
 	{Method: "POST", Pattern: "/api/demo/tts", Description: "Demo 已生效音色语音合成", Group: "device_type", Permission: PermissionDeviceTypeRead},
 	{Method: "GET", Pattern: "/api/device-types/:id/active-config", Description: "读取设备类型已确认的 Demo 配置", Group: "device_type", Permission: PermissionDeviceTypeRead},

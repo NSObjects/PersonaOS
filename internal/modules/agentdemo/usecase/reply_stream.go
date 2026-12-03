@@ -48,15 +48,38 @@ func (t *speechInputTiming) recordSend(text string, at time.Duration, waiting bo
 	}
 }
 
+// ReplyRuntime binds the common Agent dependency for a transport adapter.
+func (u *VoiceUsecase) ReplyRuntime(chat *ChatUsecase) func(context.Context, ChatInput, func(audio.Chunk) error) (ChatOutput, error) {
+	return func(ctx context.Context, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
+		return u.StreamReply(ctx, chat, in, emit)
+	}
+}
+
 // StreamReply forwards Eino text increments to one duplex TTS session and
 // emits its audio in order. Chat and synthesis share the applied snapshot.
 func (u *VoiceUsecase) StreamReply(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
+	if u == nil || chat == nil || emit == nil {
+		return ChatOutput{}, apperr.New(apperr.ErrInternalServer, "demo voice stream is not configured")
+	}
+	voice, release, err := u.Snapshot(ctx)
+	if err != nil {
+		return ChatOutput{}, err
+	}
+	defer release()
+	pinnedChat, err := chat.Snapshot(ctx)
+	if err != nil {
+		return ChatOutput{}, err
+	}
+	return voice.streamReply(ctx, pinnedChat, in, emit)
+}
+
+func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
 	in.spoken = true
 	active, err := chat.activeConfig(ctx, in)
 	if err != nil {
 		return ChatOutput{}, err
 	}
-	if u == nil || u.newSynth == nil || emit == nil {
+	if u.newSynth == nil {
 		return ChatOutput{}, apperr.New(apperr.ErrInternalServer, "demo voice stream is not configured")
 	}
 	if active.Voice == nil || !active.Voice.Enabled {

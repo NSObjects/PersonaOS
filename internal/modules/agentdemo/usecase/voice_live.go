@@ -29,13 +29,23 @@ func (u *VoiceUsecase) RecognizeLiveOpus(ctx context.Context, input io.Reader) (
 
 // RecognizeLiveOpusDetailed includes optional ASR perception metadata.
 func (u *VoiceUsecase) RecognizeLiveOpusDetailed(ctx context.Context, input io.Reader) (SpeechRecognition, error) {
+	return u.recognizeLiveOpus(ctx, input, nil)
+}
+
+func (u *VoiceUsecase) recognizeLiveOpus(ctx context.Context, input io.Reader, interrupt func()) (SpeechRecognition, error) {
 	if !u.SupportsLiveOpus() || ctx == nil || input == nil {
 		return SpeechRecognition{}, apperr.NewBadRequest("live Ogg Opus ASR is unavailable")
 	}
 	runCtx, cancel := context.WithTimeout(ctx, voiceTimeout)
 	defer cancel()
+	if interrupt != nil {
+		defer stopLiveInputOnCancel(runCtx, interrupt)()
+	}
 	pages := &liveOggReader{input: input}
 	first, err := pages.next()
+	if runCtx.Err() != nil {
+		return SpeechRecognition{}, runCtx.Err()
+	}
 	if err != nil {
 		return SpeechRecognition{}, apperr.NewBadRequest("missing or invalid OpusHead")
 	}
@@ -46,9 +56,9 @@ func (u *VoiceUsecase) RecognizeLiveOpusDetailed(ctx context.Context, input io.R
 	if u.asrFormat.SampleRate != 0 {
 		format.SampleRate = u.asrFormat.SampleRate
 	}
-	text, err := u.recognizeStream(runCtx, cancel, format, func(stream asr.Stream) error {
-		return sendLiveOgg(runCtx, stream, pages, first)
-	})
+	text, err := u.recognizeOpusSource(runCtx, cancel, format, recognitionOptions(u.recognizer), func(ctx context.Context, send func([]byte) error) error {
+		return sendLiveOgg(ctx, send, pages, first)
+	}, nil)
 	var empty *asrNoSpeechError
 	if errors.As(err, &empty) {
 		empty.diagnostics.OggBytes = pages.total
@@ -56,6 +66,21 @@ func (u *VoiceUsecase) RecognizeLiveOpusDetailed(ctx context.Context, input io.R
 		empty.diagnostics.OpusGranuleMS = pages.maxGranule / 48
 	}
 	return text, err
+}
+
+// Wait for the cancellation callback if it already started. This avoids
+// touching a transport reader after its handler has returned.
+func stopLiveInputOnCancel(ctx context.Context, interrupt func()) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		interrupt()
+	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
 }
 
 type liveOggReader struct {
@@ -104,8 +129,8 @@ func (r *liveOggReader) next() ([]byte, error) {
 	return page, nil
 }
 
-func sendLiveOgg(ctx context.Context, stream asr.Stream, pages *liveOggReader, first []byte) error {
-	if err := stream.Send(ctx, first); err != nil {
+func sendLiveOgg(ctx context.Context, send func([]byte) error, pages *liveOggReader, first []byte) error {
+	if err := send(first); err != nil {
 		return fmt.Errorf("send live OpusHead: %w", err)
 	}
 	for {
@@ -113,18 +138,43 @@ func sendLiveOgg(ctx context.Context, stream asr.Stream, pages *liveOggReader, f
 			return err
 		}
 		page, err := pages.next()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return err
 		}
-		if err := stream.Send(ctx, page); err != nil {
+		if err := send(page); err != nil {
 			return fmt.Errorf("send live Opus page: %w", err)
 		}
 	}
 	if pages.count < 3 {
 		return apperr.NewBadRequest("missing Opus audio pages")
 	}
-	return stream.CloseSend(ctx)
+	return nil
+}
+
+// OpusPageSource delivers an already paced Ogg Opus stream. The source
+// must propagate send errors and stop when its context is canceled.
+type OpusPageSource func(ctx context.Context, send func([]byte) error) error
+
+// recognizeOpusSource is the common live ASR execution path. The transport
+// supplies container bytes and endpoint signals, not a provider stream.
+func (u *VoiceUsecase) recognizeOpusSource(ctx context.Context, cancel context.CancelFunc, format audio.Format, options asr.Options, source OpusPageSource, onFinal func()) (SpeechRecognition, error) {
+	detail := fmt.Sprintf("Ogg Opus; %dHz; %d channel(s)", format.SampleRate, format.Channels)
+	if caps, ok := u.recognizer.(asr.CapabilityProvider); ok {
+		detail = caps.Capabilities().Provider + "; " + detail
+	}
+	stage := startExecutionStage(ctx, "asr", "Live Opus ASR", detail)
+	result, err := u.recognizeStreamObserved(ctx, cancel, format, options, func(stream asr.Stream) error {
+		if err := source(ctx, func(page []byte) error { return stream.Send(ctx, page) }); err != nil {
+			return err
+		}
+		return stream.CloseSend(ctx)
+	}, onFinal, true)
+	stage.finish(result.Text, err)
+	return result, err
 }

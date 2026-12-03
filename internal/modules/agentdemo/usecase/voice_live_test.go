@@ -1,8 +1,10 @@
 package usecase
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"testing"
 	"time"
@@ -85,5 +87,74 @@ func TestLiveOpusSendsPagesBeforeInputEOF(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+type interruptedCapture struct {
+	*bytes.Reader
+	blocked chan struct{}
+	closed  chan struct{}
+}
+
+func (r *interruptedCapture) Read(p []byte) (int, error) {
+	if r.Len() > 0 {
+		return r.Reader.Read(p)
+	}
+	close(r.blocked)
+	<-r.closed
+	return 0, io.EOF
+}
+
+func (r *interruptedCapture) Close() error {
+	close(r.closed)
+	return nil
+}
+
+type failingLiveRecognizer struct {
+	stream *failingLiveStream
+}
+
+func (r failingLiveRecognizer) OpenStream(context.Context, asr.Config) (asr.Stream, error) {
+	return r.stream, nil
+}
+
+type failingLiveStream struct {
+	fakeRecognitionStream
+	blocked <-chan struct{}
+	cause   error
+}
+
+func (s *failingLiveStream) Recv(ctx context.Context) (asr.Event, error) {
+	select {
+	case <-s.blocked:
+		return asr.Event{}, s.cause
+	case <-ctx.Done():
+		return asr.Event{}, ctx.Err()
+	}
+}
+
+func TestBrowserLiveOpusProviderFailureInterruptsBlockedCapture(t *testing.T) {
+	header := make([]byte, 19)
+	copy(header, "OpusHead")
+	header[8], header[9] = 1, 1
+	binary.LittleEndian.PutUint32(header[12:16], 16000)
+	input := &interruptedCapture{
+		Reader:  bytes.NewReader(makeTestOggPage(header, 0)),
+		blocked: make(chan struct{}),
+		closed:  make(chan struct{}),
+	}
+	cause := errors.New("live provider unavailable")
+	stream := &failingLiveStream{blocked: input.blocked, cause: cause}
+	voice := NewVoiceUsecase(nil, failingLiveRecognizer{stream: stream}, nil, audio.Format{Encoding: audio.EncodingOpus, Channels: 1})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err := voice.RecognizeLiveCaptureDetailed(ctx, input, "ogg")
+	if !errors.Is(err, cause) {
+		t.Fatalf("ASR lost provider cause: %v", err)
+	}
+	select {
+	case <-input.closed:
+	default:
+		t.Fatal("capture was not interrupted")
 	}
 }

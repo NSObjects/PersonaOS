@@ -1,0 +1,99 @@
+// Package xiaozhi implements the device wire contract independently of the Agent.
+package xiaozhi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
+)
+
+// V1 wire parameters for the supported firmware.
+const (
+	Version       = 1
+	Transport     = "websocket"
+	Encoding      = "opus"
+	InputRate     = 16000
+	FrameDuration = 60
+	MaxHelloBytes = 4096
+)
+
+// ErrInvalidHello indicates malformed or incompatible audio negotiation.
+var ErrInvalidHello = errors.New("invalid xiaozhi hello")
+
+// ErrUnsupportedVersion indicates a protocol version other than V1.
+var ErrUnsupportedVersion = errors.New("unsupported xiaozhi protocol version")
+
+// Credentials are taken from the firmware's HTTP upgrade request, never a login cookie.
+type Credentials struct {
+	MAC      string
+	Token    string
+	ClientID string
+}
+
+// ParseCredentials validates the identity headers before WebSocket upgrade.
+func ParseCredentials(h http.Header) (Credentials, error) {
+	mac, err := domain.NormalizeMAC(h.Get("Device-Id"))
+	if err != nil {
+		return Credentials{}, domain.ErrUnauthorized
+	}
+	parts := strings.Fields(h.Get("Authorization"))
+	client := strings.TrimSpace(h.Get("Client-Id"))
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || len(parts[1]) != 43 || client == "" || len(client) > 128 {
+		return Credentials{}, domain.ErrUnauthorized
+	}
+	if h.Get("Protocol-Version") != "1" {
+		return Credentials{}, ErrUnsupportedVersion
+	}
+	return Credentials{MAC: mac, Token: parts[1], ClientID: client}, nil
+}
+
+// AudioParams describes the actual stream format, not a container.
+type AudioParams struct {
+	Format        string `json:"format"`
+	SampleRate    int    `json:"sample_rate"`
+	Channels      int    `json:"channels"`
+	FrameDuration int    `json:"frame_duration"`
+}
+
+// Hello is the shared initial message; unknown optional capabilities are tolerated.
+type Hello struct {
+	Type      string      `json:"type"`
+	Version   int         `json:"version,omitempty"`
+	Transport string      `json:"transport"`
+	SessionID string      `json:"session_id,omitempty"`
+	Audio     AudioParams `json:"audio_params"`
+}
+
+// ParseHello validates the pinned firmware's v1, mono 16kHz, 60ms uplink.
+func ParseHello(data []byte) (Hello, error) {
+	var msg Hello
+	if len(data) == 0 || len(data) > MaxHelloBytes || json.Unmarshal(data, &msg) != nil {
+		return Hello{}, ErrInvalidHello
+	}
+	if msg.Version != Version {
+		return Hello{}, ErrUnsupportedVersion
+	}
+	if msg.Type != "hello" || msg.Transport != Transport || msg.SessionID != "" ||
+		msg.Audio != (AudioParams{Format: Encoding, SampleRate: InputRate, Channels: 1, FrameDuration: FrameDuration}) {
+		return Hello{}, ErrInvalidHello
+	}
+	return msg, nil
+}
+
+// ServerHello announces the actual output format, selected by the server.
+func ServerHello(sessionID string, rate, duration int) (Hello, error) {
+	if sessionID == "" || (rate != 16000 && rate != 24000 && rate != 48000) ||
+		(duration != 20 && duration != 40 && duration != 60) {
+		return Hello{}, ErrInvalidHello
+	}
+	return Hello{
+		Type:      "hello",
+		Version:   Version,
+		Transport: Transport,
+		SessionID: sessionID,
+		Audio:     AudioParams{Format: Encoding, SampleRate: rate, Channels: 1, FrameDuration: duration},
+	}, nil
+}

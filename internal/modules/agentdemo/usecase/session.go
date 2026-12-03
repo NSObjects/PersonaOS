@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
@@ -19,6 +18,7 @@ const (
 	maxSessionEvents        = 256
 	sessionIdleTimeout      = 15 * time.Minute
 	sessionTurnStart        = "turn_start"
+	sessionTurnInput        = "turn_input"
 	sessionTurnDone         = "turn_done"
 	sessionTurnError        = "turn_error"
 	sessionTrace            = "trace"
@@ -89,6 +89,10 @@ func (s *ConversationSessions) Begin(ctx context.Context, in ChatInput) (*Conver
 	if err := validateChatInput(ctx, in); err != nil {
 		return nil, err
 	}
+	return s.reserve(ctx, in)
+}
+
+func (s *ConversationSessions) reserve(ctx context.Context, in ChatInput) (*ConversationTurn, error) {
 	id, err := uuid.Parse(in.SessionID)
 	if err != nil || id == uuid.Nil {
 		return nil, apperr.NewBadRequest("valid conversation session ID required")
@@ -127,6 +131,11 @@ func (s *ConversationSessions) prune() {
 func (s *conversationSession) begin(owner, role int64, in ChatInput) (*ConversationTurn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.beginLocked(owner, role, in)
+}
+
+// beginLocked checks and reserves the conversation while its mutex is held.
+func (s *conversationSession) beginLocked(owner, role int64, in ChatInput) (*ConversationTurn, error) {
 	if s.owner != owner || s.role != role {
 		return nil, apperr.NewNotFound("conversation session")
 	}
@@ -162,6 +171,22 @@ func (s *conversationSession) publish(event SessionEvent) {
 // Run executes the reserved turn once, forwarding native trace events to both
 // the session and any request-local transport observer. Call immediately after Begin.
 func (t *ConversationTurn) Run(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error)) (ChatOutput, error) {
+	return t.run(ctx, run, nil)
+}
+
+// RunWithDelivery commits the exchange only after the transport acknowledges
+// terminal delivery. Delivery runs under the session lock, must be bounded,
+// and must not call back into the conversation.
+func (t *ConversationTurn) RunWithDelivery(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error), deliver func() error) (ChatOutput, error) {
+	return t.run(ctx, run, func(ChatOutput) error {
+		if deliver == nil {
+			return nil
+		}
+		return deliver()
+	})
+}
+
+func (t *ConversationTurn) run(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error), deliver func(ChatOutput) error) (ChatOutput, error) {
 	t.session.mu.Lock()
 	if t.started {
 		t.session.mu.Unlock()
@@ -181,6 +206,13 @@ func (t *ConversationTurn) Run(ctx context.Context, run func(context.Context, Ch
 			outer.emit(event)
 		}
 	})
+	// A transport may already have emitted capture/ASR events. Continue
+	// its invocation numbering so a stage ID cannot collide in its trace.
+	if outer != nil {
+		outer.mu.Lock()
+		observerFrom(ctx).next = outer.next
+		outer.mu.Unlock()
+	}
 	outerReply := replyObserverFrom(ctx)
 	ctx = WithReplyObserver(ctx, func(preview string) {
 		if t.preview(preview) && outerReply != nil {
@@ -195,7 +227,7 @@ func (t *ConversationTurn) Run(ctx context.Context, run func(context.Context, Ch
 	if err == nil {
 		err = ctx.Err()
 	}
-	return out, t.finish(out, err)
+	return out, t.finishWithDelivery(ctx, out, err, deliver)
 }
 
 func (t *ConversationTurn) preview(text string) bool {
@@ -219,20 +251,24 @@ func (t *ConversationTurn) publish(event SessionEvent) bool {
 	return true
 }
 
-func (t *ConversationTurn) finish(out ChatOutput, err error) error {
+func (t *ConversationTurn) finishWithDelivery(ctx context.Context, out ChatOutput, err error, deliver func(ChatOutput) error) error {
 	s := t.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.interrupted {
 		err = context.Canceled
 	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil && deliver != nil {
+		err = deliver(out)
+	}
 	event := SessionEvent{Turn: t.number, Type: sessionTurnError}
 	if err == nil {
 		event.Type = sessionTurnDone
 		event.Reply = &out
-		reply := recentReplyExcerpt(t.input.Message, out.Reply)
-		s.history = append(s.history, Message{Role: string(schema.User), Content: t.input.Message}, Message{Role: string(schema.Assistant), Content: reply})
-		s.history = trimRecentHistory(s.history)
+		s.history = AppendRecentExchange(s.history, t.input.Message, out.Reply)
 	}
 	s.active = false
 	s.cancel = nil

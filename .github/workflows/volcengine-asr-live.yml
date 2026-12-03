@@ -1,14 +1,6 @@
 name: Volcengine browser ASR (paid)
 
 on:
-  push:
-    branches: [test/volcengine-live-asr, feat/turn-speech-perception, codex/117-speech-perception-acceptance]
-    paths:
-      - 'internal/modules/agentdemo/http/volcengine_asr_live_test.go'
-      - 'internal/modules/agentdemo/**'
-      - '.github/workflows/volcengine-asr-live.yml'
-      - 'go.mod'
-      - 'go.sum'
   workflow_dispatch:
 
 permissions:
