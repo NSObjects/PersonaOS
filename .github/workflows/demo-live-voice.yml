@@ -2,6 +2,12 @@ name: Demo live voice (paid)
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Acceptance target
+        type: choice
+        options: [device, web]
+        default: device
 
 permissions:
   contents: read
@@ -12,6 +18,7 @@ concurrency:
 
 jobs:
   live:
+    if: inputs.target == 'web'
     name: Real Aliyun Opus / Eino / memory
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -172,3 +179,82 @@ jobs:
             jq -Rrc 'fromjson? | select((.message == "API internal error" and ((.path // "") | startswith("/api/demo/"))) or .message == "demo voice stream failed" or .message == "demo execution diagnostic" or .message == "demo memory lookup skipped" or .message == "demo memory background job failed") | {request_id, path, detail, error, execution_failure, error_type}' /tmp/personaos-live.log
           fi
           echo "Live voice NOT VALIDATED. See the failed step and request ID." >> "$GITHUB_STEP_SUMMARY"
+
+  device:
+    if: inputs.target != 'web'
+    name: Real device Opus / Eino / Seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: personaos_ci
+          MYSQL_USER: ci_user
+          MYSQL_PASSWORD: ci-test-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pci-root-only --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Prepare minimal test client
+        run: |
+          python3 -m py_compile tests/e2e/device_live.py
+          python3 -m venv "$RUNNER_TEMP/device-client"
+          "$RUNNER_TEMP/device-client/bin/pip" install --disable-pip-version-check websocket-client==1.8.0
+          if ! ldconfig -p | grep 'libopus.so.0' >/dev/null; then
+            sudo apt-get install -y libopus0
+          fi
+      - name: Build PersonaOS
+        run: go build -o /tmp/personaos-device-live .
+      - name: Verify the real device voice path
+        env:
+          ECHO_ADMIN_MYSQL_PASSWORD: ci-test-only
+          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
+          VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
+        run: |
+          set -euo pipefail
+          for name in PERSONAOS_LLM_API_KEY VOLCENGINE_API_KEY VOLCENGINE_TTS_VOICE; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing existing repository secret or variable: $name"
+              exit 1
+            fi
+          done
+          env -u PERSONAOS_LLM_API_KEY -u VOLCENGINE_API_KEY -u VOLCENGINE_TTS_VOICE \
+            /tmp/personaos-device-live --config configs/config.ci.toml >/tmp/personaos-device-live.log 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:9322/api/health >/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              echo "::error::PersonaOS exited during startup"
+              exit 1
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          curl --fail --silent --show-error \
+            -H 'Content-Type: application/json' \
+            --data '{"username":"ciadmin","display_name":"CI Admin","password":"ci-administrator-only","site_name":"Device CI"}' \
+            http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
+          "$RUNNER_TEMP/device-client/bin/python" -u tests/e2e/device_live.py | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report safe device diagnostics
+        if: always()
+        run: |
+          if [ -f /tmp/personaos-device-live.log ]; then
+            jq -Rrc 'fromjson? | select(.message == "device voice execution") | {device_session_id,turn,stage,duration_ms,first_downlink_ms,downlink_packets,execution_failure}' /tmp/personaos-device-live.log | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
