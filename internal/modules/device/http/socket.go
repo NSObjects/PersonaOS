@@ -22,6 +22,7 @@ const handshakeTimeout = 5 * time.Second
 type SocketHandler struct {
 	authenticate func(context.Context, string, string) (domain.Instance, error)
 	checkConfig  func(context.Context, int64) error
+	recognize    deviceRecognizer
 }
 
 // NewSocket constructs the hardware connection boundary.
@@ -29,13 +30,18 @@ func NewSocket(authenticate func(context.Context, string, string) (domain.Instan
 	return &SocketHandler{authenticate: authenticate, checkConfig: checkConfig}
 }
 
+// WithRecognition connects the shared speech runtime before route registration.
+func (h *SocketHandler) WithRecognition(recognize deviceRecognizer) *SocketHandler {
+	h.recognize = recognize
+	return h
+}
+
 // RegisterSocket mounts the separately authenticated device endpoint.
 func RegisterSocket(group *echo.Group, h *SocketHandler) {
 	group.GET("/device/ws", h.Connect)
 }
 
-// Connect negotiates firmware V1. Until the voice runtime is wired, the
-// connection explicitly closes with a service-unavailable WebSocket status.
+// Connect authenticates the hardware and negotiates firmware V1.
 func (h *SocketHandler) Connect(c *echo.Context) error {
 	if h == nil || h.authenticate == nil || h.checkConfig == nil {
 		return apperr.New(apperr.ErrInternalServer, "device socket unavailable")
@@ -73,34 +79,47 @@ func (h *SocketHandler) Connect(c *echo.Context) error {
 			log.Debug().Err(err).Msg("close device socket")
 		}
 	}()
-	negotiate(conn)
+	h.serve(req.Context(), conn)
 	return nil
 }
 
-func negotiate(conn *websocket.Conn) {
+func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn) {
+	sessionID := negotiate(conn)
+	if sessionID == "" {
+		return
+	}
+	if h.recognize == nil {
+		closeDeviceSocket(conn, websocket.CloseTryAgainLater, "voice runtime not connected")
+		return
+	}
+	session := deviceCaptureSession{conn: conn, sessionID: sessionID, recognize: h.recognize}
+	session.run(ctx)
+}
+
+func negotiate(conn *websocket.Conn) string {
 	conn.SetReadLimit(xiaozhi.MaxHelloBytes)
 	if err := conn.SetReadDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return
+		return ""
 	}
 	kind, data, err := conn.ReadMessage()
 	if err != nil {
-		return
+		return ""
 	}
 	if _, err := xiaozhi.ParseHello(data); kind != websocket.TextMessage || err != nil {
 		closeDeviceSocket(conn, websocket.ClosePolicyViolation, "invalid device hello")
-		return
+		return ""
 	}
 	reply, err := xiaozhi.ServerHello(uuid.NewString(), 24000, 60)
 	if err != nil {
-		return
+		return ""
 	}
 	if err := conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return
+		return ""
 	}
 	if err := conn.WriteJSON(reply); err != nil {
-		return
+		return ""
 	}
-	closeDeviceSocket(conn, websocket.CloseTryAgainLater, "voice runtime not connected")
+	return reply.SessionID
 }
 
 func closeDeviceSocket(conn *websocket.Conn, code int, reason string) {
