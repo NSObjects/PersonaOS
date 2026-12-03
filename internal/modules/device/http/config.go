@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	deviceConfigPath = "/device/config"
-	deviceWSPath     = "/device/ws"
+	deviceConfigPath    = "/device/config"
+	deviceWSPath        = "/device/ws"
+	cacheControlHeader  = "Cache-Control"
+	cacheControlNoStore = "no-store"
 )
 
 type connectionConfig struct {
@@ -42,7 +44,7 @@ func (h *SocketHandler) WithConnectionURL(raw string) error {
 // credential issuer. Omitted token preserves the physically provisioned NVS
 // websocket.token; omitted mqtt selects WebSocket on the existing firmware.
 func (h *SocketHandler) ConnectionConfig(c *echo.Context) error {
-	c.Response().Header().Set("Cache-Control", "no-store")
+	c.Response().Header().Set(cacheControlHeader, cacheControlNoStore)
 	if h.connectionURL == "" {
 		return c.NoContent(http.StatusServiceUnavailable)
 	}
