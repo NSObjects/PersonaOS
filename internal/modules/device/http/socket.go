@@ -20,10 +20,11 @@ const handshakeTimeout = 5 * time.Second
 
 // SocketHandler authenticates the hardware independently of administrator sessions.
 type SocketHandler struct {
-	authenticate func(context.Context, string, string) (domain.Instance, error)
-	checkConfig  func(context.Context, int64) error
-	recognize    deviceRecognizer
-	reply        deviceReply
+	authenticate  func(context.Context, string, string) (domain.Instance, error)
+	checkConfig   func(context.Context, int64) error
+	recognize     deviceRecognizer
+	reply         deviceReply
+	connectionURL string
 }
 
 // NewSocket constructs the hardware connection boundary.
@@ -45,7 +46,9 @@ func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
 
 // RegisterSocket mounts the separately authenticated device endpoint.
 func RegisterSocket(group *echo.Group, h *SocketHandler) {
-	group.GET("/device/ws", h.Connect)
+	group.GET(deviceWSPath, h.Connect)
+	group.GET(deviceConfigPath, h.ConnectionConfig)
+	group.POST(deviceConfigPath, h.ConnectionConfig)
 }
 
 // Connect authenticates the hardware and negotiates firmware V1.
