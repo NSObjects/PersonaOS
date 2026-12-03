@@ -24,7 +24,11 @@ func (u *VoiceUsecase) RecognizeLiveCapture(ctx context.Context, input io.ReadCl
 func (u *VoiceUsecase) RecognizeLiveCaptureDetailed(ctx context.Context, input io.ReadCloser, format string) (SpeechRecognition, error) {
 	switch format {
 	case "ogg":
-		return u.RecognizeLiveOpusDetailed(ctx, input)
+		return u.recognizeLiveOpus(ctx, input, func() {
+			if err := input.Close(); err != nil {
+				log.Debug().Err(err).Msg("interrupt live Ogg input")
+			}
+		})
 	case "webm":
 		return u.recognizeLiveWebM(ctx, input)
 	default:
