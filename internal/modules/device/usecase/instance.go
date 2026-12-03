@@ -16,6 +16,7 @@ type Store interface {
 	FindByMAC(context.Context, string) (domain.Instance, error)
 	List(context.Context) ([]domain.Instance, error)
 	Revoke(context.Context, int64) error
+	Reissue(context.Context, int64, int64, [sha256.Size]byte) (domain.Instance, error)
 }
 
 // TypeValidator verifies that the target type is available for provisioning.
@@ -55,6 +56,27 @@ func (u *Usecase) Provision(ctx context.Context, deviceTypeID int64, mac string)
 		return Provisioned{}, err
 	}
 	device, err := u.store.Create(ctx, domain.Instance{MAC: mac, DeviceTypeID: deviceTypeID, Enabled: true, TokenHash: hash})
+	if err != nil {
+		return Provisioned{}, err
+	}
+	device.TokenHash = [sha256.Size]byte{}
+	return Provisioned{Device: device, Token: token}, nil
+}
+
+// Reissue provisions a fresh credential and binding for a previously revoked
+// instance. Active devices must be revoked first.
+func (u *Usecase) Reissue(ctx context.Context, id, deviceTypeID int64) (Provisioned, error) {
+	if id <= 0 || deviceTypeID <= 0 {
+		return Provisioned{}, apperr.NewBadRequest("invalid device or device type id")
+	}
+	if err := u.validate(ctx, deviceTypeID); err != nil {
+		return Provisioned{}, err
+	}
+	token, hash, err := domain.NewCredential()
+	if err != nil {
+		return Provisioned{}, err
+	}
+	device, err := u.store.Reissue(ctx, id, deviceTypeID, hash)
 	if err != nil {
 		return Provisioned{}, err
 	}
