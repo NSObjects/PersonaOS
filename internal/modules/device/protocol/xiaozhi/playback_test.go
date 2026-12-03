@@ -74,3 +74,39 @@ func TestPlaybackRejectsInvalidOutput(t *testing.T) {
 		t.Fatal("accepted truncated Ogg stream")
 	}
 }
+
+func TestPlaybackAcceptsCompleteChainedStreams(t *testing.T) {
+	first := makePlaybackFixture(t, []byte{0x98, 1})
+	second := makePlaybackFixture(t, []byte{0x98, 2})
+	data := append(bytes.Clone(first), second...)
+	var playback Playback
+	count := 0
+	for i := 0; i < len(data); i += 13 {
+		if err := playback.Write(data[i:min(i+13, len(data))], func(packet []byte) error {
+			want := byte(1)
+			if count >= 3 {
+				want = 2
+			}
+			if !bytes.Equal(packet, []byte{0x98, want}) {
+				t.Fatalf("unexpected chained packet: %x", packet)
+			}
+			count++
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := playback.Finish(); err != nil || count != 6 {
+		t.Fatalf("chained stream packets=%d, error=%v", count, err)
+	}
+}
+
+func TestPlaybackRejectsChainWithoutPriorEOS(t *testing.T) {
+	first := makePlaybackFixture(t, []byte{0x98, 1})
+	second := makePlaybackFixture(t, []byte{0x98, 2})
+	data := append(bytes.Clone(first[:len(first)-27]), second...)
+	var playback Playback
+	if err := playback.Write(data, func([]byte) error { return nil }); err == nil {
+		t.Fatal("accepted a new logical stream before prior EOS")
+	}
+}
