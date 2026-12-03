@@ -24,12 +24,12 @@ func TestDeviceCaptureModes(t *testing.T) {
 		t.Run(string(mode), func(t *testing.T) {
 			conn := captureTestConn(t, simulateRecognition)
 			sid := readFirmwareHello(t, conn)
-			sendCaptureControl(t, conn, sid, "start", mode)
+			sendCaptureControl(t, conn, sid, deviceStartState, mode)
 			if err := conn.WriteMessage(websocket.BinaryMessage, []byte{0x18, 1, 2}); err != nil {
 				t.Fatal(err)
 			}
 			if mode == xiaozhi.ModeManual {
-				sendCaptureControl(t, conn, sid, "stop", "")
+				sendCaptureControl(t, conn, sid, deviceStopState, "")
 			}
 			var reply struct {
 				SessionID string `json:"session_id"`
@@ -39,7 +39,7 @@ func TestDeviceCaptureModes(t *testing.T) {
 			if err := conn.ReadJSON(&reply); err != nil {
 				t.Fatal(err)
 			}
-			if reply.SessionID != sid || reply.Type != "stt" || reply.Text != "识别完成" {
+			if reply.SessionID != sid || reply.Type != sttMessage || reply.Text != "识别完成" {
 				t.Fatalf("unexpected recognition message: %+v", reply)
 			}
 			if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseTryAgainLater) {
