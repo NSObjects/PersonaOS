@@ -27,6 +27,7 @@ type SocketHandler struct {
 	checkConfig  func(context.Context, int64) error
 	recognize    deviceRecognizer
 	reply        deviceReply
+	connections  connectionRegistry
 }
 
 // NewSocket constructs the hardware connection boundary.
@@ -74,6 +75,10 @@ func (h *SocketHandler) Connect(c *echo.Context) error {
 	if err := h.checkConfig(req.Context(), device.DeviceTypeID); err != nil {
 		return err
 	}
+	if err := h.connections.acquire(device.ID); err != nil {
+		return err
+	}
+	defer h.connections.release(device.ID)
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: handshakeTimeout,
 		CheckOrigin: func(r *http.Request) bool {
@@ -89,11 +94,11 @@ func (h *SocketHandler) Connect(c *echo.Context) error {
 			log.Debug().Err(err).Msg("close device socket")
 		}
 	}()
-	h.serve(req.Context(), conn, device.DeviceTypeID)
+	h.serve(req.Context(), conn, device, credentials)
 	return nil
 }
 
-func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, deviceTypeID int64) {
+func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials) {
 	sessionID := negotiate(conn)
 	if sessionID == "" {
 		return
@@ -102,7 +107,20 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, deviceT
 		closeDeviceSocket(conn, websocket.CloseTryAgainLater, "voice runtime not connected")
 		return
 	}
-	session := deviceCaptureSession{conn: conn, sessionID: sessionID, deviceTypeID: deviceTypeID, recognize: h.recognize, reply: h.reply}
+	session := deviceCaptureSession{
+		conn: conn, sessionID: sessionID, deviceTypeID: device.DeviceTypeID,
+		recognize: h.recognize, reply: h.reply,
+		authorize: func(ctx context.Context) error {
+			current, err := h.authenticate(ctx, credentials.MAC, credentials.Token)
+			if err != nil {
+				return err
+			}
+			if current.ID != device.ID || current.DeviceTypeID != device.DeviceTypeID {
+				return apperr.NewUnauthorized()
+			}
+			return h.checkConfig(ctx, current.DeviceTypeID)
+		},
+	}
 	session.run(ctx)
 }
 
