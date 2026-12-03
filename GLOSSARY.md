@@ -52,6 +52,10 @@ _Avoid_: Managed API Route, Bootstrap API Route
 A registered administration entry route for probing or establishing **Installation State** or creating a **Login Session** before managed route authorization can apply.
 _Avoid_: Public route, System API Route
 
+**Device API Route**:
+A hardware connection endpoint that authenticates a **Device Instance** using its own credential.
+_Avoid_: Public route, Managed API Route
+
 **Managed API Route**:
 A registered administration business route represented by HTTP method and Echo route pattern in the **Managed API Route Catalog**.
 _Avoid_: Raw URL, System API Route, Bootstrap API Route
@@ -86,21 +90,21 @@ _Avoid_: System route list, bootstrap route list, every HTTP endpoint
 - **Installation State** is the source of truth for whether **System First Initialization** is still allowed.
 - **System First Initialization** may be retried until **Installation State** records completion.
 - **Administration Authorization** governs administration features, not arbitrary business-domain data ownership.
-- Every registered `/api` route is exactly one **System API Route**, **Bootstrap API Route**, or **Managed API Route**.
+- Every registered `/api` route is exactly one **System API Route**, **Bootstrap API Route**, **Device API Route**, or **Managed API Route**.
 - Health, info, readiness, and capability routes are **System API Routes**.
 - Setup state, setup submission, and login routes are **Bootstrap API Routes**.
 - The **Managed API Route Catalog** contains **Managed API Routes** only.
 - The identity and metadata of every **Managed API Route** are deployment-owned and cannot be created, changed, or deleted by an **Administrator** at runtime.
 - An **Administrator** may inspect the **Managed API Route Catalog** and manage role grants for its routes.
 - New, changed, and retired **Managed API Routes** enter runtime catalog state through explicit access-owned authorization upgrade work.
-- Boot identifies **System API Routes** and **Bootstrap API Routes** by exact HTTP method and registered Echo route pattern; every other registered `/api` route is a **Managed API Route**.
+- Boot identifies **System API Routes**, **Bootstrap API Routes**, and **Device API Routes** by exact HTTP method and registered Echo route pattern. Other registered `/api` routes are **Managed API Routes**.
 - Route exemptions never use path-only, prefix, or wildcard matching.
 - `OPTIONS` preflight and unmatched requests are not registered API routes and are outside this classification.
 - Route classification does not determine pre-initialization reachability; **Installation State** rules decide that separately.
-- Route exposure policy belongs to the composition root, so boot owns which system and bootstrap routes are outside the **Managed API Route Catalog**.
-- **System API Route** and **Bootstrap API Route** identities are declared once in the composition root; middleware exemptions are derived from that single declaration.
+- Route exposure policy belongs to the composition root, so boot owns which system, bootstrap, and device routes are outside the **Managed API Route Catalog**.
+- **System API Route**, **Bootstrap API Route**, and **Device API Route** identities are declared once in the composition root; middleware exemptions are derived from that single declaration.
 - At test time, registered **Managed API Routes** and the access-owned catalog definition must match exactly; missing, stale, duplicate, or wrongly classified routes are contract failures.
-- A runtime with any registered **Managed API Route** must not complete assembly without **Route Authorization**; a runtime containing only **System API Routes** and **Bootstrap API Routes** does not require it.
+- A runtime with any registered **Managed API Route** must not complete assembly without **Route Authorization**; other route classes have their own access rules.
 - Runtime **Route Authorization** must reject non-exempt routes that have no matching **Managed API Route** entry.
 - Process startup must not require a populated database route catalog because **System First Initialization** creates the administration baseline after startup.
 - The **Managed API Route Catalog** data belongs to Administration Authorization, so access owns the catalog content.
@@ -121,10 +125,10 @@ _Avoid_: System route list, bootstrap route list, every HTTP endpoint
 - "permission system" was used to mean both administration feature authorization and generic business-data authorization; resolved: the current target is **Administration Authorization** only.
 
 
-## PersonaOS product catalog (D1)
+## PersonaOS product catalog
 
 **Character**: Reusable role identity and persona; not an authorization role. One Character can be used by multiple Device Types.
 
-**Device Type**: Product model such as A3 or A4 that references one Character and declares physical I/O capabilities. Tool and Skill permission configuration comes later.
+**Device Type**: Product model such as A3 or A4 that references one **Character**, declares physical I/O capabilities, and has its own capability configuration.
 
-**Device Instance**: An actual connected board/figurine; distinct from Device Type and not yet modeled in D1.
+**Device Instance**: A provisioned board or figurine with an individual credential and a binding to one **Device Type**.

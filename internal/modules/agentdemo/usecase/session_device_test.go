@@ -85,6 +85,50 @@ func TestDeviceConversationWaitsForCanceledPredecessor(t *testing.T) {
 	}
 }
 
+type gatedReservationContext struct {
+	context.Context
+	checked chan struct{}
+	release chan struct{}
+}
+
+func (c gatedReservationContext) Err() error {
+	close(c.checked)
+	<-c.release
+	return c.Context.Err()
+}
+
+func TestDeviceConversationSerializesReservations(t *testing.T) {
+	conversation := NewDeviceConversation(uuid.NewString(), 9)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := gatedReservationContext{Context: ctx, checked: make(chan struct{}), release: make(chan struct{})}
+	firstResult := make(chan error, 1)
+	secondResult := make(chan error, 1)
+	go func() {
+		_, err := conversation.BeginVoice(first)
+		firstResult <- err
+	}()
+	<-first.checked
+	go func() {
+		_, err := conversation.BeginVoice(ctx)
+		secondResult <- err
+	}()
+	select {
+	case err := <-secondResult:
+		close(first.release)
+		t.Fatalf("replacement reservation returned early: got %v, want it to wait (initial reservation: %v)", err, <-firstResult)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(first.release)
+	if err := <-firstResult; err != nil {
+		t.Fatalf("initial reservation: got %v, want success", err)
+	}
+	cancel()
+	if err := <-secondResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("replacement reservation: got %v, want cancellation", err)
+	}
+}
+
 func TestConversationContinuesCaptureTraceIDs(t *testing.T) {
 	var events []ExecutionEvent
 	ctx := WithExecutionObserver(t.Context(), func(event ExecutionEvent) {

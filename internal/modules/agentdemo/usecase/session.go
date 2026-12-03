@@ -131,6 +131,11 @@ func (s *ConversationSessions) prune() {
 func (s *conversationSession) begin(owner, role int64, in ChatInput) (*ConversationTurn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.beginLocked(owner, role, in)
+}
+
+// beginLocked checks and reserves the conversation while its mutex is held.
+func (s *conversationSession) beginLocked(owner, role int64, in ChatInput) (*ConversationTurn, error) {
 	if s.owner != owner || s.role != role {
 		return nil, apperr.NewNotFound("conversation session")
 	}

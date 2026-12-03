@@ -50,15 +50,19 @@ func (d *DeviceConversation) BeginVoice(ctx context.Context) (*ConversationTurn,
 func (d *DeviceConversation) reserve(ctx context.Context, in ChatInput) (*ConversationTurn, error) {
 	for {
 		d.session.mu.Lock()
-		active, done := d.session.active, d.session.done
-		d.session.mu.Unlock()
-		if !active {
-			// Only the connection's active generation may reach this point.
+		if !d.session.active {
+			// Recheck cancellation before reserving so a stopped generation
+			// cannot claim the session after a competing turn has reserved it.
 			if err := ctx.Err(); err != nil {
+				d.session.mu.Unlock()
 				return nil, err
 			}
-			return d.session.begin(0, 0, in)
+			turn, err := d.session.beginLocked(0, 0, in)
+			d.session.mu.Unlock()
+			return turn, err
 		}
+		done := d.session.done
+		d.session.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

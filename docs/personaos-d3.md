@@ -24,7 +24,7 @@
 - `GET /api/device-types/:id/active-config`：读取已生效快照，受 `device_type:read` 管理权限保护。
 - `PUT /api/device-types/:id/active-config`：应用当前草稿，受 `device_type:update` 管理权限及操作审计保护。
 
-这两个端点是后台管理接口，不作为未经认证的硬件公共接口。实体设备的身份验证与实例绑定仍需要在真实设备接入时实现。
+这两个端点用于后台管理。实体设备通过独立凭证连接 `GET /api/device/ws`，服务端根据设备实例绑定的型号加载已生效快照。详见[硬件协议基线](personaos-xiaozhi-protocol.md)。
 
 对于已初始化的数据库，先备份，再执行 `go run . upgrade-access-authorization --config configs/config.toml` 同步新受管 API 的授权记录。
 

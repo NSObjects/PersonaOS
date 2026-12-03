@@ -1,6 +1,7 @@
 """Paid acceptance for the device and browser WebSocket endpoints."""
 
 import base64
+from contextlib import closing
 import ctypes as C
 import ctypes.util
 import json
@@ -286,6 +287,10 @@ def main():
     try:
         turn(ws, sid, codec, samples, "manual")
         await_trace(instance["id"], sid, 1, False)
+        # Firmware can send buffered wake audio before detect and auto start.
+        with closing(codec.capture(samples)) as wake_audio:
+            ws.send_binary(next(wake_audio))
+        control(ws, sid, "listen", state="detect", text="你好小智")
         turn(ws, sid, codec, samples, "auto", abort=True)
         await_trace(instance["id"], sid, 2, True)
         other, other_sid = open_device(second)
