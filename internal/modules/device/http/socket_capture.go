@@ -196,7 +196,7 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 	go func() {
 		defer s.workers.Done()
 		defer func() { <-s.slots }()
-		defer func() { s.turns.Finish(turn) }
+		defer func() { s.turns.Finish(turn) }()
 		var onFinal func()
 		if mode == xiaozhi.ModeAuto {
 			onFinal = func() { close(input.final) }
