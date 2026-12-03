@@ -13,7 +13,7 @@
 
 ## 配置和认证
 
-固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。仅复用配置发现，不实现 OTA 升级。连接地址由设备保存，服务端只监听固定路由，不生成或配置自己的公网 URL。
+固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。PersonaOS 不实现 OTA 配置发现、激活或升级。连接地址由设备保存，服务端只监听固定路由，不生成或配置自己的公网 URL。
 
 握手发送 Authorization: Bearer token、Protocol-Version、Device-Id (MAC)、Client-Id (UUID)。Client-Id 可能随 NVS 擦除而变化。MAC 和 UUID 都不是秘密，不得仅凭它们下发有效凭证。后台实例数字 ID 不应要求固件新增同名 header。独立凭证和 MAC 映射由后端校验；不得使用管理员身份模拟硬件身份。
 
@@ -42,23 +42,17 @@
 
 保留现有 Eino、go-speech、后台角色和型号配置，适配 transport，不新增第二套 Agent。设备会话及记忆与管理员隔离。模拟器按真实固件消息顺序测试认证、hello、manual/auto、音频、取消和重连；真实设备验证另记录。设备 MCP 与 Agent MCP 是不同边界，当前不引入 Agent MCP；设备动作如需 MCP 仅在 #119 评估协议桥接。
 
-## Demo 实机预配（不包含固件升级）
+## Demo 实机接入
 
-服务端直接监听既有 HTTP 服务上的 `/api/device/ws`，不需要单独的 WebSocket 端口、地址配置或环境变量。设备侧保存实际可达的连接地址；公网部署通过现有 HTTPS 反向代理提供 WSS。
+PersonaOS 只监听现有 HTTP 服务的 `GET /api/device/ws`，不配置自己的公网 WebSocket URL，不提供 OTA 路由或要求额外环境变量。
 
-固件启动仍需要 OTA 配置查询，以选择 WebSocket 而不是 MQTT。将设备的 OTA URL 指向本服务的 `/api/device/config`。GET/POST 均返回固件原生 JSON：
+固件继续使用原生 OTA 流程。编译阶段通过 `CONFIG_OTA_URL` 设置 OTA 服务地址；启动时由该 OTA 服务提供 `websocket.url`、`websocket.version` 和安全预配的设备凭证（或保留 NVS 中的 `websocket.token`），不返回 mqtt 对象。OTA 地址与 WebSocket 地址是两个不同的地址，WebSocket 地址指向实际部署的 PersonaOS 固定路由。公网部署使用 HTTPS/WSS。
 
-```json
-{"websocket":{"version":1}}
-```
+1. 后台应用设备类型的角色与音色配置。
+2. 创建设备实例，录入真实 MAC 并保存一次性展示的独立 token。
+3. 将连接地址及凭证通过现有 OTA/安全预配流程提供给固件。不得仅凭 MAC 签发或查询 token。
+4. 固件连接 PersonaOS 后完成认证和语音会话。
 
-依据固件 `ota.cc` 的设置更新逻辑，未返回的 `websocket.url` 和 `websocket.token` 保留 NVS 原值；省略 mqtt 选择 WebSocket。服务端不下发地址或凭证、不信任请求 Host，也不实现 OTA 升级。
-
-1. 在后台确认设备类型并应用角色与音色配置。
-2. 在设备实例管理录入实际 MAC，选择对应设备类型，保存一次性展示的独立 token。
-3. 通过受控的本地硬件配置操作将连接地址和 token 写入 NVS `websocket` namespace 的 `url`、`token` 字符串键。实际写入工具取决于板卡的分区表、现有 NVS 和烧录方式；不要用只含 token 的分区镜像覆盖现有 Wi-Fi、UUID 或其他设置。不要把 token 提交进源码、日志或 OTA URL。
-4. 将固件 `wifi.ota_url` 指向本服务配置入口，启动后读取协议版本，使用已预配的 URL 和 token 握手。公网部署确认连接为 WSS。
-
-物理预配操作仍需在开发板验证；没有实现远程配对或自动签发凭证。已初始化的 PersonaOS 环境需要执行项目现有的 access authorization upgrade，确保新增设备实例菜单与 API 权限同步。
+当前尚未验收具体 OTA/预配流程及真实硬件连接；PersonaOS 不负责其实现。已初始化的 PersonaOS 环境需执行项目现有 access authorization upgrade 同步设备实例菜单及权限。
 
 当前下行按 24kHz 解码、20ms 包发送。真实 Seed-TTS 连续合成探针已收到 111 个 20ms 包（2220ms），首次 Flush 探针失败；增加在完整 EOS/BOS 边界接受后续 Ogg 逻辑流的兼容处理后，真实探针两项均通过：连续合成 111 包（2220ms），Flush 合成 122 包（2440ms）。见 [真实探针运行 #47047683374](https://github.com/NSObjects/PersonaOS/actions/runs/47047683374)。本次未验证克隆音色。相关 CI 为 Device Seed playback (paid)，不在普通单元测试中调用付费服务。真实 ESP32 解码、流切换和尾音仍需独立验收。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作仍在后续范围。
