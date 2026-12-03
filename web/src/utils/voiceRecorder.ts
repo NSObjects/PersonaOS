@@ -1,6 +1,6 @@
 // Capture Opus natively. The server accepts Ogg Opus or WebM/Opus,
 // remuxing WebM without re-encoding before sending to go-speech.
-import { watchSileroSpeech } from './sileroVad';
+import { type SpeechEndTiming, watchSileroSpeech } from './sileroVad';
 
 const opusTypes = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus'];
 const maxRecordingBytes = 1 << 20;
@@ -20,7 +20,7 @@ export type RecordingSession = {
 export async function startOpusRecording(
   signal?: AbortSignal,
   beforeStart?: (mime: string) => Promise<((chunk: Blob) => void) | undefined>,
-  onSpeechEnd?: () => void,
+  onSpeechEnd?: (timing: SpeechEndTiming) => void,
   sharedMicrophone?: MediaStream,
   onEndpointStatus?: (status: EndpointStatus) => void,
 ): Promise<RecordingSession> {
@@ -116,8 +116,8 @@ export async function startOpusRecording(
         // Manual stop remains available if local inference fails.
         void watchSileroSpeech(microphone, {
           onReady: () => report('ready'),
-          onEnd: () => {
-            if (!released && !stopping && !canceled) onSpeechEnd();
+          onEnd: (timing) => {
+            if (!released && !stopping && !canceled) onSpeechEnd(timing);
           },
         }).then((cleanup) => {
           if (released || stopping || canceled) cleanup();

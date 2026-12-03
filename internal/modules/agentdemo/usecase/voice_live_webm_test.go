@@ -26,7 +26,9 @@ func TestLiveWebMRemux(t *testing.T) {
 		t.Fatal(err)
 	}
 	stream := &fakeRecognitionStream{events: []asr.Event{{Type: asr.EventFinal, Text: "test transcript"}}}
-	voice := NewVoiceUsecase(nil, &fakeRecognizer{stream: stream, want: audio.EncodingOpus},
+	// With no provider override the ASR input inherits the fixture's
+	// 48 kHz OpusHead after remuxing.
+	voice := NewVoiceUsecase(nil, &fakeRecognizer{stream: stream, want: audio.EncodingOpus, wantRate: 48000},
 		nil, audio.Format{Encoding: audio.EncodingOpus, Channels: 1})
 	got, err := voice.RecognizeLiveCapture(ctx, io.NopCloser(bytes.NewReader(webm)), "webm")
 	if err != nil || got != "test transcript" || !stream.ended || stream.sent == 0 {
