@@ -16,6 +16,7 @@ import (
 	audithttp "github.com/NSObjects/PersonaOS/internal/modules/audit/http"
 	authhttp "github.com/NSObjects/PersonaOS/internal/modules/auth/http"
 	cataloghttp "github.com/NSObjects/PersonaOS/internal/modules/catalog/http"
+	devicehttp "github.com/NSObjects/PersonaOS/internal/modules/device/http"
 	filehttp "github.com/NSObjects/PersonaOS/internal/modules/fileasset/http"
 	identityhttp "github.com/NSObjects/PersonaOS/internal/modules/identity/http"
 	"github.com/NSObjects/PersonaOS/internal/modules/providerconfig"
@@ -132,6 +133,7 @@ func TestBusinessRouteManifestMatchesManagedAPIRouteCatalog(t *testing.T) {
 	do.ProvideValue(injector, &cataloghttp.DraftHandler{})
 	do.ProvideValue(injector, &cataloghttp.ResourceHandler{})
 	do.ProvideValue(injector, &cataloghttp.ActiveConfigHandler{})
+	do.ProvideValue(injector, &devicehttp.Handler{})
 	do.ProvideValue(injector, &agentdemohttp.Handler{})
 	do.ProvideValue(injector, &agentdemohttp.VoiceHandler{})
 
