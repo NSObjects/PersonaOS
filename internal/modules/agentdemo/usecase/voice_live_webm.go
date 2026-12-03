@@ -60,7 +60,7 @@ func (u *VoiceUsecase) recognizeLiveWebM(ctx context.Context, input io.ReadClose
 		}
 	})
 	defer stop()
-	text, err := u.RecognizeLiveOpusDetailed(runCtx, output)
+	text, err := u.recognizeLiveOpus(runCtx, output, cancel)
 	if err != nil {
 		cancel()
 	}

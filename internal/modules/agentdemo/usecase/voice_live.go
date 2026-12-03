@@ -38,8 +38,14 @@ func (u *VoiceUsecase) recognizeLiveOpus(ctx context.Context, input io.Reader, i
 	}
 	runCtx, cancel := context.WithTimeout(ctx, voiceTimeout)
 	defer cancel()
+	if interrupt != nil {
+		defer stopLiveInputOnCancel(runCtx, interrupt)()
+	}
 	pages := &liveOggReader{input: input}
 	first, err := pages.next()
+	if runCtx.Err() != nil {
+		return SpeechRecognition{}, runCtx.Err()
+	}
 	if err != nil {
 		return SpeechRecognition{}, apperr.NewBadRequest("missing or invalid OpusHead")
 	}
@@ -51,10 +57,6 @@ func (u *VoiceUsecase) recognizeLiveOpus(ctx context.Context, input io.Reader, i
 		format.SampleRate = u.asrFormat.SampleRate
 	}
 	text, err := u.recognizeOpusSource(runCtx, cancel, format, recognitionOptions(u.recognizer), func(ctx context.Context, send func([]byte) error) error {
-		if interrupt != nil {
-			stop := context.AfterFunc(ctx, interrupt)
-			defer stop()
-		}
 		return sendLiveOgg(ctx, send, pages, first)
 	}, nil)
 	var empty *asrNoSpeechError
@@ -64,6 +66,21 @@ func (u *VoiceUsecase) recognizeLiveOpus(ctx context.Context, input io.Reader, i
 		empty.diagnostics.OpusGranuleMS = pages.maxGranule / 48
 	}
 	return text, err
+}
+
+// Wait for the cancellation callback if it already started. This avoids
+// touching a transport reader after its handler has returned.
+func stopLiveInputOnCancel(ctx context.Context, interrupt func()) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		interrupt()
+	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
 }
 
 type liveOggReader struct {
@@ -121,13 +138,13 @@ func sendLiveOgg(ctx context.Context, send func([]byte) error, pages *liveOggRea
 			return err
 		}
 		page, err := pages.next()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
 			return err
 		}
 		if err := send(page); err != nil {
