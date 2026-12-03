@@ -104,6 +104,7 @@ export default [
   },
   { path: '/characters', name: 'characters', icon: 'user', access: 'canCharacterRead', component: './Characters' },
   { path: '/device-types', name: 'deviceTypes', icon: 'server', access: 'canDeviceTypeRead', component: './DeviceTypes' },
+  { path: '/device-instances', name: 'deviceInstances', icon: 'server', access: 'canDeviceInstanceRead', component: './DeviceInstances' },
   { path: '/agent-demo', name: 'agentDemo', icon: 'robot', access: 'canDeviceTypeRead', component: './AgentDemo' },
   { path: '/voices', name: 'voices', icon: 'appstore', access: 'canCapabilityResourceRead', component: './Voices' },
   { path: '/voice-clones', name: 'voiceClones', icon: 'control', access: 'canCapabilityResourceRead', component: './VoiceClones' },
