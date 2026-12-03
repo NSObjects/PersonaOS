@@ -75,7 +75,9 @@ func deviceModule() Module {
 		Provide(newDeviceStore),
 		Provide(newDeviceUsecase),
 		Provide(newDeviceHandler),
+		Provide(newDeviceSocket),
 		Route(devicehttp.Register),
+		Route(devicehttp.RegisterSocket),
 	)
 }
 
@@ -115,6 +117,21 @@ func newDeviceHandler(i do.Injector) (*devicehttp.Handler, error) {
 		return nil, err
 	}
 	return devicehttp.New(uc, oprec.New(audit)), nil
+}
+
+func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
+	uc, err := do.Invoke[*deviceusecase.Usecase](i)
+	if err != nil {
+		return nil, err
+	}
+	active, err := do.Invoke[*catalogusecase.ActiveConfigUsecase](i)
+	if err != nil {
+		return nil, err
+	}
+	return devicehttp.NewSocket(uc.Authenticate, func(ctx context.Context, id int64) error {
+		_, err := active.Get(ctx, id)
+		return err
+	}), nil
 }
 
 func catalogModule() Module {
