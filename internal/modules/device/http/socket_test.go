@@ -56,11 +56,17 @@ func TestDeviceSocketHandshake(t *testing.T) {
 	conn, resp, err := dialer.Dial(address, headers)
 	if err != nil {
 		if resp != nil {
-			resp.Body.Close()
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Logf("close rejected upgrade response: %v", closeErr)
+			}
 		}
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() {
+		if err := conn.Close(); err != nil {
+			t.Logf("close device connection: %v", err)
+		}
+	}()
 	verifyFirmwareHello(t, conn)
 }
 
@@ -68,10 +74,14 @@ func assertRejectedUpgrade(t *testing.T, dialer *websocket.Dialer, address strin
 	t.Helper()
 	conn, resp, err := dialer.Dial(address, headers)
 	if conn != nil {
-		conn.Close()
+		if closeErr := conn.Close(); closeErr != nil {
+			t.Logf("close unexpected upgrade connection: %v", closeErr)
+		}
 	}
 	if resp != nil && err != nil {
-		resp.Body.Close()
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Logf("close rejected upgrade response: %v", closeErr)
+		}
 	}
 	if err == nil || resp == nil || resp.StatusCode == http.StatusSwitchingProtocols {
 		t.Fatal("unauthenticated or browser upgrade accepted")
