@@ -1694,3 +1694,28 @@ export async function updateProviderConfig(
   );
   return response.data;
 }
+
+export type DeviceInstance = {
+  id: number;
+  device_type_id: number;
+  enabled: boolean;
+  created_at: string;
+};
+
+export type ProvisionedDevice = { device: DeviceInstance; token: string };
+
+export async function listDeviceInstances(): Promise<DeviceInstance[]> {
+  const response = await request<Envelope<DeviceInstance[]>>('/api/device-instances');
+  return response.data;
+}
+
+export async function provisionDeviceInstance(deviceTypeID: number): Promise<ProvisionedDevice> {
+  const response = await request<Envelope<ProvisionedDevice>>('/api/device-instances', {
+    method: 'POST', data: { device_type_id: deviceTypeID },
+  });
+  return response.data;
+}
+
+export async function revokeDeviceInstance(id: number): Promise<void> {
+  await request('/api/device-instances/' + id, { method: 'DELETE' });
+}
