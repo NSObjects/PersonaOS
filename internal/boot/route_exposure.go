@@ -67,9 +67,6 @@ var exemptAPIRoutes = [...]exemptAPIRoute{
 	{method: http.MethodPost, pattern: "/api/auth/login", class: apiRouteBootstrap},
 	// Device socket performs its own mandatory hardware credential check.
 	{method: http.MethodGet, pattern: "/api/device/ws", class: apiRouteDevice},
-	// Device bootstrap selects WebSocket without issuing an address or credentials.
-	{method: http.MethodGet, pattern: "/api/device/config", class: apiRouteBootstrap},
-	{method: http.MethodPost, pattern: "/api/device/config", class: apiRouteBootstrap},
 }
 
 type routeManifest struct {
