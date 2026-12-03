@@ -1727,3 +1727,25 @@ export async function reissueDeviceInstance(id: number, deviceTypeID: number): P
   });
   return response.data;
 }
+
+export type DeviceTrace = {
+  request_id: string;
+  session_id: string;
+  device_id: number;
+  device_type_id: number;
+  turn: number;
+  mode: string;
+  stage: string;
+  started_at: string;
+  duration_ms: number;
+  first_downlink_ms: number;
+  downlink_packets: number;
+  dropped_events: number;
+  events: DemoExecutionEvent[];
+  failure?: DemoExecutionFailure;
+};
+
+export async function listDeviceTraces(id: number): Promise<DeviceTrace[]> {
+  const response = await request<Envelope<DeviceTrace[]>>('/api/device-instances/' + id + '/traces', { headers: { 'Cache-Control': 'no-cache' } });
+  return response.data;
+}

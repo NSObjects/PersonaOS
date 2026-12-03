@@ -9,6 +9,7 @@ import {
   type DeviceInstance, type DeviceType, type ProvisionedDevice,
   listDeviceInstances, listDeviceTypes, provisionDeviceInstance, reissueDeviceInstance, revokeDeviceInstance,
 } from '@/services/admin';
+import DeviceTracePanel from './agentdemo/DeviceTracePanel';
 
 const DeviceInstances: React.FC = () => {
   const access = useAccess();
@@ -16,6 +17,7 @@ const DeviceInstances: React.FC = () => {
   const [types, setTypes] = useState<DeviceType[]>([]);
   const [open, setOpen] = useState(false);
   const [reissue, setReissue] = useState<DeviceInstance>();
+  const [traceDevice, setTraceDevice] = useState<DeviceInstance>();
   const [credential, setCredential] = useState<ProvisionedDevice>();
 
   useEffect(() => {
@@ -33,8 +35,9 @@ const DeviceInstances: React.FC = () => {
       render: (_, item) => types.find((type) => type.id === item.device_type_id)?.name ?? ('#' + item.device_type_id) },
     { title: '状态', dataIndex: 'enabled', render: (_, item) => item.enabled ? '启用' : '停用' },
     { title: '创建时间', dataIndex: 'created_at', valueType: 'dateTime' },
-    { title: '操作', valueType: 'option', render: (_, item) =>
-      access.canDeviceInstanceDelete && item.enabled ? [
+    { title: '操作', valueType: 'option', render: (_, item) => [
+      <Button key="trace" type="link" size="small" onClick={() => setTraceDevice(item)}>执行轨迹</Button>,
+      ...(access.canDeviceInstanceDelete && item.enabled ? [
         <Popconfirm key="revoke" title="停用设备" description="停用后设备凭证将失效。"
           onConfirm={async () => {
             await revokeDeviceInstance(item.id);
@@ -45,7 +48,8 @@ const DeviceInstances: React.FC = () => {
         </Popconfirm>,
       ] : !item.enabled && item.mac && access.canDeviceInstanceCreate && access.canDeviceTypeRead ? [
         <Button key="reissue" type="link" size="small" onClick={() => setReissue(item)}>重新签发</Button>,
-      ] : [] },
+      ] : []),
+    ] },
   ];
 
   return (
@@ -93,6 +97,7 @@ const DeviceInstances: React.FC = () => {
           options={types.map((item) => ({ label: item.name + ' (' + item.code + ')', value: item.id }))}
           rules={[{ required: true, message: '请选择设备类型' }]} />
       </ModalForm>}
+      {traceDevice && <DeviceTracePanel device={traceDevice} onClose={() => setTraceDevice(undefined)} />}
       <Modal title="设备凭证" open={Boolean(credential)} onCancel={() => setCredential(undefined)}
         onOk={() => setCredential(undefined)} okText="已保存" cancelButtonProps={{ style: { display: 'none' } }}
         maskClosable={false} destroyOnHidden>

@@ -120,7 +120,7 @@ func newDeviceHandler(i do.Injector) (*devicehttp.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return devicehttp.New(uc, oprec.New(audit)).WithDisconnect(socket.Disconnect), nil
+	return devicehttp.New(uc, oprec.New(audit)).WithDisconnect(socket.Disconnect).WithTraces(socket.RecentTraces), nil
 }
 
 func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {

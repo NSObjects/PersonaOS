@@ -24,6 +24,7 @@ type Handler struct {
 	uc         *usecase.Usecase
 	audit      *oprec.Recorder
 	disconnect func(int64)
+	traces     func(int64) []DeviceTrace
 }
 
 // New constructs the managed device handler.
@@ -37,9 +38,16 @@ func (h *Handler) WithDisconnect(disconnect func(int64)) *Handler {
 	return h
 }
 
+// WithTraces connects the administrator read endpoint to recent device diagnostics.
+func (h *Handler) WithTraces(traces func(int64) []DeviceTrace) *Handler {
+	h.traces = traces
+	return h
+}
+
 // Register mounts device administration routes.
 func Register(group *echo.Group, h *Handler) {
 	group.GET("/device-instances", h.List)
+	group.GET("/device-instances/:id/traces", h.Traces)
 	group.POST("/device-instances", h.Provision)
 	group.POST("/device-instances/:id/reissue", h.Reissue)
 	group.DELETE("/device-instances/:id", h.Revoke)
@@ -52,6 +60,20 @@ func (h *Handler) List(c *echo.Context) error {
 		return err
 	}
 	return httpresp.OK(c, devices)
+}
+
+// Traces returns bounded, redacted completed diagnostics, never device credentials.
+func (h *Handler) Traces(c *echo.Context) error {
+	id, err := httpreq.PathID(c, "id", deviceInstanceLabel)
+	if err != nil {
+		return err
+	}
+	traces := []DeviceTrace{}
+	if h.traces != nil {
+		traces = h.traces(id)
+	}
+	c.Response().Header().Set(cacheControlHeader, cacheControlNoStore)
+	return httpresp.OK(c, traces)
 }
 
 // Provision creates a bound device and returns its credential once.

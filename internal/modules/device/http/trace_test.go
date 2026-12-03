@@ -16,7 +16,7 @@ func TestDeviceTraceRedactsAndBoundsExecutionDetails(t *testing.T) {
 		t.Fatalf("trace events=%d dropped=%d", len(trace.events), trace.dropped)
 	}
 	got := trace.events[0]
-	if got.Input != "" || got.Output != "" || got.Error != "" || got.Failure.Message != "" || failure.Message == "" {
+	if got.Input != "" || got.Output != "" || got.Error != failure.Code || got.Failure.Message != "" || failure.Message == "" {
 		t.Fatal("trace detail redaction or copy failed")
 	}
 	trace.closed = true

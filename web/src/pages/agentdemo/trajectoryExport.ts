@@ -36,11 +36,15 @@ export function buildTurnExport(
 
 export function downloadTurnExport(records: ExecutionRecord[], messages: SessionMessage[], turn: number, incomplete: boolean) {
   const payload = buildTurnExport(records, messages, turn, incomplete);
+  downloadTraceJSON(payload, `personaos-trace-turn-${turn}-${Date.now()}.json`);
+}
+
+export function downloadTraceJSON(payload: unknown, filename: string) {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `personaos-trace-turn-${turn}-${Date.now()}.json`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();

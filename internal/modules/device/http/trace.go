@@ -26,6 +26,7 @@ type deviceTurnTrace struct {
 	events       []agent.ExecutionEvent
 	dropped      int
 	closed       bool
+	store        *deviceTraceStore
 	packets      int
 	firstPacket  time.Duration
 }
@@ -33,7 +34,7 @@ type deviceTurnTrace struct {
 func newDeviceTurnTrace(s *deviceCaptureSession, turn *xiaozhi.Turn, mode xiaozhi.ListeningMode) *deviceTurnTrace {
 	return &deviceTurnTrace{
 		start: time.Now(), sessionID: s.sessionID, deviceID: s.deviceID,
-		deviceTypeID: s.deviceTypeID, number: turn.Number(), mode: mode,
+		deviceTypeID: s.deviceTypeID, number: turn.Number(), mode: mode, store: s.traces,
 	}
 }
 
@@ -52,6 +53,7 @@ func (t *deviceTurnTrace) record(event agent.ExecutionEvent) {
 		failure := *event.Failure
 		failure.Message = ""
 		event.Failure = &failure
+		event.Error = failure.Code
 	}
 	t.events = append(t.events, event)
 }
@@ -68,6 +70,9 @@ func (t *deviceTurnTrace) packet() {
 func (t *deviceTurnTrace) finish(stage string, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closed {
+		return
+	}
 	t.closed = true
 	event := log.Info()
 	if err != nil {
@@ -77,6 +82,14 @@ func (t *deviceTurnTrace) finish(stage string, err error) {
 	failure := agent.DescribeExecutionFailure(err, id, stage)
 	if failure != nil {
 		failure.Message = ""
+	}
+	if t.store != nil {
+		t.store.add(DeviceTrace{
+			RequestID: id, SessionID: t.sessionID, DeviceID: t.deviceID, DeviceTypeID: t.deviceTypeID,
+			Turn: t.number, Mode: t.mode, Stage: stage, StartedAt: t.start,
+			DurationMS: time.Since(t.start).Milliseconds(), FirstDownlinkMS: t.firstPacket.Milliseconds(),
+			DownlinkPackets: t.packets, DroppedEvents: t.dropped, Events: t.events, Failure: failure,
+		})
 	}
 	event.Str("device_session_id", t.sessionID).Int64("device_id", t.deviceID).
 		Int64("device_type_id", t.deviceTypeID).Uint64("turn", t.number).

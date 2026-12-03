@@ -125,6 +125,7 @@ type deviceCaptureSession struct {
 	recognize    deviceRecognizer
 	reply        deviceReply
 	authorize    func(context.Context) error
+	traces       *deviceTraceStore
 	turns        xiaozhi.Turns
 	workers      sync.WaitGroup
 	slots        chan struct{}

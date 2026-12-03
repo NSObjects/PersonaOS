@@ -28,6 +28,7 @@ type SocketHandler struct {
 	recognize    deviceRecognizer
 	reply        deviceReply
 	connections  connectionRegistry
+	traces       deviceTraceStore
 }
 
 // NewSocket constructs the hardware connection boundary.
@@ -45,6 +46,11 @@ func (h *SocketHandler) WithRecognition(recognize deviceRecognizer) *SocketHandl
 func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
 	h.reply = reply
 	return h
+}
+
+// RecentTraces returns recent completed diagnostics for the specified device.
+func (h *SocketHandler) RecentTraces(id int64) []DeviceTrace {
+	return h.traces.list(id)
 }
 
 // Disconnect cancels the local connection after a committed credential revocation.
@@ -123,7 +129,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	}
 	session := deviceCaptureSession{
 		conn: conn, sessionID: sessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
-		recognize: h.recognize, reply: h.reply,
+		recognize: h.recognize, reply: h.reply, traces: &h.traces,
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)
 		},
