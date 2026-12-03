@@ -1,19 +1,6 @@
 name: Demo live voice (paid)
 
 on:
-  push:
-    paths:
-      - 'internal/modules/agentdemo/**'
-      - 'internal/modules/catalog/**'
-      - 'internal/boot/business.go'
-      - 'internal/boot/provider_runtime.go'
-      - 'internal/modules/providerconfig/**'
-      - 'tests/e2e/voice_live.py'
-      - 'tests/e2e/character_knowledge_live.py'
-      - 'docs/examples/character-lore-mist-lighthouse.md'
-      - '.github/workflows/demo-live-voice.yml'
-      - 'go.mod'
-      - 'go.sum'
   workflow_dispatch:
 
 permissions:
