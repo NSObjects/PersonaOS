@@ -1697,6 +1697,7 @@ export async function updateProviderConfig(
 
 export type DeviceInstance = {
   id: number;
+  mac: string;
   device_type_id: number;
   enabled: boolean;
   created_at: string;
@@ -1709,9 +1710,9 @@ export async function listDeviceInstances(): Promise<DeviceInstance[]> {
   return response.data;
 }
 
-export async function provisionDeviceInstance(deviceTypeID: number): Promise<ProvisionedDevice> {
+export async function provisionDeviceInstance(deviceTypeID: number, mac: string): Promise<ProvisionedDevice> {
   const response = await request<Envelope<ProvisionedDevice>>('/api/device-instances', {
-    method: 'POST', data: { device_type_id: deviceTypeID },
+    method: 'POST', data: { device_type_id: deviceTypeID, mac },
   });
   return response.data;
 }
