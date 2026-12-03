@@ -126,13 +126,12 @@ type deviceCaptureSession struct {
 	reply        deviceReply
 	authorize    func(context.Context) error
 	traces       *deviceTraceStore
+	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
 	workers      sync.WaitGroup
 	slots        chan struct{}
 	// active is owned only by the socket read loop.
 	active *captureInput
-	// history is accessed only inside the turn generation lock.
-	history []agent.Message
 }
 
 func (s *deviceCaptureSession) run(ctx context.Context) {

@@ -1,0 +1,52 @@
+package usecase
+
+import "context"
+
+// DeviceConversation is a connection-owned conversation using the same
+// turn lifecycle as the authenticated web registry. It is never inserted
+// into that registry, and never impersonates an administrator.
+type DeviceConversation struct {
+	id      string
+	session *conversationSession
+}
+
+// NewDeviceConversation binds a trusted server-side device type and session.
+func NewDeviceConversation(id string, deviceTypeID int64) *DeviceConversation {
+	return &DeviceConversation{
+		id: id,
+		session: &conversationSession{
+			deviceType: deviceTypeID,
+			changed:    make(chan struct{}),
+		},
+	}
+}
+
+// Begin starts a turn from recognized speech. A canceled predecessor must
+// finish its cleanup before the next reply uses authoritative history.
+// The caller owns the authenticated device connection and capture context.
+func (d *DeviceConversation) Begin(ctx context.Context, speech SpeechRecognition) (*ConversationTurn, error) {
+	in := ChatInput{
+		SessionID: d.id, DeviceTypeID: d.session.deviceType,
+		Message: speech.Text, Perception: speech.Perception,
+	}
+	if err := validateChatInput(ctx, in); err != nil {
+		return nil, err
+	}
+	for {
+		d.session.mu.Lock()
+		active, done := d.session.active, d.session.done
+		d.session.mu.Unlock()
+		if !active {
+			// Only the connection's active generation may reach this point.
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return d.session.begin(0, 0, in)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-done:
+		}
+	}
+}

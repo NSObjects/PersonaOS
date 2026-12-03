@@ -161,6 +161,17 @@ func (s *conversationSession) publish(event SessionEvent) {
 // Run executes the reserved turn once, forwarding native trace events to both
 // the session and any request-local transport observer. Call immediately after Begin.
 func (t *ConversationTurn) Run(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error)) (ChatOutput, error) {
+	return t.run(ctx, run, nil)
+}
+
+// RunWithDelivery commits the exchange only after the transport acknowledges
+// terminal delivery. Delivery runs under the session lock, must be bounded,
+// and must not call back into the conversation.
+func (t *ConversationTurn) RunWithDelivery(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error), deliver func() error) (ChatOutput, error) {
+	return t.run(ctx, run, deliver)
+}
+
+func (t *ConversationTurn) run(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error), deliver func() error) (ChatOutput, error) {
 	t.session.mu.Lock()
 	if t.started {
 		t.session.mu.Unlock()
@@ -180,6 +191,13 @@ func (t *ConversationTurn) Run(ctx context.Context, run func(context.Context, Ch
 			outer.emit(event)
 		}
 	})
+	// A transport may already have emitted capture/ASR events. Continue
+	// its invocation numbering so a stage ID cannot collide in its trace.
+	if outer != nil {
+		outer.mu.Lock()
+		observerFrom(ctx).next = outer.next
+		outer.mu.Unlock()
+	}
 	outerReply := replyObserverFrom(ctx)
 	ctx = WithReplyObserver(ctx, func(preview string) {
 		if t.preview(preview) && outerReply != nil {
@@ -194,7 +212,7 @@ func (t *ConversationTurn) Run(ctx context.Context, run func(context.Context, Ch
 	if err == nil {
 		err = ctx.Err()
 	}
-	return out, t.finish(out, err)
+	return out, t.finishWithDelivery(ctx, out, err, deliver)
 }
 
 func (t *ConversationTurn) preview(text string) bool {
@@ -218,12 +236,18 @@ func (t *ConversationTurn) publish(event SessionEvent) bool {
 	return true
 }
 
-func (t *ConversationTurn) finish(out ChatOutput, err error) error {
+func (t *ConversationTurn) finishWithDelivery(ctx context.Context, out ChatOutput, err error, deliver func() error) error {
 	s := t.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.interrupted {
 		err = context.Canceled
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil && deliver != nil {
+		err = deliver()
 	}
 	event := SessionEvent{Turn: t.number, Type: sessionTurnError}
 	if err == nil {

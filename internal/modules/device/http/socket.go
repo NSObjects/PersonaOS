@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/rs/zerolog/log"
 
+	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
@@ -130,6 +131,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	session := deviceCaptureSession{
 		conn: conn, sessionID: sessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
 		recognize: h.recognize, reply: h.reply, traces: &h.traces,
+		conversation: agent.NewDeviceConversation(sessionID, device.DeviceTypeID),
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)
 		},
