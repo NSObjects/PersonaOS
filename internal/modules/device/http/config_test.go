@@ -24,7 +24,7 @@ func TestConnectionConfigDoesNotIssueCredentials(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		req := httptest.NewRequest(method, "/api"+deviceConfigPath, strings.NewReader("{}"))
 		req.Host = "attacker.example.com"
-		req.Header.Set("Device-Id", "aa:bb:cc:00:11:22")
+		req.Header.Set(deviceIDHeader, "aa:bb:cc:00:11:22")
 		res := httptest.NewRecorder()
 		e.ServeHTTP(res, req)
 		var body map[string]map[string]json.RawMessage
@@ -34,7 +34,7 @@ func TestConnectionConfigDoesNotIssueCredentials(t *testing.T) {
 		ws := body["websocket"]
 		var address string
 		var version int
-		if res.Code != http.StatusOK || res.Header().Get("Cache-Control") != "no-store" ||
+		if res.Code != http.StatusOK || res.Header().Get(cacheControlHeader) != cacheControlNoStore ||
 			len(body) != 1 || len(ws) != 2 || json.Unmarshal(ws["url"], &address) != nil ||
 			json.Unmarshal(ws["version"], &version) != nil || address != publicDeviceWSURL || version != xiaozhi.Version {
 			t.Fatalf("unexpected connection config: status=%d body=%s", res.Code, res.Body.String())
