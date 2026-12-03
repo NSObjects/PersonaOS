@@ -90,6 +90,14 @@ func assertRejectedUpgrade(t *testing.T, dialer *websocket.Dialer, address strin
 
 func verifyFirmwareHello(t *testing.T, conn *websocket.Conn) {
 	t.Helper()
+	readFirmwareHello(t, conn)
+	if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseTryAgainLater) {
+		t.Fatalf("expected explicit unfinished-runtime close, got %v", err)
+	}
+}
+
+func readFirmwareHello(t *testing.T, conn *websocket.Conn) string {
+	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +117,5 @@ func verifyFirmwareHello(t *testing.T, conn *websocket.Conn) {
 	if reply.SessionID == "" || reply.Transport != xiaozhi.Transport || reply.Audio.SampleRate != 24000 {
 		t.Fatalf("invalid server hello: %+v", reply)
 	}
-	if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseTryAgainLater) {
-		t.Fatalf("expected explicit unfinished-runtime close, got %v", err)
-	}
+	return reply.SessionID
 }
