@@ -14,6 +14,9 @@ import (
 
 const (
 	ttsMessage         = "tts"
+	sttMessage         = "stt"
+	deviceStartState   = "start"
+	deviceStopState    = "stop"
 	playbackFrame      = xiaozhi.PlaybackFrameDuration * time.Millisecond
 	playbackLead       = 60 * time.Millisecond
 	playbackTail       = 120 * time.Millisecond
@@ -42,7 +45,7 @@ func (s *deviceCaptureSession) sendEvent(turn *xiaozhi.Turn, event deviceEvent) 
 }
 
 func (s *deviceCaptureSession) playReply(turn *xiaozhi.Turn, result agent.SpeechRecognition) error {
-	if err := s.sendEvent(turn, deviceEvent{Type: "stt", Text: result.Text}); err != nil {
+	if err := s.sendEvent(turn, deviceEvent{Type: sttMessage, Text: result.Text}); err != nil {
 		return err
 	}
 	var playback xiaozhi.Playback
@@ -70,13 +73,17 @@ func (s *deviceCaptureSession) playReply(turn *xiaozhi.Turn, result agent.Speech
 		return err
 	}
 	return s.turns.FinishWith(turn, func() error {
-		return s.writeEvent(deviceEvent{Type: ttsMessage, State: "stop"})
+		err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
+		if err != nil {
+			closeDeviceSocket(s.conn, websocket.CloseInternalServerErr, "device playback completion failed")
+		}
+		return err
 	})
 }
 
 func (s *deviceCaptureSession) sendPacket(turn *xiaozhi.Turn, next *time.Time, packet []byte) error {
 	if next.IsZero() {
-		if err := s.sendEvent(turn, deviceEvent{Type: ttsMessage, State: "start"}); err != nil {
+		if err := s.sendEvent(turn, deviceEvent{Type: ttsMessage, State: deviceStartState}); err != nil {
 			return err
 		}
 		*next = time.Now().Add(playbackLead)
