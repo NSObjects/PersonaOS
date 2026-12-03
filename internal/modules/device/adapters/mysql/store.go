@@ -11,6 +11,7 @@ import (
 
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
+	inframysql "github.com/NSObjects/PersonaOS/internal/platform/infrastructure/mysql"
 )
 
 const deviceIDPredicate = "id = ?"
@@ -19,10 +20,11 @@ const deviceIDPredicate = "id = ?"
 type Store struct{ db *gorm.DB }
 
 type instanceModel struct {
-	ID           int64  `gorm:"primaryKey"`
-	DeviceTypeID int64  `gorm:"not null;index"`
-	Enabled      bool   `gorm:"not null"`
-	TokenHash    []byte `gorm:"type:binary(32);not null"`
+	ID           int64   `gorm:"primaryKey"`
+	MAC          *string `gorm:"type:char(17);uniqueIndex"`
+	DeviceTypeID int64   `gorm:"not null;index"`
+	Enabled      bool    `gorm:"not null"`
+	TokenHash    []byte  `gorm:"type:binary(32);not null"`
 	CreatedAt    time.Time
 }
 
@@ -38,23 +40,30 @@ func NewStore(ctx context.Context, db *gorm.DB) (*Store, error) {
 
 func (m instanceModel) domain() domain.Instance {
 	d := domain.Instance{ID: m.ID, DeviceTypeID: m.DeviceTypeID, Enabled: m.Enabled, CreatedAt: m.CreatedAt}
+	if m.MAC != nil {
+		d.MAC = *m.MAC
+	}
 	copy(d.TokenHash[:], m.TokenHash)
 	return d
 }
 
 // Create stores only the digest, never the plaintext credential.
 func (s *Store) Create(ctx context.Context, d domain.Instance) (domain.Instance, error) {
-	row := instanceModel{DeviceTypeID: d.DeviceTypeID, Enabled: d.Enabled, TokenHash: d.TokenHash[:]}
+	row := instanceModel{MAC: &d.MAC, DeviceTypeID: d.DeviceTypeID, Enabled: d.Enabled, TokenHash: d.TokenHash[:]}
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
-		return domain.Instance{}, apperr.WrapDatabase(err, "create device instance")
+		return domain.Instance{}, inframysql.MapWriteError(err, "device MAC already registered", "create device instance")
 	}
 	return row.domain(), nil
 }
 
-// Find loads the authentication record.
-func (s *Store) Find(ctx context.Context, id int64) (domain.Instance, error) {
+// FindByMAC loads the authentication record for the firmware Device-Id.
+func (s *Store) FindByMAC(ctx context.Context, mac string) (domain.Instance, error) {
+	return s.find(ctx, "mac = ?", mac)
+}
+
+func (s *Store) find(ctx context.Context, predicate string, value any) (domain.Instance, error) {
 	var row instanceModel
-	err := s.db.WithContext(ctx).First(&row, deviceIDPredicate, id).Error
+	err := s.db.WithContext(ctx).First(&row, predicate, value).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return domain.Instance{}, domain.ErrUnauthorized
 	}
@@ -87,7 +96,7 @@ func (s *Store) Revoke(ctx context.Context, id int64) error {
 		return apperr.WrapDatabase(result.Error, "revoke device instance")
 	}
 	if result.RowsAffected == 0 {
-		_, err := s.Find(ctx, id)
+		_, err := s.find(ctx, deviceIDPredicate, id)
 		if errors.Is(err, domain.ErrUnauthorized) {
 			return apperr.NewNotFound("device instance")
 		}
