@@ -1572,10 +1572,25 @@ export async function streamCharacterSpeech(
   }
 }
 
+type DemoLiveVoiceOptions = {
+  deviceTypeId: number;
+  sessionId: string;
+  remember: boolean;
+};
+
+type DemoLiveVoiceEvents = {
+  onTranscript: (text: string) => void;
+  onAudio: (chunk: Uint8Array) => void;
+  onEvent: (event: DemoExecutionEvent) => void;
+  onPreview?: (text: string) => void;
+  onGap: () => void;
+};
+
 export type DemoASRSession = {
   failure(): Error | undefined;
   send(chunk: Blob): void;
   finish(): Promise<DemoSpeechRecognition>;
+  finishVoice?: (events: DemoLiveVoiceEvents) => Promise<DemoChatResponse>;
   cancel(): void;
 };
 
@@ -1587,11 +1602,16 @@ export function liveASRError(value: unknown): Error {
 // A same-origin WebSocket allows incremental microphone upload in HTTP/1.1
 // development and production browsers. Only a configured non-Opus ASR
 // provider selects the existing batch path; connection failures are errors.
-export async function openDemoASR(mime: string, signal: AbortSignal): Promise<DemoASRSession | null> {
+export async function openDemoASR(mime: string, signal: AbortSignal, voice?: DemoLiveVoiceOptions): Promise<DemoASRSession | null> {
   if (signal.aborted) throw new Error('ASR canceled');
-  const url = new URL('/api/demo/asr/live', window.location.href);
+  const url = new URL(voice ? '/api/demo/voice/live' : '/api/demo/asr/live', window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.searchParams.set('format', mime.startsWith('audio/ogg') ? 'ogg' : 'webm');
+  if (voice) {
+    url.searchParams.set('device_type_id', String(voice.deviceTypeId));
+    url.searchParams.set('session_id', voice.sessionId);
+    url.searchParams.set('remember', voice.remember ? '1' : '0');
+  }
   const socket = new WebSocket(url);
   let ready = false;
   let finishing = false;
@@ -1601,9 +1621,16 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
   let rejectReady!: (error: Error) => void;
   let settleResult!: (value: DemoSpeechRecognition) => void;
   let rejectResult!: (error: Error) => void;
+  let settleVoice!: (value: DemoChatResponse) => void;
+  let rejectVoice!: (error: Error) => void;
+  let voiceEvents: DemoLiveVoiceEvents | undefined;
+  const earlyTrace: DemoExecutionEvent[] = [];
+  let earlyGap = false;
   const opened = new Promise<boolean>((resolve, reject) => { settleReady = resolve; rejectReady = reject; });
   const result = new Promise<DemoSpeechRecognition>((resolve, reject) => { settleResult = resolve; rejectResult = reject; });
+  const voiceResult = new Promise<DemoChatResponse>((resolve, reject) => { settleVoice = resolve; rejectVoice = reject; });
   void result.catch(() => undefined);
+  void voiceResult.catch(() => undefined);
   const cleanup = () => {
     window.clearTimeout(timer);
     signal.removeEventListener('abort', cancel);
@@ -1615,10 +1642,11 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
     cleanup();
     rejectReady(error);
     rejectResult(error);
+    rejectVoice(error);
     socket.close();
   };
   const cancel = () => fail(new Error('ASR canceled'));
-  const timer = window.setTimeout(() => fail(new Error('ASR session timed out')), 45000);
+  const timer = window.setTimeout(() => fail(new Error('语音会话超时')), voice ? 100000 : 45000);
   signal.addEventListener('abort', cancel, { once: true });
   socket.onerror = () => fail(new Error('ASR connection failed'));
   socket.onclose = () => fail(new Error('ASR connection closed'));
@@ -1626,6 +1654,7 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
     try {
       const event = JSON.parse(data);
       if (event.type === 'error') {
+        if (event.event && voiceEvents) voiceEvents.onEvent(event.event);
         fail(liveASRError(event.error));
       } else if (!ready && event.type === 'batch') {
         terminal = true;
@@ -1635,7 +1664,25 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
       } else if (!ready && event.type === 'ready') {
         ready = true;
         settleReady(true);
-      } else if (ready && finishing && event.type === 'done' && typeof event.text === 'string' && event.text) {
+      } else if (voice && ready && event.type === 'trace' && event.event) {
+        if (voiceEvents) voiceEvents.onEvent(event.event);
+        else if (earlyTrace.length < 256) earlyTrace.push(event.event);
+        else earlyGap = true;
+      } else if (voice && ready && event.type === 'trace_gap') {
+        if (voiceEvents) voiceEvents.onGap();
+        else earlyGap = true;
+      } else if (voiceEvents && finishing && event.type === 'stt' && typeof event.text === 'string') {
+        voiceEvents.onTranscript(event.text);
+      } else if (voiceEvents && finishing && event.type === 'reply_preview' && typeof event.text === 'string') {
+        voiceEvents.onPreview?.(event.text);
+      } else if (voiceEvents && finishing && event.type === 'audio' && event.mime === 'audio/ogg' && typeof event.audio === 'string') {
+        voiceEvents.onAudio(Uint8Array.from(atob(event.audio), (char) => char.charCodeAt(0)));
+      } else if (voiceEvents && finishing && event.type === 'done' && typeof event.reply?.reply === 'string') {
+        terminal = true;
+        cleanup();
+        settleVoice(event.reply);
+        socket.close();
+      } else if (!voice && ready && finishing && event.type === 'done' && typeof event.text === 'string' && event.text) {
         terminal = true;
         cleanup();
         settleResult({ text: event.text, perception: event.perception });
@@ -1649,6 +1696,13 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
   };
   if (signal.aborted) cancel();
   if (!await opened) return null;
+  const endCapture = () => {
+    if (!finishing) {
+      finishing = true;
+      if (socket.readyState === WebSocket.OPEN) socket.send('end');
+      else fail(new Error('ASR connection closed'));
+    }
+  };
   return {
     failure: () => failure,
     send(chunk) {
@@ -1660,13 +1714,18 @@ export async function openDemoASR(mime: string, signal: AbortSignal): Promise<De
     },
     finish() {
       if (failure) return Promise.reject(failure);
-      if (!finishing) {
-        finishing = true;
-        if (socket.readyState === WebSocket.OPEN) socket.send('end');
-        else fail(new Error('ASR connection closed'));
-      }
+      if (voice) return Promise.reject(new Error('语音会话需要完整轮次回调'));
+      endCapture();
       return result;
     },
+    finishVoice: voice ? (events) => {
+      if (failure) return Promise.reject(failure);
+      voiceEvents = events;
+      for (const event of earlyTrace.splice(0)) events.onEvent(event);
+      if (earlyGap) events.onGap();
+      endCapture();
+      return voiceResult;
+    } : undefined,
     cancel,
   };
 }

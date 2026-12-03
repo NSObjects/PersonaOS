@@ -162,12 +162,13 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     }
   };
 
-  const completeTurn = async (input: string, speak: boolean, controller: AbortController, turn: number, perception?: DemoSpeechPerception[]) => {
+  const completeTurn = async (input: string, speak: boolean, controller: AbortController, turn: number, perception?: DemoSpeechPerception[], live?: DemoASRSession) => {
     const content = input.trim();
-    if (!content || !deviceTypeId || !config || controller.signal.aborted) return;
-    setHistory((current) => [...current, {
-      key: `u-${turn}`, role: 'user', content,
-    }]);
+    if ((!content && !live?.finishVoice) || !deviceTypeId || !config || controller.signal.aborted) return;
+    const onTranscript = (text: string) => {
+      if (!controller.signal.aborted) setHistory((current) => [...current, { key: `u-${turn}`, role: 'user', content: text }]);
+    };
+    if (content) onTranscript(content);
     setValue('');
     const player = speak ? playback.current : null;
     const replyStarted = performance.now();
@@ -181,24 +182,28 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       }
     };
     activeChat.current = controller;
-    const response = await streamCharacterSpeech(deviceTypeId, content, [],
-      (chunk) => {
+    const onAudio = (chunk: Uint8Array) => {
         if (controller.signal.aborted || !player) return;
         if (firstAudioMs === undefined) {
           firstAudioMs = performance.now();
           reportBrowserInterval(-6, '回复音频首包（浏览器）', emit, replyStarted, firstAudioMs);
         }
         player.append(chunk, onFirstOutput);
-      }, controller.signal, remember, conversationSession.current, {
+    };
+    const trajectory = {
         voice: Boolean(player),
-        onEvent: (event) => {
+        onEvent: (event: DemoExecutionEvent) => {
           if (!controller.signal.aborted) setRecords((current) => applyExecutionEvent(current, turn, event));
         },
-        onPreview: (text) => {
+        onPreview: (text: string) => {
           if (!controller.signal.aborted) setHistory((current) => upsertReply(current, turn, text));
         },
         onGap: () => { if (!controller.signal.aborted) setIncomplete(true); },
-      }, perception).catch((error) => {
+    };
+    const execution = live?.finishVoice
+      ? live.finishVoice({ ...trajectory, onTranscript, onAudio })
+      : streamCharacterSpeech(deviceTypeId, content, [], onAudio, controller.signal, remember, conversationSession.current, trajectory, perception);
+    const response = await execution.catch((error) => {
         if (pending.current === controller) setHistory((current) => markReplyIncomplete(current, turn));
         throw error;
       }).finally(() => {
@@ -299,6 +304,10 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
       try {
         const opus = await observeBrowserStage(-5, '录音收尾（浏览器）', emit,
           () => session.stop().catch((error) => { throw live?.failure() ?? error; }));
+        if (live?.finishVoice) {
+          await completeTurn('', true, controller, turn, undefined, live);
+          return;
+        }
         const transcript = await observeBrowserStage(-1, 'ASR 结束等待（浏览器）', emit, async () => {
           const result = live ? await live.finish()
             : opus ? await recognizeDemoSpeech(opus, controller.signal) : undefined;
@@ -365,7 +374,9 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
           playback.current = player;
         }
         stage = 'ASR WebSocket 连接';
-        const live = await openDemoASR(mime, controller.signal);
+        const live = await openDemoASR(mime, controller.signal, playback.current && deviceTypeId ? {
+          deviceTypeId, sessionId: conversationSession.current, remember,
+        } : undefined);
         if (controller.signal.aborted) {
           live?.cancel();
           throw new Error('Recording canceled');
