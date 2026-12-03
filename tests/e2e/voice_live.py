@@ -6,10 +6,12 @@ import http.cookiejar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 import uuid
@@ -146,6 +148,15 @@ def complete_opus_audio(data):
     return False
 
 
+def mentions_fixture_badge(text):
+    # A spoken reply may separate the letters or spell each digit in Mandarin.
+    normalized = unicodedata.normalize("NFKC", text).translate(
+        str.maketrans("零〇一二三四五六七八九", "00123456789")
+    )
+    return bool(re.search(r"(?<![A-Z0-9])H\s*T[\s–—-]*8\s*3\s*9\s*6(?![A-Z0-9])",
+                          normalized, re.IGNORECASE | re.ASCII))
+
+
 def verify_tool_feedback(mode, traces, early_audio, reply):
     tool = [item for item in traces
             if item["kind"] == "tool" and item["name"] == "query_device_badge"]
@@ -184,14 +195,14 @@ def verify_tool_feedback(mode, traces, early_audio, reply):
         # The local tool is fast, but the real model may take longer than
         # the feedback threshold to produce the final answer.
         assert spoken.count("我查查。") <= 1, spoken
-        assert "HT-8396" in reply["reply"], reply
+        assert mentions_fixture_badge(reply["reply"]), reply
     else:
         # A model may already have emitted its own waiting phrase before
         # the tool starts. The feedback gate deliberately avoids duplicating it.
         # Require playable audio before completion in either case.
         fixed_wait = spoken.startswith("我查查。") and spoken.count("我查查。") == 1
         model_wait = (spoken.count("我查查。") == 0 and
-                      spoken.startswith(("我帮你查", "我来查", "让我查", "我查一下")))
+                      spoken.startswith(("我帮你查", "我来帮你查", "我来查", "让我查", "我查一下")))
         assert fixed_wait or model_wait, {
             "spoken": spoken, "tools": tool,
             "policy": [item for item in traces if item["kind"] == "tool_policy"],
@@ -201,9 +212,9 @@ def verify_tool_feedback(mode, traces, early_audio, reply):
             "tools": tool, "spoken": spoken,
         }
         if mode == "slow":
-            assert "HT-8396" in reply["reply"], reply
+            assert mentions_fixture_badge(reply["reply"]), reply
         else:
-            assert "HT-8396" not in reply["reply"], reply
+            assert not mentions_fixture_badge(reply["reply"]), reply
     print(f"PASS: live tool feedback ({mode}); tool duration: "
           f"{ends[-1]['time_ms'] - starts[-1]['time_ms']} ms; "
           f"parameter corrections: {len(ends) - 1}; "
