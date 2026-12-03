@@ -17,11 +17,11 @@ var ErrUnauthorized = errors.New("invalid device credential")
 
 // Instance is a physical device bound to a server-selected product type.
 type Instance struct {
-	ID           int64
-	DeviceTypeID int64
-	Enabled      bool
-	TokenHash    [sha256.Size]byte
-	CreatedAt    time.Time
+	ID           int64             `json:"id"`
+	DeviceTypeID int64             `json:"device_type_id"`
+	Enabled      bool              `json:"enabled"`
+	TokenHash    [sha256.Size]byte `json:"-"`
+	CreatedAt    time.Time         `json:"created_at"`
 }
 
 // NewCredential returns a one-time plaintext credential and its storage digest.
