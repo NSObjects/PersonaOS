@@ -7,7 +7,7 @@ import { Alert, Button, message, Modal, Popconfirm, Typography } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   type DeviceInstance, type DeviceType, type ProvisionedDevice,
-  listDeviceInstances, listDeviceTypes, provisionDeviceInstance, revokeDeviceInstance,
+  listDeviceInstances, listDeviceTypes, provisionDeviceInstance, reissueDeviceInstance, revokeDeviceInstance,
 } from '@/services/admin';
 
 const DeviceInstances: React.FC = () => {
@@ -15,6 +15,7 @@ const DeviceInstances: React.FC = () => {
   const actionRef = useRef<ActionType | undefined>(undefined);
   const [types, setTypes] = useState<DeviceType[]>([]);
   const [open, setOpen] = useState(false);
+  const [reissue, setReissue] = useState<DeviceInstance>();
   const [credential, setCredential] = useState<ProvisionedDevice>();
 
   useEffect(() => {
@@ -42,6 +43,8 @@ const DeviceInstances: React.FC = () => {
           }}>
           <Button type="link" danger size="small">停用</Button>
         </Popconfirm>,
+      ] : !item.enabled && item.mac && access.canDeviceInstanceCreate && access.canDeviceTypeRead ? [
+        <Button key="reissue" type="link" size="small" onClick={() => setReissue(item)}>重新签发</Button>,
       ] : [] },
   ];
 
@@ -74,6 +77,22 @@ const DeviceInstances: React.FC = () => {
           options={types.map((item) => ({ label: item.name + ' (' + item.code + ')', value: item.id }))}
           rules={[{ required: true, message: '请选择设备类型' }]} />
       </ModalForm>
+      {reissue && <ModalForm<{ device_type_id: number }> title="重新签发设备凭证" open
+        initialValues={{ device_type_id: reissue.device_type_id }}
+        onOpenChange={(visible) => { if (!visible) setReissue(undefined); }}
+        modalProps={{ destroyOnHidden: true }}
+        onFinish={async (values) => {
+          const result = await reissueDeviceInstance(reissue.id, values.device_type_id);
+          setReissue(undefined);
+          setCredential(result);
+          actionRef.current?.reload();
+          return true;
+        }}>
+        <Alert type="warning" showIcon message="重新启用设备并签发新凭证，旧凭证不可恢复。" />
+        <ProFormSelect name="device_type_id" label="设备类型"
+          options={types.map((item) => ({ label: item.name + ' (' + item.code + ')', value: item.id }))}
+          rules={[{ required: true, message: '请选择设备类型' }]} />
+      </ModalForm>}
       <Modal title="设备凭证" open={Boolean(credential)} onCancel={() => setCredential(undefined)}
         onOk={() => setCredential(undefined)} okText="已保存" cancelButtonProps={{ style: { display: 'none' } }}
         maskClosable={false} destroyOnHidden>
