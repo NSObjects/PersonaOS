@@ -1,6 +1,6 @@
 import { PlusOutlined } from '@ant-design/icons';
 import {
-  type ActionType, ModalForm, PageContainer, type ProColumns, ProFormSelect, ProTable,
+  type ActionType, ModalForm, PageContainer, type ProColumns, ProFormSelect, ProFormText, ProTable,
 } from '@ant-design/pro-components';
 import { useAccess } from '@umijs/max';
 import { Alert, Button, message, Modal, Popconfirm, Typography } from 'antd';
@@ -27,6 +27,7 @@ const DeviceInstances: React.FC = () => {
 
   const columns: ProColumns<DeviceInstance>[] = [
     { title: '设备 ID', dataIndex: 'id' },
+    { title: 'MAC 地址', dataIndex: 'mac' },
     { title: '设备型号', dataIndex: 'device_type_id',
       render: (_, item) => types.find((type) => type.id === item.device_type_id)?.name ?? ('#' + item.device_type_id) },
     { title: '状态', dataIndex: 'enabled', render: (_, item) => item.enabled ? '启用' : '停用' },
@@ -58,14 +59,17 @@ const DeviceInstances: React.FC = () => {
           </Button>,
         ] : []}
       />
-      <ModalForm<{ device_type_id: number }> title="创建设备" open={open}
+      <ModalForm<{ device_type_id: number; mac: string }> title="创建设备" open={open}
         onOpenChange={setOpen} modalProps={{ destroyOnHidden: true }}
         onFinish={async (values) => {
-          const result = await provisionDeviceInstance(values.device_type_id);
+          const result = await provisionDeviceInstance(values.device_type_id, values.mac);
           setCredential(result);
           actionRef.current?.reload();
           return true;
         }}>
+        <ProFormText name="mac" label="设备 MAC 地址" placeholder="aa:bb:cc:dd:ee:ff"
+          rules={[{ required: true, message: '请输入设备 MAC 地址' },
+            { pattern: /^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/, message: '请输入 6 字节 MAC 地址' }]} />
         <ProFormSelect name="device_type_id" label="设备类型"
           options={types.map((item) => ({ label: item.name + ' (' + item.code + ')', value: item.id }))}
           rules={[{ required: true, message: '请选择设备类型' }]} />
