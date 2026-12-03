@@ -3,6 +3,7 @@ package devicehttp
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/NSObjects/go-speech/audio"
@@ -45,15 +46,20 @@ func (s *deviceCaptureSession) sendEvent(turn *xiaozhi.Turn, event deviceEvent) 
 }
 
 func (s *deviceCaptureSession) playReply(turn *xiaozhi.Turn, result agent.SpeechRecognition) error {
-	if err := s.sendEvent(turn, deviceEvent{Type: sttMessage, Text: result.Text}); err != nil {
+	var history []agent.Message
+	if err := s.turns.Emit(turn, func() error {
+		history = slices.Clone(s.history)
+		return s.writeEvent(deviceEvent{Type: sttMessage, Text: result.Text})
+	}); err != nil {
 		return err
 	}
 	var playback xiaozhi.Playback
 	var nextPacket time.Time
-	_, err := s.reply(turn.Context(), agent.ChatInput{
+	out, err := s.reply(turn.Context(), agent.ChatInput{
 		DeviceTypeID: s.deviceTypeID,
 		SessionID:    s.sessionID,
 		Message:      result.Text,
+		History:      history,
 		Perception:   result.Perception,
 	}, func(chunk audio.Chunk) error {
 		if chunk.Format.Encoding != audio.EncodingOpus || chunk.Format.Channels != 1 {
@@ -76,8 +82,10 @@ func (s *deviceCaptureSession) playReply(turn *xiaozhi.Turn, result agent.Speech
 		err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
 		if err != nil {
 			closeDeviceSocket(s.conn, websocket.CloseInternalServerErr, "device playback completion failed")
+			return err
 		}
-		return err
+		s.history = agent.AppendRecentExchange(s.history, result.Text, out.Reply)
+		return nil
 	})
 }
 
