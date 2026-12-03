@@ -13,7 +13,7 @@ import (
 // Store persists device credentials and server-owned bindings.
 type Store interface {
 	Create(context.Context, domain.Instance) (domain.Instance, error)
-	Find(context.Context, int64) (domain.Instance, error)
+	FindByMAC(context.Context, string) (domain.Instance, error)
 	List(context.Context) ([]domain.Instance, error)
 	Revoke(context.Context, int64) error
 }
@@ -39,9 +39,13 @@ type Provisioned struct {
 }
 
 // Provision creates a new device bound to a validated device type.
-func (u *Usecase) Provision(ctx context.Context, deviceTypeID int64) (Provisioned, error) {
+func (u *Usecase) Provision(ctx context.Context, deviceTypeID int64, mac string) (Provisioned, error) {
 	if deviceTypeID <= 0 {
 		return Provisioned{}, apperr.NewBadRequest("invalid device type id")
+	}
+	mac, err := domain.NormalizeMAC(mac)
+	if err != nil {
+		return Provisioned{}, apperr.NewBadRequest("invalid device MAC address")
 	}
 	if err := u.validate(ctx, deviceTypeID); err != nil {
 		return Provisioned{}, err
@@ -50,7 +54,7 @@ func (u *Usecase) Provision(ctx context.Context, deviceTypeID int64) (Provisione
 	if err != nil {
 		return Provisioned{}, err
 	}
-	device, err := u.store.Create(ctx, domain.Instance{DeviceTypeID: deviceTypeID, Enabled: true, TokenHash: hash})
+	device, err := u.store.Create(ctx, domain.Instance{MAC: mac, DeviceTypeID: deviceTypeID, Enabled: true, TokenHash: hash})
 	if err != nil {
 		return Provisioned{}, err
 	}
@@ -59,18 +63,19 @@ func (u *Usecase) Provision(ctx context.Context, deviceTypeID int64) (Provisione
 }
 
 // Authenticate resolves the current binding using device-specific credentials.
-func (u *Usecase) Authenticate(ctx context.Context, id int64, token string) (domain.Instance, error) {
-	if id <= 0 || token == "" {
+func (u *Usecase) Authenticate(ctx context.Context, mac, token string) (domain.Instance, error) {
+	mac, err := domain.NormalizeMAC(mac)
+	if err != nil || token == "" {
 		return domain.Instance{}, apperr.NewUnauthorized()
 	}
-	device, err := u.store.Find(ctx, id)
+	device, err := u.store.FindByMAC(ctx, mac)
 	if errors.Is(err, domain.ErrUnauthorized) {
 		return domain.Instance{}, apperr.NewUnauthorized()
 	}
 	if err != nil {
 		return domain.Instance{}, err
 	}
-	if _, err := device.Authenticate(token); err != nil {
+	if _, err := device.Authenticate(token); err != nil || device.MAC != mac {
 		return domain.Instance{}, apperr.NewUnauthorized()
 	}
 	device.TokenHash = [sha256.Size]byte{}
