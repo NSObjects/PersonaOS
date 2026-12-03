@@ -89,7 +89,11 @@ func (u *VoiceUsecase) RecognizeDetailed(ctx context.Context, encoded []byte, me
 }
 
 func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.CancelFunc, format audio.Format, send func(asr.Stream) error) (SpeechRecognition, error) {
-	stream, err := u.recognizer.OpenStream(runCtx, asr.Config{Format: format, Options: recognitionOptions(u.recognizer)})
+	return u.recognizeStreamObserved(runCtx, cancel, format, recognitionOptions(u.recognizer), send, nil, false)
+}
+
+func (u *VoiceUsecase) recognizeStreamObserved(runCtx context.Context, cancel context.CancelFunc, format audio.Format, options asr.Options, send func(asr.Stream) error, onFinal func(), cancelSender bool) (SpeechRecognition, error) {
+	stream, err := u.recognizer.OpenStream(runCtx, asr.Config{Format: format, Options: options})
 	if err != nil {
 		return SpeechRecognition{}, fmt.Errorf("open go-speech ASR: %w", err)
 	}
@@ -104,7 +108,16 @@ func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.Ca
 	}
 	done := make(chan received, 1)
 	go func() {
-		result, receiveErr := receiveASR(runCtx, stream)
+		var result asrReceiveResult
+		var receiveErr error
+		if onFinal == nil {
+			result, receiveErr = receiveASR(runCtx, stream)
+		} else {
+			result, receiveErr = receiveASRObserved(runCtx, stream, onFinal)
+		}
+		if cancelSender && receiveErr != nil {
+			cancel()
+		}
 		done <- received{result: result, err: receiveErr}
 	}()
 	err = send(stream)
@@ -114,7 +127,7 @@ func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.Ca
 	result := <-done
 	// A provider failure can close the stream before the sender finishes.
 	// Preserve the receiver's original cause instead of the closed-stream symptom.
-	if errors.Is(err, asr.ErrStreamClosed) && result.err != nil &&
+	if (errors.Is(err, asr.ErrStreamClosed) || (cancelSender && errors.Is(err, context.Canceled))) && result.err != nil &&
 		!errors.Is(result.err, asr.ErrStreamClosed) && !errors.Is(result.err, context.Canceled) {
 		return SpeechRecognition{}, fmt.Errorf("receive go-speech ASR: %w", result.err)
 	}
@@ -164,6 +177,10 @@ type asrReceiveResult struct {
 }
 
 func receiveASR(ctx context.Context, stream asr.Stream) (asrReceiveResult, error) {
+	return receiveASRObserved(ctx, stream, nil)
+}
+
+func receiveASRObserved(ctx context.Context, stream asr.Stream, onFinal func()) (asrReceiveResult, error) {
 	var result asrReceiveResult
 	var segments []string
 	var latestPartial string
@@ -193,6 +210,10 @@ func receiveASR(ctx context.Context, stream asr.Stream) (asrReceiveResult, error
 		case asr.EventFinal:
 			segments = append(segments, text)
 			latestPartial = ""
+			if onFinal != nil {
+				onFinal()
+				onFinal = nil
+			}
 		case asr.EventPartial:
 			latestPartial = text
 		}
