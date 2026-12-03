@@ -227,18 +227,32 @@ func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, input *captureInp
 			return
 		}
 	}
-	stage = "asr"
-	var onFinal func()
-	if mode == xiaozhi.ModeAuto {
-		onFinal = func() { close(input.final) }
-	}
-	result, err := s.recognize(ctx, input.sendPages, onFinal)
-	if err != nil || s.reply == nil {
-		s.complete(turn, result, err)
+	conversation, err := s.conversation.BeginVoice(ctx)
+	if err != nil {
+		s.failReply(turn, err)
 		return
 	}
-	stage = "reply"
-	err = s.playReply(ctx, turn, result, trace)
+	_, err = conversation.RunSpeech(ctx, agent.SpeechTurn{
+		Recognize: func(ctx context.Context) (agent.SpeechRecognition, error) {
+			stage = "asr"
+			var onFinal func()
+			if mode == xiaozhi.ModeAuto {
+				onFinal = func() { close(input.final) }
+			}
+			return s.recognize(ctx, input.sendPages, onFinal)
+		},
+		Recognized: func(result agent.SpeechRecognition) error {
+			stage = "reply"
+			return s.sendEvent(turn, deviceEvent{Type: sttMessage, Text: result.Text})
+		},
+		Reply: func(ctx context.Context, in agent.ChatInput) (agent.ChatOutput, error) {
+			if s.reply == nil {
+				return agent.ChatOutput{}, errors.New("device reply runtime not connected")
+			}
+			return s.streamDeviceReply(ctx, turn, in, trace)
+		},
+		Deliver: func(agent.ChatOutput) error { return s.deliverReply(turn) },
+	})
 	if err != nil {
 		s.failReply(turn, err)
 	}

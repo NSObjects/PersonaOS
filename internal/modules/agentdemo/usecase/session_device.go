@@ -1,6 +1,10 @@
 package usecase
 
-import "context"
+import (
+	"context"
+
+	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
+)
 
 // DeviceConversation is a connection-owned conversation using the same
 // turn lifecycle as the authenticated web registry. It is never inserted
@@ -32,6 +36,18 @@ func (d *DeviceConversation) Begin(ctx context.Context, speech SpeechRecognition
 	if err := validateChatInput(ctx, in); err != nil {
 		return nil, err
 	}
+	return d.reserve(ctx, in)
+}
+
+// BeginVoice reserves the whole device voice turn before opening ASR.
+func (d *DeviceConversation) BeginVoice(ctx context.Context) (*ConversationTurn, error) {
+	if ctx == nil || d.session.deviceType <= 0 {
+		return nil, apperr.NewBadRequest("invalid voice session")
+	}
+	return d.reserve(ctx, ChatInput{SessionID: d.id, DeviceTypeID: d.session.deviceType})
+}
+
+func (d *DeviceConversation) reserve(ctx context.Context, in ChatInput) (*ConversationTurn, error) {
 	for {
 		d.session.mu.Lock()
 		active, done := d.session.active, d.session.done

@@ -44,26 +44,14 @@ func (s *deviceCaptureSession) sendEvent(turn *xiaozhi.Turn, event deviceEvent) 
 	return s.turns.Emit(turn, func() error { return s.writeEvent(event) })
 }
 
-func (s *deviceCaptureSession) playReply(ctx context.Context, turn *xiaozhi.Turn, result agent.SpeechRecognition, trace *deviceTurnTrace) error {
-	if err := s.sendEvent(turn, deviceEvent{Type: sttMessage, Text: result.Text}); err != nil {
+func (s *deviceCaptureSession) deliverReply(turn *xiaozhi.Turn) error {
+	return s.turns.FinishWith(turn, func() error {
+		err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
+		if err != nil {
+			closeDeviceSocket(s.conn, websocket.CloseInternalServerErr, "device playback completion failed")
+		}
 		return err
-	}
-	conversationTurn, err := s.conversation.Begin(ctx, result)
-	if err != nil {
-		return err
-	}
-	_, err = conversationTurn.RunWithDelivery(ctx, func(runCtx context.Context, in agent.ChatInput) (agent.ChatOutput, error) {
-		return s.streamDeviceReply(runCtx, turn, in, trace)
-	}, func() error {
-		return s.turns.FinishWith(turn, func() error {
-			err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
-			if err != nil {
-				closeDeviceSocket(s.conn, websocket.CloseInternalServerErr, "device playback completion failed")
-			}
-			return err
-		})
 	})
-	return err
 }
 
 func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiaozhi.Turn, in agent.ChatInput, trace *deviceTurnTrace) (agent.ChatOutput, error) {

@@ -1460,7 +1460,7 @@ export type DemoExecutionEvent = {
 export type DemoSessionEvent = {
   sequence: number;
   turn: number;
-  type: 'turn_start' | 'trace' | 'reply_preview' | 'turn_done' | 'turn_error';
+  type: 'turn_start' | 'turn_input' | 'trace' | 'reply_preview' | 'turn_done' | 'turn_error';
   time_ms: number;
   message?: string;
   trace?: DemoExecutionEvent;

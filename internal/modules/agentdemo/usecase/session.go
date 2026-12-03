@@ -18,6 +18,7 @@ const (
 	maxSessionEvents        = 256
 	sessionIdleTimeout      = 15 * time.Minute
 	sessionTurnStart        = "turn_start"
+	sessionTurnInput        = "turn_input"
 	sessionTurnDone         = "turn_done"
 	sessionTurnError        = "turn_error"
 	sessionTrace            = "trace"
@@ -88,6 +89,10 @@ func (s *ConversationSessions) Begin(ctx context.Context, in ChatInput) (*Conver
 	if err := validateChatInput(ctx, in); err != nil {
 		return nil, err
 	}
+	return s.reserve(ctx, in)
+}
+
+func (s *ConversationSessions) reserve(ctx context.Context, in ChatInput) (*ConversationTurn, error) {
 	id, err := uuid.Parse(in.SessionID)
 	if err != nil || id == uuid.Nil {
 		return nil, apperr.NewBadRequest("valid conversation session ID required")
@@ -168,10 +173,15 @@ func (t *ConversationTurn) Run(ctx context.Context, run func(context.Context, Ch
 // terminal delivery. Delivery runs under the session lock, must be bounded,
 // and must not call back into the conversation.
 func (t *ConversationTurn) RunWithDelivery(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error), deliver func() error) (ChatOutput, error) {
-	return t.run(ctx, run, deliver)
+	return t.run(ctx, run, func(ChatOutput) error {
+		if deliver == nil {
+			return nil
+		}
+		return deliver()
+	})
 }
 
-func (t *ConversationTurn) run(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error), deliver func() error) (ChatOutput, error) {
+func (t *ConversationTurn) run(ctx context.Context, run func(context.Context, ChatInput) (ChatOutput, error), deliver func(ChatOutput) error) (ChatOutput, error) {
 	t.session.mu.Lock()
 	if t.started {
 		t.session.mu.Unlock()
@@ -236,7 +246,7 @@ func (t *ConversationTurn) publish(event SessionEvent) bool {
 	return true
 }
 
-func (t *ConversationTurn) finishWithDelivery(ctx context.Context, out ChatOutput, err error, deliver func() error) error {
+func (t *ConversationTurn) finishWithDelivery(ctx context.Context, out ChatOutput, err error, deliver func(ChatOutput) error) error {
 	s := t.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -247,7 +257,7 @@ func (t *ConversationTurn) finishWithDelivery(ctx context.Context, out ChatOutpu
 		err = ctx.Err()
 	}
 	if err == nil && deliver != nil {
-		err = deliver()
+		err = deliver(out)
 	}
 	event := SessionEvent{Turn: t.number, Type: sessionTurnError}
 	if err == nil {

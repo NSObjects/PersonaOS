@@ -55,6 +55,9 @@ export function projectSessionEvents(
         failedTurn = undefined;
         if (event.message !== undefined) messages = [...messages, { key: `u-${event.turn}`, role: 'user', content: event.message }];
         break;
+      case 'turn_input':
+        if (event.message !== undefined) messages = [...messages.filter((item) => item.key !== `u-${event.turn}`), { key: `u-${event.turn}`, role: 'user', content: event.message }];
+        break;
       case 'trace':
         activeTurn = event.turn;
         if (event.trace) records = applyExecutionEvent(records, event.turn, event.trace);
