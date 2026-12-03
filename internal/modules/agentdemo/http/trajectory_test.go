@@ -3,6 +3,7 @@ package agentdemohttp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
@@ -27,5 +28,23 @@ func TestTrajectoryWritesAudioAndTerminalFrame(t *testing.T) {
 	}
 	if err := decoder.Decode(&last); err != nil || last.Type != streamEventDone || last.Reply == nil || last.Reply.Reply != "hello" {
 		t.Fatalf("last=%+v error=%v, want terminal reply", last, err)
+	}
+}
+
+func TestTrajectoryTerminalDeliveryFailureReachesTurn(t *testing.T) {
+	cause := errors.New("terminal transport write failed")
+	var deliveryErr error
+	err := runTrajectoryFrames(t.Context(), func(frame trajectoryFrame) error {
+		if frame.Type == streamEventDone {
+			return cause
+		}
+		return nil
+	}, func(_ context.Context, _ func(audio.Chunk) error, _ func(trajectoryFrame) error, deliver func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
+		out := usecase.ChatOutput{Reply: "hello"}
+		deliveryErr = deliver(out)
+		return out, deliveryErr
+	})
+	if !errors.Is(err, cause) || !errors.Is(deliveryErr, cause) {
+		t.Fatalf("terminal write=%v turn=%v", err, deliveryErr)
 	}
 }

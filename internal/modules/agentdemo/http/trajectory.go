@@ -72,7 +72,9 @@ func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error,
 	ctx = observeTrajectory(ctx, frames, &dropped)
 	done := make(chan trajectoryResult, 1)
 	finished := make(chan struct{})
+	writerDone := make(chan struct{})
 	defer func() {
+		close(writerDone)
 		cancel()
 		<-finished
 	}()
@@ -92,8 +94,14 @@ func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error,
 		select {
 		case err := <-ack:
 			return err
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-writerDone:
+			// A completed write wins over a concurrent peer disconnect.
+			select {
+			case err := <-ack:
+				return err
+			default:
+				return context.Canceled
+			}
 		}
 	}
 	go func() {
@@ -103,7 +111,10 @@ func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error,
 		}, emit, deliver)
 		done <- trajectoryResult{out: out, err: err}
 	}()
-	terminalDelivered := false
+	return pumpTrajectory(ctx, frames, done, write, &dropped)
+}
+
+func pumpTrajectory(ctx context.Context, frames <-chan trajectoryFrame, done <-chan trajectoryResult, write func(trajectoryFrame) error, dropped *atomic.Bool) error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -115,14 +126,13 @@ func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error,
 				if err != nil {
 					return err
 				}
-				terminalDelivered = true
-			} else if err := write(frame); err != nil {
+				// The worker is now only committing its terminal session state.
+				return (<-done).err
+			}
+			if err := write(frame); err != nil {
 				return err
 			}
 		case result := <-done:
-			if terminalDelivered {
-				return result.err
-			}
 			return finishTrajectory(frames, write, result, dropped.Load())
 		}
 	}
