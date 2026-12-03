@@ -13,7 +13,7 @@
 
 ## 配置和认证
 
-固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。仅复用配置发现，不实现 OTA 升级。URL 必须是部署端配置的可信地址，不能由不可信 Host 生成。
+固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。仅复用配置发现，不实现 OTA 升级。连接地址由设备保存，服务端只监听固定路由，不生成或配置自己的公网 URL。
 
 握手发送 Authorization: Bearer token、Protocol-Version、Device-Id (MAC)、Client-Id (UUID)。Client-Id 可能随 NVS 擦除而变化。MAC 和 UUID 都不是秘密，不得仅凭它们下发有效凭证。后台实例数字 ID 不应要求固件新增同名 header。独立凭证和 MAC 映射由后端校验；不得使用管理员身份模拟硬件身份。
 
@@ -44,24 +44,20 @@
 
 ## Demo 实机预配（不包含固件升级）
 
-部署前将 `PERSONAOS_DEVICE_WS_URL` 配置为设备可达、证书可验证的 WSS 地址，例如：
+服务端直接监听既有 HTTP 服务上的 `/api/device/ws`，不需要单独的 WebSocket 端口、地址配置或环境变量。设备侧保存实际可达的连接地址；公网部署通过现有 HTTPS 反向代理提供 WSS。
 
-```bash
-export PERSONAOS_DEVICE_WS_URL=wss://voice.example.com/api/device/ws
-```
-
-空值关闭配置发现；不接受明文 WS、URL 凭证、查询参数或非设备路径。HTTPS/WSS 由部署入口（例如反向代理）提供，后端地址不直接暴露到公网。设备 OTA URL 设置为对应的 HTTPS `/api/device/config`。GET/POST 均返回固件原生 JSON，而不是后台 API envelope：
+固件启动仍需要 OTA 配置查询，以选择 WebSocket 而不是 MQTT。将设备的 OTA URL 指向本服务的 `/api/device/config`。GET/POST 均返回固件原生 JSON：
 
 ```json
-{"websocket":{"url":"wss://voice.example.com/api/device/ws","version":1}}
+{"websocket":{"version":1}}
 ```
 
-这里故意不返回 token。依据固件 `ota.cc` 的设置更新逻辑，省略的 NVS 字段保留原值；省略 mqtt 选择 WebSocket。接口不下发型号、固件、激活状态或凭证，不信任请求 Host，也不使用请求体中的设备资料。
+依据固件 `ota.cc` 的设置更新逻辑，未返回的 `websocket.url` 和 `websocket.token` 保留 NVS 原值；省略 mqtt 选择 WebSocket。服务端不下发地址或凭证、不信任请求 Host，也不实现 OTA 升级。
 
 1. 在后台确认设备类型并应用角色与音色配置。
 2. 在设备实例管理录入实际 MAC，选择对应设备类型，保存一次性展示的独立 token。
-3. 通过受控的本地硬件配置操作将 token 写入 NVS `websocket` namespace 的 `token` 字符串键。实际写入工具取决于板卡的分区表、现有 NVS 和烧录方式；不要用只含 token 的分区镜像覆盖现有 Wi-Fi、UUID 或其他设置。不要把 token 提交进源码、日志或 OTA URL。
-4. 将固件 `wifi.ota_url` 指向本服务配置入口，启动后读取 WebSocket URL/version，使用已预配 token 握手。确认实际连接为 WSS。
+3. 通过受控的本地硬件配置操作将连接地址和 token 写入 NVS `websocket` namespace 的 `url`、`token` 字符串键。实际写入工具取决于板卡的分区表、现有 NVS 和烧录方式；不要用只含 token 的分区镜像覆盖现有 Wi-Fi、UUID 或其他设置。不要把 token 提交进源码、日志或 OTA URL。
+4. 将固件 `wifi.ota_url` 指向本服务配置入口，启动后读取协议版本，使用已预配的 URL 和 token 握手。公网部署确认连接为 WSS。
 
 物理预配操作仍需在开发板验证；没有实现远程配对或自动签发凭证。已初始化的 PersonaOS 环境需要执行项目现有的 access authorization upgrade，确保新增设备实例菜单与 API 权限同步。
 
