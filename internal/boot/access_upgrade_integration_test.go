@@ -31,7 +31,10 @@ func accessIntegrationDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-const agentDemoMenuPath = "/agent-demo"
+const (
+	agentDemoMenuPath       = "/agent-demo"
+	deviceInstanceMenuPath = "/device-instances"
+)
 
 type persistedRoleGrants struct {
 	ID          int64
@@ -70,8 +73,8 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 		Where("code = ?", accessdomain.RoleCodeSuperAdmin).Take(&root).Error; err != nil {
 		t.Fatalf("CI must initialize existing database before upgrade test: %v", err)
 	}
-	menuPaths := []string{"/personaos", "/characters", "/device-types", "/capability-resources", agentDemoMenuPath}
-	apiGroups := []string{"character", "device_type", "capability_resource"}
+	menuPaths := []string{"/personaos", "/characters", "/device-types", "/capability-resources", agentDemoMenuPath, deviceInstanceMenuPath}
+	apiGroups := []string{"character", "device_type", "capability_resource", "device_instance"}
 	var menuRows []struct {
 		ID   int64
 		Path string
@@ -81,8 +84,8 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 		Find(&menuRows).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(menuRows) != 5 {
-		t.Fatalf("PersonaOS menus = %d, want 5", len(menuRows))
+	if len(menuRows) != 6 {
+		t.Fatalf("PersonaOS menus = %d, want 6", len(menuRows))
 	}
 	var apiRows []struct {
 		ID int64
@@ -111,7 +114,10 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 			token != accessdomain.PermissionDeviceTypeRead &&
 			token != accessdomain.PermissionDeviceTypeCreate &&
 			token != accessdomain.PermissionCapabilityResourceRead &&
-			token != accessdomain.PermissionCapabilityResourceCreate {
+			token != accessdomain.PermissionCapabilityResourceCreate &&
+			token != accessdomain.PermissionDeviceInstanceRead &&
+			token != accessdomain.PermissionDeviceInstanceCreate &&
+			token != accessdomain.PermissionDeviceInstanceDelete {
 			legacyPermissions = append(legacyPermissions, token)
 		}
 	}
@@ -138,10 +144,14 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 	}
 
 	// Simulate an older installation without the dialog menu or chat route.
-	if err := db.Exec("DELETE FROM access_menus WHERE path = ?", agentDemoMenuPath).Error; err != nil {
+	if err := db.Exec("DELETE FROM access_menus WHERE path IN ?", []string{agentDemoMenuPath, deviceInstanceMenuPath}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec("DELETE FROM access_apis WHERE method = ? AND path = ?", "POST", "/api/demo/chat").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Exec("DELETE FROM access_apis WHERE api_group = ?", "device_instance").Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -166,6 +176,9 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 		accessdomain.PermissionCapabilityResourceCreate,
 		accessdomain.PermissionCapabilityResourceUpdate,
 		accessdomain.PermissionCapabilityResourceDelete,
+		accessdomain.PermissionDeviceInstanceRead,
+		accessdomain.PermissionDeviceInstanceCreate,
+		accessdomain.PermissionDeviceInstanceDelete,
 	} {
 		if !containsPermission(restored.Permissions, token) {
 			t.Errorf("root role missing D1 permission %q", token)
