@@ -1,0 +1,237 @@
+package devicehttp
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/rs/zerolog/log"
+
+	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
+)
+
+const (
+	captureQueueSize     = 16
+	maxCapturePackets    = 250 // 15 seconds of 60ms packets.
+	deviceSocketLifetime = 120 * time.Second
+	maxCaptureWorkers    = 2
+)
+
+type deviceRecognizer func(context.Context, agent.OpusPageSource, func()) (agent.SpeechRecognition, error)
+
+type captureInput struct {
+	packets chan []byte
+	final   chan struct{}
+	count   int
+	ended   bool
+}
+
+func newCaptureInput() *captureInput {
+	return &captureInput{packets: make(chan []byte, captureQueueSize), final: make(chan struct{})}
+}
+
+func (c *captureInput) end() {
+	if !c.ended {
+		close(c.packets)
+		c.ended = true
+	}
+}
+
+// enqueue is called only by the WebSocket reader. A slow provider cannot block
+// delivery of abort messages; queue overflow instead terminates the connection.
+func (c *captureInput) enqueue(packet []byte) bool {
+	if c.ended {
+		return true
+	}
+	select {
+	case <-c.final:
+		c.end()
+		return true
+	default:
+	}
+	select {
+	case c.packets <- packet:
+		c.count++
+		if c.count >= maxCapturePackets {
+			c.end()
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *captureInput) sendPages(ctx context.Context, send func([]byte) error) error {
+	mux, err := xiaozhi.NewCapture(0)
+	if err != nil {
+		return err
+	}
+	head, err := mux.Headers()
+	if err != nil {
+		return err
+	}
+	if err := send(head); err != nil {
+		return err
+	}
+	if err := c.sendPackets(ctx, mux, send); err != nil {
+		return err
+	}
+	end, err := mux.Finish()
+	if err != nil {
+		return err
+	}
+	return send(end)
+}
+
+func (c *captureInput) sendPackets(ctx context.Context, mux *xiaozhi.Capture, send func([]byte) error) error {
+	for {
+		// Prioritize cancellation and provider endpoint over buffered packets.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-c.final:
+			return nil
+		default:
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-c.final:
+			return nil
+		case packet, ok := <-c.packets:
+			if !ok {
+				return nil
+			}
+			page, err := mux.Packet(packet)
+			if err != nil {
+				return err
+			}
+			if err := send(page); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+type deviceCaptureSession struct {
+	conn      *websocket.Conn
+	sessionID string
+	recognize deviceRecognizer
+	turns     xiaozhi.Turns
+	workers   sync.WaitGroup
+	slots     chan struct{}
+	active    *captureInput // Owned only by the socket read loop.
+}
+
+func (s *deviceCaptureSession) run(ctx context.Context) {
+	defer func() {
+		s.turns.Close()
+		s.workers.Wait()
+	}()
+	s.slots = make(chan struct{}, maxCaptureWorkers)
+	if err := s.conn.SetReadDeadline(time.Now().Add(deviceSocketLifetime)); err != nil {
+		return
+	}
+	for {
+		kind, data, err := s.conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		if !s.handle(ctx, kind, data) {
+			closeDeviceSocket(s.conn, websocket.ClosePolicyViolation, "invalid or unsupported device capture")
+			return
+		}
+	}
+}
+
+func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte) bool {
+	if kind == websocket.BinaryMessage {
+		// Firmware can upload wake-word audio before listen/detect or start.
+		return s.active == nil || s.active.enqueue(data)
+	}
+	if kind != websocket.TextMessage {
+		return false
+	}
+	control, err := xiaozhi.ParseControl(data, s.sessionID)
+	if err != nil {
+		return false
+	}
+	switch control.Action {
+	case xiaozhi.ListenStart:
+		if control.Mode == xiaozhi.ModeRealtime {
+			return false // AEC/realtime playback is a separate acceptance step.
+		}
+		if s.active != nil {
+			return true // Duplicate start must not open another cloud stream.
+		}
+		return s.start(ctx, control.Mode)
+	case xiaozhi.ListenStop:
+		if s.active != nil {
+			s.active.end()
+		}
+	case xiaozhi.Abort, xiaozhi.ListenDetect:
+		s.turns.Abort()
+		s.active = nil
+	}
+	return true
+}
+
+func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.ListeningMode) bool {
+	select {
+	case s.slots <- struct{}{}:
+	default:
+		return false
+	}
+	turn, err := s.turns.Begin(ctx)
+	if err != nil {
+		<-s.slots
+		return false
+	}
+	input := newCaptureInput()
+	s.active = input
+	s.workers.Add(1)
+	go func() {
+		defer s.workers.Done()
+		defer func() { <-s.slots }()
+		defer func() { s.turns.Finish(turn) }
+		var onFinal func()
+		if mode == xiaozhi.ModeAuto {
+			onFinal = func() { close(input.final) }
+		}
+		result, err := s.recognize(turn.Context(), input.sendPages, onFinal)
+		s.complete(turn, result, err)
+	}()
+	return true
+}
+
+func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechRecognition, recognitionErr error) {
+	err := s.turns.Emit(turn, func() error {
+		if recognitionErr != nil {
+			log.Warn().Err(recognitionErr).Str("device_session_id", s.sessionID).Msg("device ASR failed")
+		} else {
+			if err := s.conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
+				return err
+			}
+			if err := s.conn.WriteJSON(struct {
+				SessionID string `json:"session_id"`
+				Type      string `json:"type"`
+				Text      string `json:"text"`
+			}{SessionID: s.sessionID, Type: "stt", Text: result.Text}); err != nil {
+				return err
+			}
+		}
+		// Diagnostic slice: no Agent/TTS playback yet. Do not leave the
+		// firmware waiting for a TTS start that will never arrive.
+		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, "device reply runtime not connected")
+		return s.conn.Close()
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		log.Debug().Err(err).Msg("complete device capture")
+		if closeErr := s.conn.Close(); closeErr != nil {
+			log.Debug().Err(closeErr).Msg("close failed device capture")
+		}
+	}
+}
