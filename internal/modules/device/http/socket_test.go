@@ -114,7 +114,7 @@ func readFirmwareHello(t *testing.T, conn *websocket.Conn) string {
 	if err := conn.ReadJSON(&reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.SessionID == "" || reply.Transport != xiaozhi.Transport || reply.Audio.SampleRate != 24000 {
+	if reply.SessionID == "" || reply.Transport != xiaozhi.Transport || reply.Audio.SampleRate != xiaozhi.PlaybackRate || reply.Audio.FrameDuration != xiaozhi.PlaybackFrameDuration {
 		t.Fatalf("invalid server hello: %+v", reply)
 	}
 	return reply.SessionID
