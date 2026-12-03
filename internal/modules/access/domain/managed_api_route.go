@@ -93,6 +93,7 @@ var managedAPIRouteCatalog = [...]ManagedAPIRouteDefinition{
 	{Method: "DELETE", Pattern: "/api/characters/:id", Description: "删除角色资源", Group: "character", Permission: PermissionCharacterDelete},
 	{Method: "GET", Pattern: "/api/device-instances", Description: "设备实例列表", Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceRead},
 	{Method: "POST", Pattern: "/api/device-instances", Description: deviceInstanceCreateLabel, Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceCreate},
+	{Method: "POST", Pattern: "/api/device-instances/:id/reissue", Description: "重新签发设备凭证", Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceCreate},
 	{Method: "DELETE", Pattern: "/api/device-instances/:id", Description: deviceInstanceRevokeLabel, Group: deviceInstanceGroup, Permission: PermissionDeviceInstanceDelete},
 	{Method: "GET", Pattern: "/api/device-types", Description: "设备类型列表", Group: "device_type", Permission: PermissionDeviceTypeRead},
 	{Method: "POST", Pattern: "/api/device-types", Description: "创建设备类型", Group: "device_type", Permission: PermissionDeviceTypeCreate},
