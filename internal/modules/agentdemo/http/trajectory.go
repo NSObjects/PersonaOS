@@ -48,23 +48,6 @@ func (h *Handler) streamTrajectory(c *echo.Context, in usecase.ChatInput) error 
 }
 
 func writeTrajectory(ctx context.Context, w http.ResponseWriter, run func(context.Context, func(audio.Chunk) error) (usecase.ChatOutput, error)) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	frames := make(chan trajectoryFrame, 128)
-	var dropped atomic.Bool
-	ctx = observeTrajectory(ctx, frames, &dropped)
-	done := make(chan trajectoryResult, 1)
-	go func() {
-		out, err := run(ctx, func(chunk audio.Chunk) error {
-			select {
-			case frames <- trajectoryFrame{Type: "audio", MIME: usecase.AudioMIME(chunk.Format), Audio: slices.Clone(chunk.Data)}:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-		done <- trajectoryResult{out: out, err: err}
-	}()
 	w.Header().Set("Content-Type", voiceStreamMIME)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -76,6 +59,37 @@ func writeTrajectory(ctx context.Context, w http.ResponseWriter, run func(contex
 		}
 		return controller.Flush()
 	}
+	return runTrajectoryFrames(ctx, write, func(ctx context.Context, audio func(audio.Chunk) error, _ func(trajectoryFrame) error) (usecase.ChatOutput, error) {
+		return run(ctx, audio)
+	})
+}
+
+func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error, run func(context.Context, func(audio.Chunk) error, func(trajectoryFrame) error) (usecase.ChatOutput, error)) error {
+	ctx, cancel := context.WithCancel(ctx)
+	frames := make(chan trajectoryFrame, 128)
+	var dropped atomic.Bool
+	ctx = observeTrajectory(ctx, frames, &dropped)
+	done := make(chan trajectoryResult, 1)
+	finished := make(chan struct{})
+	defer func() {
+		cancel()
+		<-finished
+	}()
+	emit := func(frame trajectoryFrame) error {
+		select {
+		case frames <- frame:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	go func() {
+		defer close(finished)
+		out, err := run(ctx, func(chunk audio.Chunk) error {
+			return emit(trajectoryFrame{Type: "audio", MIME: usecase.AudioMIME(chunk.Format), Audio: slices.Clone(chunk.Data)})
+		}, emit)
+		done <- trajectoryResult{out: out, err: err}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
