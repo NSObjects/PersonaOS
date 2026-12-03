@@ -16,7 +16,10 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
-const handshakeTimeout = 5 * time.Second
+const (
+	handshakeTimeout = 5 * time.Second
+	deviceWSPath     = "/device/ws"
+)
 
 // SocketHandler authenticates the hardware independently of administrator sessions.
 type SocketHandler struct {
@@ -46,8 +49,6 @@ func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
 // RegisterSocket mounts the separately authenticated device endpoint.
 func RegisterSocket(group *echo.Group, h *SocketHandler) {
 	group.GET(deviceWSPath, h.Connect)
-	group.GET(deviceConfigPath, h.ConnectionConfig)
-	group.POST(deviceConfigPath, h.ConnectionConfig)
 }
 
 // Connect authenticates the hardware and negotiates firmware V1.
