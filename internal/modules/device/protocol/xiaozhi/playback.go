@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/NSObjects/go-speech/audio/codec/opus"
@@ -16,13 +17,15 @@ const (
 	PlaybackFrameDuration = 20
 	maxOggPageBytes       = 27 + 255 + 255*255
 	maxOggPacketBytes     = 64 * 1024
+	oggCapturePattern     = "OggS"
 )
 
 // ErrInvalidPlayback indicates malformed or incompatible Ogg Opus output.
 var ErrInvalidPlayback = errors.New("invalid device playback stream")
 
 // Playback extracts complete packets from arbitrarily split Ogg Opus chunks.
-// It accepts one mono logical stream and never sends container headers.
+// It accepts consecutive complete mono logical streams (Seed Flush can
+// produce a new container) and never sends container headers.
 type Playback struct {
 	pending []byte
 	packet  []byte
@@ -36,7 +39,7 @@ type Playback struct {
 
 // Write consumes provider bytes and emits complete 20ms raw Opus packets.
 func (p *Playback) Write(data []byte, emit func([]byte) error) error {
-	if emit == nil || len(data) > 4<<20 || (p.ended && len(data) > 0) {
+	if emit == nil || len(data) > 4<<20 {
 		return ErrInvalidPlayback
 	}
 	p.pending = append(p.pending, data...)
@@ -53,14 +56,14 @@ func (p *Playback) Write(data []byte, emit func([]byte) error) error {
 		}
 		p.pending = p.pending[size:]
 	}
-	if len(p.pending) > maxOggPageBytes || (p.ended && len(p.pending) != 0) {
+	if len(p.pending) > maxOggPageBytes || !bytes.HasPrefix([]byte(oggCapturePattern), p.pending[:min(len(p.pending), 4)]) {
 		return ErrInvalidPlayback
 	}
 	return nil
 }
 
 func playbackPageSize(data []byte) (int, error) {
-	if !bytes.HasPrefix(data, []byte("OggS")) || data[4] != 0 || data[5]&^byte(7) != 0 {
+	if !bytes.HasPrefix(data, []byte(oggCapturePattern)) || data[4] != 0 || data[5]&^byte(7) != 0 {
 		return 0, ErrInvalidPlayback
 	}
 	n := int(data[26])
@@ -78,8 +81,17 @@ func (p *Playback) consumePage(page []byte, emit func([]byte) error) error {
 	flags := page[5]
 	serial := binary.LittleEndian.Uint32(page[14:18])
 	seq := binary.LittleEndian.Uint32(page[18:22])
-	if p.ended || !validPageChecksum(page) {
-		return ErrInvalidPlayback
+	if !validPageChecksum(page) {
+		return fmt.Errorf("%w: page checksum", ErrInvalidPlayback)
+	}
+	if p.ended {
+		if flags&2 == 0 || seq != 0 {
+			return fmt.Errorf("%w: expected BOS after EOS", ErrInvalidPlayback)
+		}
+		// Start another logical stream only after a verified EOS. Recheck
+		// its headers, packet duration, serial and sequence from scratch.
+		p.started, p.ended = false, false
+		p.headers, p.packets, p.nextSeq = 0, 0, 0
 	}
 	if !p.started {
 		if flags&2 == 0 || seq != 0 {
@@ -87,10 +99,10 @@ func (p *Playback) consumePage(page []byte, emit func([]byte) error) error {
 		}
 		p.started, p.serial = true, serial
 	} else if flags&2 != 0 || serial != p.serial {
-		return ErrInvalidPlayback
+		return fmt.Errorf("%w: unexpected BOS or serial change before EOS", ErrInvalidPlayback)
 	}
 	if seq != p.nextSeq || (flags&1 != 0) != (len(p.packet) > 0) {
-		return ErrInvalidPlayback
+		return fmt.Errorf("%w: sequence or continuation mismatch", ErrInvalidPlayback)
 	}
 	p.nextSeq++
 	segments := page[27 : 27+int(page[26])]
@@ -134,7 +146,7 @@ func (p *Playback) consumeSegment(data []byte, lace byte, emit func([]byte) erro
 	default:
 		duration, err := opus.PacketDuration(packet)
 		if err != nil || duration != PlaybackFrameDuration*time.Millisecond {
-			return ErrInvalidPlayback
+			return fmt.Errorf("%w: packet duration %s, expected %dms", ErrInvalidPlayback, duration, PlaybackFrameDuration)
 		}
 		if err := emit(packet); err != nil {
 			return err
@@ -147,7 +159,7 @@ func (p *Playback) consumeSegment(data []byte, lace byte, emit func([]byte) erro
 // Finish verifies that the provider did not truncate the container.
 func (p *Playback) Finish() error {
 	if !p.ended || len(p.pending) != 0 || len(p.packet) != 0 || p.packets == 0 {
-		return ErrInvalidPlayback
+		return fmt.Errorf("%w: incomplete Ogg stream at EOF", ErrInvalidPlayback)
 	}
 	return nil
 }
