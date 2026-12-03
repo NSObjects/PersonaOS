@@ -110,7 +110,7 @@ func (s *Store) Revoke(ctx context.Context, id int64) error {
 func (s *Store) Reissue(ctx context.Context, id, typeID int64, hash [sha256.Size]byte) (domain.Instance, error) {
 	var device domain.Instance
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		result := tx.Model(&instanceModel{}).Where("id = ? AND enabled = ? AND mac IS NOT NULL", id, false).
+		result := tx.Model(&instanceModel{}).Where(deviceIDPredicate+" AND enabled = ? AND mac IS NOT NULL", id, false).
 			Updates(map[string]any{"device_type_id": typeID, "enabled": true, "token_hash": hash[:]})
 		if result.Error != nil {
 			return apperr.WrapDatabase(result.Error, "reissue device credential")
