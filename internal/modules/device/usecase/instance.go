@@ -59,8 +59,7 @@ func (u *Usecase) Provision(ctx context.Context, deviceTypeID int64, mac string)
 	if err != nil {
 		return Provisioned{}, err
 	}
-	device.TokenHash = [sha256.Size]byte{}
-	return Provisioned{Device: device, Token: token}, nil
+	return provisioned(device, token), nil
 }
 
 // Reissue provisions a fresh credential and binding for a previously revoked
@@ -80,8 +79,7 @@ func (u *Usecase) Reissue(ctx context.Context, id, deviceTypeID int64) (Provisio
 	if err != nil {
 		return Provisioned{}, err
 	}
-	device.TokenHash = [sha256.Size]byte{}
-	return Provisioned{Device: device, Token: token}, nil
+	return provisioned(device, token), nil
 }
 
 // Authenticate resolves the current binding using device-specific credentials.
@@ -122,4 +120,9 @@ func (u *Usecase) Revoke(ctx context.Context, id int64) error {
 		return apperr.NewBadRequest("invalid device id")
 	}
 	return u.store.Revoke(ctx, id)
+}
+
+func provisioned(device domain.Instance, token string) Provisioned {
+	device.TokenHash = [sha256.Size]byte{}
+	return Provisioned{Device: device, Token: token}
 }
