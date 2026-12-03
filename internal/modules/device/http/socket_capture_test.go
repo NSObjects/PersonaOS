@@ -94,6 +94,12 @@ func captureTestConn(t *testing.T, recognize deviceRecognizer) *websocket.Conn {
 
 func deviceTestConn(t *testing.T, recognize deviceRecognizer, reply deviceReply) *websocket.Conn {
 	t.Helper()
+	conn, _ := connectedTestDevice(t, recognize, reply)
+	return conn
+}
+
+func connectedTestDevice(t *testing.T, recognize deviceRecognizer, reply deviceReply) (*websocket.Conn, *SocketHandler) {
+	t.Helper()
 	token, hash, err := domain.NewCredential()
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +135,7 @@ func deviceTestConn(t *testing.T, recognize deviceRecognizer, reply deviceReply)
 			t.Logf("close capture test socket: %v", err)
 		}
 	})
-	return conn
+	return conn, handler
 }
 
 func TestCaptureSourceCancellation(t *testing.T) {
@@ -138,5 +144,38 @@ func TestCaptureSourceCancellation(t *testing.T) {
 	cancel()
 	if err := input.sendPages(ctx, func([]byte) error { return nil }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled source returned %v", err)
+	}
+}
+
+func TestDeviceDisconnectCancelsActiveRecognition(t *testing.T) {
+	started := make(chan struct{})
+	stopped := make(chan error, 1)
+	conn, handler := connectedTestDevice(t, func(ctx context.Context, _ agent.OpusPageSource, _ func()) (agent.SpeechRecognition, error) {
+		close(started)
+		<-ctx.Done()
+		stopped <- ctx.Err()
+		return agent.SpeechRecognition{}, ctx.Err()
+	}, nil)
+	sid := readFirmwareHello(t, conn)
+	sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeManual)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("recognition did not start")
+	}
+	handler.Disconnect(7)
+	select {
+	case err := <-stopped:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("recognition cancellation: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("recognition did not stop")
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("revoked socket remains open")
 	}
 }

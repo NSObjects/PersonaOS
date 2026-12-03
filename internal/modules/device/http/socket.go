@@ -47,6 +47,11 @@ func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
 	return h
 }
 
+// Disconnect cancels the local connection after a committed credential revocation.
+func (h *SocketHandler) Disconnect(id int64) {
+	h.connections.disconnect(id)
+}
+
 // RegisterSocket mounts the separately authenticated device endpoint.
 func RegisterSocket(group *echo.Group, h *SocketHandler) {
 	group.GET(deviceWSPath, h.Connect)
@@ -75,10 +80,21 @@ func (h *SocketHandler) Connect(c *echo.Context) error {
 	if err := h.checkConfig(req.Context(), device.DeviceTypeID); err != nil {
 		return err
 	}
-	if err := h.connections.acquire(device.ID); err != nil {
+	return h.connectAuthorized(c, device, credentials)
+}
+
+func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instance, credentials xiaozhi.Credentials) error {
+	req := c.Request()
+	ctx, cancel := context.WithCancel(req.Context())
+	defer cancel()
+	if err := h.connections.acquire(device.ID, cancel); err != nil {
 		return err
 	}
 	defer h.connections.release(device.ID)
+	// Close the race between initial authentication and lease acquisition.
+	if err := h.authorize(ctx, device, credentials); err != nil {
+		return err
+	}
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: handshakeTimeout,
 		CheckOrigin: func(r *http.Request) bool {
@@ -89,12 +105,10 @@ func (h *SocketHandler) Connect(c *echo.Context) error {
 	if err != nil {
 		return nil
 	}
-	defer func() {
-		if err := conn.Close(); err != nil {
-			log.Debug().Err(err).Msg("close device socket")
-		}
-	}()
-	h.serve(req.Context(), conn, device, credentials)
+	defer closeSocket(conn)
+	stop := context.AfterFunc(ctx, func() { closeSocket(conn) })
+	defer stop()
+	h.serve(ctx, conn, device, credentials)
 	return nil
 }
 
@@ -111,17 +125,27 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 		conn: conn, sessionID: sessionID, deviceTypeID: device.DeviceTypeID,
 		recognize: h.recognize, reply: h.reply,
 		authorize: func(ctx context.Context) error {
-			current, err := h.authenticate(ctx, credentials.MAC, credentials.Token)
-			if err != nil {
-				return err
-			}
-			if current.ID != device.ID || current.DeviceTypeID != device.DeviceTypeID {
-				return apperr.NewUnauthorized()
-			}
-			return h.checkConfig(ctx, current.DeviceTypeID)
+			return h.authorize(ctx, device, credentials)
 		},
 	}
 	session.run(ctx)
+}
+
+func (h *SocketHandler) authorize(ctx context.Context, device domain.Instance, credentials xiaozhi.Credentials) error {
+	current, err := h.authenticate(ctx, credentials.MAC, credentials.Token)
+	if err != nil {
+		return err
+	}
+	if current.ID != device.ID || current.DeviceTypeID != device.DeviceTypeID {
+		return apperr.NewUnauthorized()
+	}
+	return h.checkConfig(ctx, current.DeviceTypeID)
+}
+
+func closeSocket(conn *websocket.Conn) {
+	if err := conn.Close(); err != nil {
+		log.Debug().Err(err).Msg("close device socket")
+	}
 }
 
 func negotiate(conn *websocket.Conn) string {

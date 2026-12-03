@@ -21,13 +21,20 @@ const (
 
 // Handler exposes management operations, not device authentication.
 type Handler struct {
-	uc    *usecase.Usecase
-	audit *oprec.Recorder
+	uc         *usecase.Usecase
+	audit      *oprec.Recorder
+	disconnect func(int64)
 }
 
 // New constructs the managed device handler.
 func New(uc *usecase.Usecase, audit *oprec.Recorder) *Handler {
 	return &Handler{uc: uc, audit: audit}
+}
+
+// WithDisconnect connects successful revocation to the local socket lifecycle.
+func (h *Handler) WithDisconnect(disconnect func(int64)) *Handler {
+	h.disconnect = disconnect
+	return h
 }
 
 // Register mounts device administration routes.
@@ -93,6 +100,9 @@ func (h *Handler) Revoke(c *echo.Context) error {
 		return err
 	}
 	err = h.uc.Revoke(c.Request().Context(), id)
+	if err == nil && h.disconnect != nil {
+		h.disconnect(id)
+	}
 	err = h.audit.Record(c, "delete", deviceResource, strconv.FormatInt(id, 10), "revoked device", err)
 	if err != nil {
 		return err
