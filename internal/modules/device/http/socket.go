@@ -20,11 +20,10 @@ const handshakeTimeout = 5 * time.Second
 
 // SocketHandler authenticates the hardware independently of administrator sessions.
 type SocketHandler struct {
-	authenticate  func(context.Context, string, string) (domain.Instance, error)
-	checkConfig   func(context.Context, int64) error
-	recognize     deviceRecognizer
-	reply         deviceReply
-	connectionURL string
+	authenticate func(context.Context, string, string) (domain.Instance, error)
+	checkConfig  func(context.Context, int64) error
+	recognize    deviceRecognizer
+	reply        deviceReply
 }
 
 // NewSocket constructs the hardware connection boundary.
