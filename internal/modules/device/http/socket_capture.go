@@ -23,6 +23,7 @@ const (
 type deviceRecognizer func(context.Context, agent.OpusPageSource, func()) (agent.SpeechRecognition, error)
 
 type captureInput struct {
+	turn    *xiaozhi.Turn
 	packets chan []byte
 	final   chan struct{}
 	count   int
@@ -117,13 +118,15 @@ func (c *captureInput) sendPackets(ctx context.Context, mux *xiaozhi.Capture, se
 }
 
 type deviceCaptureSession struct {
-	conn      *websocket.Conn
-	sessionID string
-	recognize deviceRecognizer
-	turns     xiaozhi.Turns
-	workers   sync.WaitGroup
-	slots     chan struct{}
-	active    *captureInput // Owned only by the socket read loop.
+	conn         *websocket.Conn
+	sessionID    string
+	deviceTypeID int64
+	recognize    deviceRecognizer
+	reply        deviceReply
+	turns        xiaozhi.Turns
+	workers      sync.WaitGroup
+	slots        chan struct{}
+	active       *captureInput // Owned only by the socket read loop.
 }
 
 func (s *deviceCaptureSession) run(ctx context.Context) {
@@ -150,7 +153,7 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte) bool {
 	if kind == websocket.BinaryMessage {
 		// Firmware can upload wake-word audio before listen/detect or start.
-		return s.active == nil || s.active.enqueue(data)
+		return s.active == nil || !s.turns.IsActive(s.active.turn) || s.active.enqueue(data)
 	}
 	if kind != websocket.TextMessage {
 		return false
@@ -164,7 +167,7 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 		if control.Mode == xiaozhi.ModeRealtime {
 			return false // AEC/realtime playback is a separate acceptance step.
 		}
-		if s.active != nil {
+		if s.active != nil && s.turns.IsActive(s.active.turn) {
 			return true // Duplicate start must not open another cloud stream.
 		}
 		return s.start(ctx, control.Mode)
@@ -172,7 +175,11 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 		if s.active != nil {
 			s.active.end()
 		}
-	case xiaozhi.Abort, xiaozhi.ListenDetect:
+	case xiaozhi.Abort:
+		s.turns.Abort()
+		s.active = nil
+		return s.writeEvent(deviceEvent{Type: ttsMessage, State: "stop"}) == nil
+	case xiaozhi.ListenDetect:
 		s.turns.Abort()
 		s.active = nil
 	}
@@ -191,6 +198,7 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 		return false
 	}
 	input := newCaptureInput()
+	input.turn = turn
 	s.active = input
 	s.workers.Add(1)
 	go func() {
@@ -202,7 +210,13 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 			onFinal = func() { close(input.final) }
 		}
 		result, err := s.recognize(turn.Context(), input.sendPages, onFinal)
-		s.complete(turn, result, err)
+		if err != nil || s.reply == nil {
+			s.complete(turn, result, err)
+			return
+		}
+		if err := s.playReply(turn, result); err != nil {
+			s.failReply(turn, err)
+		}
 	}()
 	return true
 }
@@ -215,16 +229,9 @@ func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechR
 			}
 		}()
 		if recognitionErr != nil {
-			log.Warn().Err(recognitionErr).Str("device_session_id", s.sessionID).Msg("device ASR failed")
+			log.Warn().Err(recognitionErr).Str("device_session_id", s.sessionID).Msg("device voice turn failed")
 		} else {
-			if err := s.conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-				return err
-			}
-			if err := s.conn.WriteJSON(struct {
-				SessionID string `json:"session_id"`
-				Type      string `json:"type"`
-				Text      string `json:"text"`
-			}{SessionID: s.sessionID, Type: "stt", Text: result.Text}); err != nil {
+			if err := s.writeEvent(deviceEvent{Type: "stt", Text: result.Text}); err != nil {
 				return err
 			}
 		}
