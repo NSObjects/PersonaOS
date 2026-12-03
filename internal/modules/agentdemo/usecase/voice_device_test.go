@@ -27,7 +27,7 @@ func TestDeviceOpusAutoSignalsFinalOnce(t *testing.T) {
 	stream := &fakeRecognitionStream{events: []asr.Event{
 		{Type: asr.EventPartial, Text: "你"},
 		{Type: asr.EventFinal, Text: ""},
-		{Type: asr.EventFinal, Text: "你好"},
+		{Type: asr.EventFinal, Text: streamTestMessage},
 		{Type: asr.EventFinal, Text: "小新"},
 	}}
 	voice := deviceVoiceForTest(stream)
@@ -45,7 +45,7 @@ func TestDeviceOpusAutoSignalsFinalOnce(t *testing.T) {
 			return ctx.Err()
 		}
 	}, func() { close(final) })
-	if err != nil || result.Text != "你好小新" || !stream.ended {
+	if err != nil || result.Text != streamTestMessage+"小新" || !stream.ended {
 		t.Fatalf("recognition = %+v, closed=%t, err=%v", result, stream.ended, err)
 	}
 }
