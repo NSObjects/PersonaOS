@@ -1,15 +1,6 @@
 name: Seed expressive demo (paid)
 
 on:
-  push:
-    branches: [fix/automatic-voice-expression, codex/114-seed-tts-readback]
-    paths:
-      - 'internal/modules/agentdemo/usecase/seed_expressive_live_test.go'
-      - 'internal/modules/agentdemo/usecase/seed_readback_live_test.go'
-      - 'internal/modules/agentdemo/usecase/expressive_reply.go'
-      - 'internal/modules/agentdemo/usecase/reply_stream.go'
-      - 'internal/modules/agentdemo/speechprotocol/**'
-      - '.github/workflows/seed-expressive-demo.yml'
   workflow_dispatch:
 
 permissions:
