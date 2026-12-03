@@ -90,3 +90,22 @@ func (s *Turns) Emit(turn *Turn, write func() error) error {
 	}
 	return write()
 }
+
+// IsActive reports whether a read-loop capture still owns the current turn.
+func (s *Turns) IsActive(turn *Turn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return turn != nil && s.active == turn && turn.ctx.Err() == nil
+}
+
+// FinishWith writes the terminal event and releases its generation under the
+// same lock. A new listen/start cannot race the completion of the old turn.
+func (s *Turns) FinishWith(turn *Turn, write func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if turn == nil || s.active != turn || turn.ctx.Err() != nil || write == nil {
+		return context.Canceled
+	}
+	defer s.release()
+	return write()
+}
