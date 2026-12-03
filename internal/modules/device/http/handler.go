@@ -15,6 +15,8 @@ import (
 const (
 	cacheControlHeader  = "Cache-Control"
 	cacheControlNoStore = "no-store"
+	deviceResource      = "device_instance"
+	deviceInstanceLabel = "device instance"
 )
 
 // Handler exposes management operations, not device authentication.
@@ -55,7 +57,7 @@ func (h *Handler) Provision(c *echo.Context) error {
 		return err
 	}
 	out, err := h.uc.Provision(c.Request().Context(), in.DeviceTypeID, in.MAC)
-	err = h.audit.Record(c, "create", "device_instance", strconv.FormatInt(out.Device.ID, 10), "provisioned device", err)
+	err = h.audit.Record(c, "create", deviceResource, strconv.FormatInt(out.Device.ID, 10), "provisioned device", err)
 	if err != nil {
 		return err
 	}
@@ -65,7 +67,7 @@ func (h *Handler) Provision(c *echo.Context) error {
 
 // Reissue replaces the binding and token of a stopped device.
 func (h *Handler) Reissue(c *echo.Context) error {
-	id, err := httpreq.PathID(c, "id", "device instance")
+	id, err := httpreq.PathID(c, "id", deviceInstanceLabel)
 	if err != nil {
 		return err
 	}
@@ -76,7 +78,7 @@ func (h *Handler) Reissue(c *echo.Context) error {
 		return err
 	}
 	out, err := h.uc.Reissue(c.Request().Context(), id, in.DeviceTypeID)
-	err = h.audit.Record(c, "create", "device_instance", strconv.FormatInt(id, 10), "reissued device credential", err)
+	err = h.audit.Record(c, "create", deviceResource, strconv.FormatInt(id, 10), "reissued device credential", err)
 	if err != nil {
 		return err
 	}
@@ -86,12 +88,12 @@ func (h *Handler) Reissue(c *echo.Context) error {
 
 // Revoke disables a device without returning credential material.
 func (h *Handler) Revoke(c *echo.Context) error {
-	id, err := httpreq.PathID(c, "id", "device instance")
+	id, err := httpreq.PathID(c, "id", deviceInstanceLabel)
 	if err != nil {
 		return err
 	}
 	err = h.uc.Revoke(c.Request().Context(), id)
-	err = h.audit.Record(c, "delete", "device_instance", strconv.FormatInt(id, 10), "revoked device", err)
+	err = h.audit.Record(c, "delete", deviceResource, strconv.FormatInt(id, 10), "revoked device", err)
 	if err != nil {
 		return err
 	}
