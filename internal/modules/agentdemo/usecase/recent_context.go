@@ -55,3 +55,14 @@ func recentReplyExcerpt(user, reply string) string {
 	}
 	return reply
 }
+
+// AppendRecentExchange adds one completed exchange using the shared rolling
+// context budget. The supplied history is owned by the caller's session.
+func AppendRecentExchange(history []Message, user, reply string) []Message {
+	user = strings.TrimSpace(user)
+	if user == "" || strings.TrimSpace(reply) == "" {
+		return history
+	}
+	history = append(history, Message{Role: string(schema.User), Content: user}, Message{Role: string(schema.Assistant), Content: recentReplyExcerpt(user, reply)})
+	return trimRecentHistory(history)
+}
