@@ -107,7 +107,7 @@ func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error,
 	go func() {
 		defer close(finished)
 		out, err := run(ctx, func(chunk audio.Chunk) error {
-			return emit(trajectoryFrame{Type: "audio", MIME: usecase.AudioMIME(chunk.Format), Audio: slices.Clone(chunk.Data)})
+			return emit(trajectoryFrame{Type: streamEventAudio, MIME: usecase.AudioMIME(chunk.Format), Audio: slices.Clone(chunk.Data)})
 		}, emit, deliver)
 		done <- trajectoryResult{out: out, err: err}
 	}()

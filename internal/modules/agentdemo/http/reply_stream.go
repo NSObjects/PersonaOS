@@ -12,6 +12,8 @@ import (
 )
 
 const (
+	streamEventReady = "ready"
+	streamEventAudio = "audio"
 	voiceStreamMIME  = "application/x-ndjson"
 	streamEventDone  = "done"
 	streamEventError = "error"
@@ -47,7 +49,7 @@ func writeVoiceStream(w http.ResponseWriter, run func(func(audio.Chunk) error) (
 		return controller.Flush()
 	}
 	out, err := run(func(chunk audio.Chunk) error {
-		return write(voiceEvent{Type: "audio", MIME: usecase.AudioMIME(chunk.Format), Audio: chunk.Data})
+		return write(voiceEvent{Type: streamEventAudio, MIME: usecase.AudioMIME(chunk.Format), Audio: chunk.Data})
 	})
 	if err != nil {
 		if !started {

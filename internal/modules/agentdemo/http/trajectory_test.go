@@ -15,7 +15,7 @@ import (
 func TestTrajectoryWritesAudioAndTerminalFrame(t *testing.T) {
 	w := httptest.NewRecorder()
 	err := writeTrajectory(context.Background(), w, func(_ context.Context, emit func(audio.Chunk) error) (usecase.ChatOutput, error) {
-		err := emit(audio.Chunk{Format: audio.Format{Encoding: audio.EncodingOpus}, Data: []byte("OggS")})
+		err := emit(audio.Chunk{Format: audio.Format{Encoding: audio.EncodingOpus}, Data: []byte(socketTestOggMagic)})
 		return usecase.ChatOutput{Reply: "hello"}, err
 	})
 	if err != nil || !w.Flushed || w.Header().Get("Content-Type") != voiceStreamMIME {
@@ -23,7 +23,7 @@ func TestTrajectoryWritesAudioAndTerminalFrame(t *testing.T) {
 	}
 	decoder := json.NewDecoder(w.Body)
 	var first, last trajectoryFrame
-	if err := decoder.Decode(&first); err != nil || first.Type != "audio" || string(first.Audio) != "OggS" {
+	if err := decoder.Decode(&first); err != nil || first.Type != streamEventAudio || string(first.Audio) != socketTestOggMagic {
 		t.Fatalf("first=%+v error=%v, want audio", first, err)
 	}
 	if err := decoder.Decode(&last); err != nil || last.Type != streamEventDone || last.Reply == nil || last.Reply.Reply != "hello" {

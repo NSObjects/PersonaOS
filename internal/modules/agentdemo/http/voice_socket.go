@@ -68,7 +68,7 @@ func (h *VoiceHandler) LiveASR(c *echo.Context) error {
 		writeASREvent(conn, asrSocketEvent{Type: "batch"})
 		return nil
 	}
-	if !writeASREvent(conn, asrSocketEvent{Type: "ready"}) {
+	if !writeASREvent(conn, asrSocketEvent{Type: streamEventReady}) {
 		return nil
 	}
 	input := &socketAudioReader{conn: conn}

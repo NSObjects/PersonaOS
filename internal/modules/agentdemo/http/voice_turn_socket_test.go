@@ -46,7 +46,7 @@ func TestBrowserVoiceSocketCompletesAndReusesSession(t *testing.T) {
 		voice := usecase.NewVoiceUsecase(nil, socketRecognizer{stream: stream}, nil, audio.Format{Encoding: audio.EncodingOpus, Channels: 1})
 		serveVoiceTurn(ctx, cancel, conn, turn, "ogg", voice.RecognizeLiveCaptureDetailed, func(_ context.Context, in usecase.ChatInput, emit func(audio.Chunk) error) (usecase.ChatOutput, error) {
 			inputs <- in
-			err := emit(audio.Chunk{Format: audio.Format{Encoding: audio.EncodingOpus, Channels: 1}, Data: []byte("OggS")})
+			err := emit(audio.Chunk{Format: audio.Format{Encoding: audio.EncodingOpus, Channels: 1}, Data: []byte(socketTestOggMagic)})
 			return usecase.ChatOutput{Reply: fullVoiceReply}, err
 		})
 	}))
@@ -80,7 +80,7 @@ func completeBrowserVoiceSocket(t *testing.T, baseURL string) {
 		t.Fatal(err)
 	}
 	var frame trajectoryFrame
-	if err := conn.ReadJSON(&frame); err != nil || frame.Type != "ready" {
+	if err := conn.ReadJSON(&frame); err != nil || frame.Type != streamEventReady {
 		t.Fatalf("ready=%+v err=%v", frame, err)
 	}
 	for _, page := range socketOpusFixture() {
@@ -108,8 +108,8 @@ func assertBrowserVoiceFrames(t *testing.T, conn *websocket.Conn) {
 		switch frame.Type {
 		case "stt":
 			recognized = frame.Text == socketTestTranscript
-		case "audio":
-			audioReceived = recognized && string(frame.Audio) == "OggS"
+		case streamEventAudio:
+			audioReceived = recognized && string(frame.Audio) == socketTestOggMagic
 		case streamEventDone:
 			if !audioReceived || frame.Reply == nil || frame.Reply.Reply != fullVoiceReply {
 				t.Fatalf("invalid terminal frame: %+v", frame)

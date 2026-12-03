@@ -83,7 +83,7 @@ func serveVoiceTurn(ctx context.Context, cancel context.CancelFunc, conn *websoc
 	err := runTrajectoryFrames(ctx, write, func(ctx context.Context, emitAudio func(audio.Chunk) error, emitFrame func(trajectoryFrame) error, deliver func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
 		return turn.RunSpeech(ctx, usecase.SpeechTurn{
 			Recognize: func(ctx context.Context) (usecase.SpeechRecognition, error) {
-				if err := emitFrame(trajectoryFrame{Type: "ready"}); err != nil {
+				if err := emitFrame(trajectoryFrame{Type: streamEventReady}); err != nil {
 					return usecase.SpeechRecognition{}, err
 				}
 				return recognize(ctx, input, format)
