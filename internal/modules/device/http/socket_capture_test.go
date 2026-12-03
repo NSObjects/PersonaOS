@@ -19,6 +19,8 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
+const simulatedTranscript = "识别完成"
+
 func TestDeviceCaptureModes(t *testing.T) {
 	for _, mode := range []xiaozhi.ListeningMode{xiaozhi.ModeManual, xiaozhi.ModeAuto} {
 		t.Run(string(mode), func(t *testing.T) {
@@ -39,7 +41,7 @@ func TestDeviceCaptureModes(t *testing.T) {
 			if err := conn.ReadJSON(&reply); err != nil {
 				t.Fatal(err)
 			}
-			if reply.SessionID != sid || reply.Type != sttMessage || reply.Text != "识别完成" {
+			if reply.SessionID != sid || reply.Type != sttMessage || reply.Text != simulatedTranscript {
 				t.Fatalf("unexpected recognition message: %+v", reply)
 			}
 			if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseTryAgainLater) {
@@ -71,7 +73,7 @@ func simulateRecognition(ctx context.Context, source agent.OpusPageSource, final
 	if !header || !packet || !eos {
 		return agent.SpeechRecognition{}, errors.New("incomplete Ogg stream")
 	}
-	return agent.SpeechRecognition{Text: "识别完成"}, nil
+	return agent.SpeechRecognition{Text: simulatedTranscript}, nil
 }
 
 func sendCaptureControl(t *testing.T, conn *websocket.Conn, sid, state string, mode xiaozhi.ListeningMode) {
