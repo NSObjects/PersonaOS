@@ -1,0 +1,41 @@
+name: Device Seed playback (paid)
+
+on:
+  push:
+    branches: [feat/device-instance-identity]
+    paths:
+      - 'internal/modules/device/protocol/xiaozhi/playback.go'
+      - 'internal/modules/device/protocol/xiaozhi/playback_live_test.go'
+      - '.github/workflows/device-playback-live.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-playback-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PERSONAOS_TEST_DEVICE_PLAYBACK: "1"
+      VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
+      VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
+      VOLCENGINE_TTS_MODEL_ID: ${{ vars.VOLCENGINE_TTS_MODEL_ID }}
+      VOLCENGINE_TTS_CLONE_VOICE: ${{ vars.VOLCENGINE_TTS_CLONE_VOICE }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Validate actual device playback framing
+        run: |
+          set -o pipefail
+          go test -count=1 -v -timeout=4m ./internal/modules/device/protocol/xiaozhi -run '^TestSeedDevicePlaybackLive$' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report compatibility failure
+        if: failure()
+        run: echo "Real Seed device playback framing NOT VALIDATED. See probe output." >> "$GITHUB_STEP_SUMMARY"
