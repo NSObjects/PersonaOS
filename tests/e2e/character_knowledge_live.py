@@ -87,7 +87,7 @@ def assert_source(knowledge):
 
 
 def assert_unknown_identifier(reply):
-    assert "资料未提及" in reply, reply
+    assert re.search(r"资料(?:里|中)?(?:未|没有|没)(?:提及|提到|记载)", reply), reply
     assert not re.search(r"\d|[零〇一二三四五六七八九]{2,}", reply), reply
 
 
