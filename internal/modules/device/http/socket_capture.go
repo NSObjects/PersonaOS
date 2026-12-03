@@ -209,6 +209,11 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 
 func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechRecognition, recognitionErr error) {
 	err := s.turns.Emit(turn, func() error {
+		defer func() {
+			if closeErr := s.conn.Close(); closeErr != nil {
+				log.Debug().Err(closeErr).Msg("close completed device capture")
+			}
+		}()
 		if recognitionErr != nil {
 			log.Warn().Err(recognitionErr).Str("device_session_id", s.sessionID).Msg("device ASR failed")
 		} else {
@@ -226,12 +231,9 @@ func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechR
 		// Diagnostic slice: no Agent/TTS playback yet. Do not leave the
 		// firmware waiting for a TTS start that will never arrive.
 		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, "device reply runtime not connected")
-		return s.conn.Close()
+		return nil
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Debug().Err(err).Msg("complete device capture")
-		if closeErr := s.conn.Close(); closeErr != nil {
-			log.Debug().Err(closeErr).Msg("close failed device capture")
-		}
 	}
 }
