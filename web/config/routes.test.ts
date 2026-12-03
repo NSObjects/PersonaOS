@@ -27,6 +27,7 @@ describe('routes', () => {
       ['files', '/files'],
       ['characters', '/characters'],
       ['deviceTypes', '/device-types'],
+      ['deviceInstances', '/device-instances'],
       ['agentDemo', '/agent-demo'],
       ['capabilityResources', '/capability-resources'],
       ['voices', '/voices'],
