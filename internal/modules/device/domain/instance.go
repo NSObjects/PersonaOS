@@ -7,6 +7,8 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"net"
+	"strings"
 	"time"
 )
 
@@ -18,10 +20,20 @@ var ErrUnauthorized = errors.New("invalid device credential")
 // Instance is a physical device bound to a server-selected product type.
 type Instance struct {
 	ID           int64             `json:"id"`
+	MAC          string            `json:"mac"`
 	DeviceTypeID int64             `json:"device_type_id"`
 	Enabled      bool              `json:"enabled"`
 	TokenHash    [sha256.Size]byte `json:"-"`
 	CreatedAt    time.Time         `json:"created_at"`
+}
+
+// NormalizeMAC accepts only six-octet unicast hardware addresses.
+func NormalizeMAC(value string) (string, error) {
+	mac, err := net.ParseMAC(strings.TrimSpace(value))
+	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || mac.String() == "00:00:00:00:00:00" {
+		return "", errors.New("invalid device MAC address")
+	}
+	return mac.String(), nil
 }
 
 // NewCredential returns a one-time plaintext credential and its storage digest.
