@@ -53,7 +53,7 @@ func (h *Handler) Provision(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	c.Response().Header().Set("Cache-Control", "no-store")
+	c.Response().Header().Set(cacheControlHeader, cacheControlNoStore)
 	return httpresp.Created(c, out)
 }
 
