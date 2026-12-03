@@ -15,7 +15,7 @@
 
 固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。仅复用配置发现，不实现 OTA 升级。URL 必须是部署端配置的可信地址，不能由不可信 Host 生成。
 
-握手发送 Authorization: Bearer token、Protocol-Version、Device-Id (MAC)、Client-Id (UUID)。Client-Id 可能随 NVS 擦除而变化。MAC 和 UUID 都不是秘密，不得仅凭它们下发有效凭证。后台实例数字 ID 不应要求固件新增同名 header。独立凭证和 MAC 映射由后端校验；需另行落实安全预配或配对机制。不得使用管理员身份模拟硬件身份。
+握手发送 Authorization: Bearer token、Protocol-Version、Device-Id (MAC)、Client-Id (UUID)。Client-Id 可能随 NVS 擦除而变化。MAC 和 UUID 都不是秘密，不得仅凭它们下发有效凭证。后台实例数字 ID 不应要求固件新增同名 header。独立凭证和 MAC 映射由后端校验；不得使用管理员身份模拟硬件身份。
 
 ## 消息与音频
 
@@ -41,3 +41,28 @@
 ## 验收边界
 
 保留现有 Eino、go-speech、后台角色和型号配置，适配 transport，不新增第二套 Agent。设备会话及记忆与管理员隔离。模拟器按真实固件消息顺序测试认证、hello、manual/auto、音频、取消和重连；真实设备验证另记录。设备 MCP 与 Agent MCP 是不同边界，当前不引入 Agent MCP；设备动作如需 MCP 仅在 #119 评估协议桥接。
+
+## Demo 实机预配（不包含固件升级）
+
+部署前将 `PERSONAOS_DEVICE_WS_URL` 配置为设备可达、证书可验证的 WSS 地址，例如：
+
+```bash
+export PERSONAOS_DEVICE_WS_URL=wss://voice.example.com/api/device/ws
+```
+
+空值关闭配置发现；不接受明文 WS、URL 凭证、查询参数或非设备路径。HTTPS/WSS 由部署入口（例如反向代理）提供，后端地址不直接暴露到公网。设备 OTA URL 设置为对应的 HTTPS `/api/device/config`。GET/POST 均返回固件原生 JSON，而不是后台 API envelope：
+
+```json
+{"websocket":{"url":"wss://voice.example.com/api/device/ws","version":1}}
+```
+
+这里故意不返回 token。依据固件 `ota.cc` 的设置更新逻辑，省略的 NVS 字段保留原值；省略 mqtt 选择 WebSocket。接口不下发型号、固件、激活状态或凭证，不信任请求 Host，也不使用请求体中的设备资料。
+
+1. 在后台确认设备类型并应用角色与音色配置。
+2. 在设备实例管理录入实际 MAC，选择对应设备类型，保存一次性展示的独立 token。
+3. 通过受控的本地硬件配置操作将 token 写入 NVS `websocket` namespace 的 `token` 字符串键。实际写入工具取决于板卡的分区表、现有 NVS 和烧录方式；不要用只含 token 的分区镜像覆盖现有 Wi-Fi、UUID 或其他设置。不要把 token 提交进源码、日志或 OTA URL。
+4. 将固件 `wifi.ota_url` 指向本服务配置入口，启动后读取 WebSocket URL/version，使用已预配 token 握手。确认实际连接为 WSS。
+
+物理预配操作仍需在开发板验证；没有实现远程配对或自动签发凭证。已初始化的 PersonaOS 环境需要执行项目现有的 access authorization upgrade，确保新增设备实例菜单与 API 权限同步。
+
+当前下行按 24kHz 解码、20ms 包发送，只接受兼容的单一 Ogg Opus 逻辑流；真实 Seed-TTS 输出还需验证。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作仍在后续范围。
