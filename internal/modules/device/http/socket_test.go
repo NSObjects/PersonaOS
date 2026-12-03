@@ -16,7 +16,10 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
-const deviceSocketPath = "/api/device/ws"
+const (
+	deviceSocketPath = "/api/device/ws"
+	deviceIDHeader   = "Device-Id"
+)
 
 func TestDeviceSocketHandshake(t *testing.T) {
 	token, hash, err := domain.NewCredential()
@@ -44,7 +47,7 @@ func TestDeviceSocketHandshake(t *testing.T) {
 	defer server.Close()
 	address := "ws" + strings.TrimPrefix(server.URL, "http") + deviceSocketPath
 	headers := make(http.Header)
-	headers.Set("Device-Id", device.MAC)
+	headers.Set(deviceIDHeader, device.MAC)
 	headers.Set("Client-Id", "hardware-test")
 	headers.Set("Protocol-Version", "1")
 	dialer := websocket.Dialer{HandshakeTimeout: 2 * time.Second}
