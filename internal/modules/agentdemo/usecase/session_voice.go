@@ -36,6 +36,11 @@ func (t *ConversationTurn) RunSpeech(ctx context.Context, speech SpeechTurn) (Ch
 		if err != nil {
 			return ChatOutput{}, err
 		}
+		// A provider can return a successful final result concurrently
+		// with cancellation. Never promote that result to a new reply.
+		if err := runCtx.Err(); err != nil {
+			return ChatOutput{}, err
+		}
 		in.Message, in.Perception = strings.TrimSpace(result.Text), result.Perception
 		if err := validateChatInput(runCtx, in); err != nil {
 			return ChatOutput{}, err
@@ -48,6 +53,9 @@ func (t *ConversationTurn) RunSpeech(ctx context.Context, speech SpeechTurn) (Ch
 			if err := speech.Recognized(result); err != nil {
 				return ChatOutput{}, err
 			}
+		}
+		if err := runCtx.Err(); err != nil {
+			return ChatOutput{}, err
 		}
 		return speech.Reply(runCtx, in)
 	}, speech.Deliver)

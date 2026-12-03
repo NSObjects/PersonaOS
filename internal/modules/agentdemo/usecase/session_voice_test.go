@@ -68,7 +68,13 @@ func TestSpeechTurnCanInterruptDuringASR(t *testing.T) {
 			Recognize: func(ctx context.Context) (SpeechRecognition, error) {
 				close(started)
 				<-ctx.Done()
-				return SpeechRecognition{}, ctx.Err()
+				// Simulate a provider whose final transcript arrives as
+				// the capture is being canceled.
+				return SpeechRecognition{Text: streamTestMessage}, nil
+			},
+			Recognized: func(SpeechRecognition) error {
+				t.Error("late transcript was delivered after interruption")
+				return nil
 			},
 			Reply: func(context.Context, ChatInput) (ChatOutput, error) {
 				t.Error("canceled recognition reached Agent")
@@ -88,6 +94,10 @@ func TestSpeechTurnCanInterruptDuringASR(t *testing.T) {
 	if err := <-finished; !errors.Is(err, context.Canceled) {
 		t.Fatalf("capture cancellation=%v", err)
 	}
+	batch, err := registry.Read(ctx, in.SessionID, 0)
+	if err != nil || len(batch.Events) != 2 || batch.Events[1].Type != sessionTurnError {
+		t.Fatalf("canceled capture published stale input: %+v, %v", batch, err)
+	}
 	next, err := registry.BeginVoice(ctx, in)
 	if err != nil {
 		t.Fatal(err)
@@ -105,5 +115,34 @@ func TestSpeechTurnCanInterruptDuringASR(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSpeechTurnCancellationDuringTranscriptDeliverySkipsReply(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	conversation := NewDeviceConversation(uuid.NewString(), 9)
+	turn, err := conversation.BeginVoice(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = turn.RunSpeech(ctx, SpeechTurn{
+		Recognize: func(context.Context) (SpeechRecognition, error) {
+			return SpeechRecognition{Text: streamTestMessage}, nil
+		},
+		Recognized: func(SpeechRecognition) error {
+			cancel()
+			return nil
+		},
+		Reply: func(context.Context, ChatInput) (ChatOutput, error) {
+			t.Error("canceled transcript delivery reached Agent")
+			return ChatOutput{}, nil
+		},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("voice turn cancellation: %v", err)
+	}
+	if len(conversation.session.history) != 0 {
+		t.Fatal("canceled voice turn polluted history")
 	}
 }
