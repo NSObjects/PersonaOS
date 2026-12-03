@@ -178,7 +178,7 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 	case xiaozhi.Abort:
 		s.turns.Abort()
 		s.active = nil
-		return s.writeEvent(deviceEvent{Type: ttsMessage, State: "stop"}) == nil
+		return s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState}) == nil
 	case xiaozhi.ListenDetect:
 		s.turns.Abort()
 		s.active = nil
@@ -231,13 +231,16 @@ func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechR
 		if recognitionErr != nil {
 			log.Warn().Err(recognitionErr).Str("device_session_id", s.sessionID).Msg("device voice turn failed")
 		} else {
-			if err := s.writeEvent(deviceEvent{Type: "stt", Text: result.Text}); err != nil {
+			if err := s.writeEvent(deviceEvent{Type: sttMessage, Text: result.Text}); err != nil {
 				return err
 			}
 		}
-		// Diagnostic slice: no Agent/TTS playback yet. Do not leave the
-		// firmware waiting for a TTS start that will never arrive.
-		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, "device reply runtime not connected")
+		// Diagnostic mode or a failed voice turn: do not leave the firmware waiting.
+		reason := "device reply runtime not connected"
+		if recognitionErr != nil {
+			reason = "device voice turn failed"
+		}
+		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, reason)
 		return nil
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {
