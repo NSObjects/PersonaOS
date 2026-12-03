@@ -1,5 +1,6 @@
-"""Focused paid WebSocket acceptance; no browser, Redis, or OTA dependency."""
+"""Paid acceptance for the device and browser WebSocket endpoints."""
 
+import base64
 import ctypes as C
 import ctypes.util
 import json
@@ -9,33 +10,39 @@ import uuid
 
 import websocket
 
-from voice_live import api, request
+from voice_live import BASE, COOKIE_JAR, api, request
 
 SAMPLE = "你好，我最喜欢的颜色是紫色。"
 RATE = 16000
 FRAME = 960
 
 
-def ogg_packets(data):
-    """Extract input fixture packets, including packets spanning Ogg pages."""
-    pending = bytearray()
+def ogg_pages(data):
     pos = 0
     while pos < len(data):
         assert data[pos:pos + 4] == b"OggS" and pos + 27 <= len(data)
-        n = data[pos + 26]
-        table = data[pos + 27:pos + 27 + n]
-        assert len(table) == n
-        body = pos + 27 + n
-        for size in table:
-            assert body + size <= len(data)
-            pending.extend(data[body:body + size])
+        table_start = pos + 27
+        body_start = table_start + data[pos + 26]
+        assert body_start <= len(data)
+        end = body_start + sum(data[table_start:body_start])
+        assert end <= len(data)
+        yield data[pos:end]
+        pos = end
+
+
+def ogg_packets(data):
+    """Extract packets, including packets spanning Ogg pages."""
+    pending = bytearray()
+    for page in ogg_pages(data):
+        body = 27 + page[26]
+        for size in page[27:body]:
+            pending.extend(page[body:body + size])
             body += size
             if size < 255:
                 packet = bytes(pending)
                 pending.clear()
                 if not packet.startswith((b"OpusHead", b"OpusTags")):
                     yield packet
-        pos = body
     assert not pending
 
 
@@ -131,10 +138,10 @@ def control(ws, sid, kind, **fields):
     ws.send(json.dumps({"session_id": sid, "type": kind, **fields}))
 
 
-def open_device(device):
+def open_device(device, *, mac=None):
     ws = websocket.create_connection(
         "ws://127.0.0.1:9322/api/device/ws", timeout=60, suppress_origin=True,
-        header={"Authorization": "Bearer " + device["token"], "Device-Id": device["device"]["mac"],
+        header={"Authorization": "Bearer " + device["token"], "Device-Id": mac or device["device"]["mac"],
                 "Client-Id": str(uuid.uuid4()), "Protocol-Version": "1"},
     )
     ws.send(json.dumps({"type": "hello", "version": 1, "transport": "websocket",
@@ -203,18 +210,97 @@ def await_trace(device_id, sid, number, canceled):
     raise AssertionError("completed device trace missing")
 
 
+def expect_unauthorized(device, *, mac=None):
+    try:
+        ws, _ = open_device(device, mac=mac)
+    except websocket.WebSocketBadStatusException as exc:
+        assert exc.status_code == 401, exc.status_code
+    else:
+        ws.close()
+        raise AssertionError("unexpected device WebSocket upgrade")
+
+
+def reconnect(device):
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            return open_device(device)
+        except websocket.WebSocketBadStatusException as exc:
+            if exc.status_code != 409 or time.monotonic() >= deadline:
+                raise
+            time.sleep(.1)
+
+
+def browser_voice(device_type_id, fixture, codec):
+    cookie = "; ".join(f"{item.name}={item.value}" for item in COOKIE_JAR)
+    assert cookie, "browser acceptance requires an authenticated session"
+    base = BASE.replace("http://", "ws://", 1)
+    url = f"{base}/api/demo/voice/live?format=ogg&device_type_id={device_type_id}&session_id={uuid.uuid4()}"
+    ws = websocket.create_connection(url, timeout=60, origin=BASE, cookie=cookie)
+    try:
+        ready = json.loads(ws.recv())
+        assert ready["type"] == "ready", ready
+        start = time.monotonic()
+        for page in ogg_pages(fixture):
+            granule = int.from_bytes(page[6:14], "little")
+            if granule != (1 << 64) - 1:
+                time.sleep(max(0, start + granule / 48000 - time.monotonic()))
+            ws.send_binary(page)
+        ws.send("end")
+        recognized = False
+        audio = bytearray()
+        while True:
+            event = json.loads(ws.recv())
+            kind = event["type"]
+            if kind == "stt":
+                assert not recognized and "紫色" in event["text"], event
+                recognized = True
+            elif kind == "audio":
+                assert recognized and event["mime"].startswith("audio/ogg")
+                audio.extend(base64.b64decode(event["audio"], validate=True))
+                assert len(audio) <= 2 * 1024 * 1024
+            elif kind == "done":
+                assert event["reply"]["reply"].strip()
+                break
+            elif kind == "error":
+                raise AssertionError(event["error"])
+        pcm = codec.decode(ogg_packets(audio), RATE)
+        assert len(pcm) >= RATE // 10 and max(map(abs, pcm)) > 100
+    finally:
+        ws.close()
+    print("PASS browser WebSocket: real ASR → Eino → Seed-TTS and Opus decode", flush=True)
+
+
 def main():
     device, fixture = provision()
     codec = Opus()
     samples = codec.decode(ogg_packets(fixture), RATE)
     assert len(samples) > RATE // 4
+    instance = device["device"]
+    second_mac = "02:00:00:00:00:43"
+    second, _ = api("POST", "/api/device-instances", {
+        "device_type_id": instance["device_type_id"], "mac": second_mac,
+    }, expected=201)
+    expect_unauthorized(device, mac=second_mac)
     ws, sid = open_device(device)
     try:
         turn(ws, sid, codec, samples, "manual")
-        await_trace(device["device"]["id"], sid, 1, False)
+        await_trace(instance["id"], sid, 1, False)
         turn(ws, sid, codec, samples, "auto", abort=True)
-        await_trace(device["device"]["id"], sid, 2, True)
-        api("DELETE", f"/api/device-instances/{device['device']['id']}")
+        await_trace(instance["id"], sid, 2, True)
+        other, other_sid = open_device(second)
+        try:
+            assert other_sid != sid
+            traces, _ = api("GET", f"/api/device-instances/{second['device']['id']}/traces")
+            assert traces == [], "another device inherited voice traces"
+        finally:
+            other.close()
+    finally:
+        ws.close()
+    ws, new_sid = reconnect(device)
+    try:
+        assert new_sid != sid
+        api("DELETE", f"/api/device-instances/{instance['id']}")
         # Revocation closes the active socket, not just subsequent handshakes.
         ws.settimeout(3)
         try:
@@ -223,7 +309,10 @@ def main():
             pass
     finally:
         ws.close()
-    print("PASS: real device ASR → Eino → Seed-TTS, native Opus decode, auto endpoint, abort, revocation, traces", flush=True)
+    expect_unauthorized(device)
+    print("PASS device: real ASR → Eino → Seed-TTS, Opus decode, auto endpoint, abort, "
+          "reconnect, isolation, revocation and traces", flush=True)
+    browser_voice(instance["device_type_id"], fixture, codec)
 
 
 if __name__ == "__main__":
