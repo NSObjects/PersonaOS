@@ -42,12 +42,13 @@ func (h *Handler) List(c *echo.Context) error {
 // Provision creates a bound device and returns its credential once.
 func (h *Handler) Provision(c *echo.Context) error {
 	var in struct {
-		DeviceTypeID int64 `json:"device_type_id"`
+		DeviceTypeID int64  `json:"device_type_id"`
+		MAC          string `json:"mac"`
 	}
 	if err := httpreq.BindAndValidate(c, &in); err != nil {
 		return err
 	}
-	out, err := h.uc.Provision(c.Request().Context(), in.DeviceTypeID)
+	out, err := h.uc.Provision(c.Request().Context(), in.DeviceTypeID, in.MAC)
 	err = h.audit.Record(c, "create", "device_instance", strconv.FormatInt(out.Device.ID, 10), "provisioned device", err)
 	if err != nil {
 		return err
