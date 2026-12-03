@@ -32,8 +32,9 @@ func accessIntegrationDB(t *testing.T) *gorm.DB {
 }
 
 const (
-	agentDemoMenuPath       = "/agent-demo"
+	agentDemoMenuPath      = "/agent-demo"
 	deviceInstanceMenuPath = "/device-instances"
+	deviceInstanceAPIGroup = "device_instance"
 )
 
 type persistedRoleGrants struct {
@@ -74,7 +75,7 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 		t.Fatalf("CI must initialize existing database before upgrade test: %v", err)
 	}
 	menuPaths := []string{"/personaos", "/characters", "/device-types", "/capability-resources", agentDemoMenuPath, deviceInstanceMenuPath}
-	apiGroups := []string{"character", "device_type", "capability_resource", "device_instance"}
+	apiGroups := []string{"character", "device_type", "capability_resource", deviceInstanceAPIGroup}
 	var menuRows []struct {
 		ID   int64
 		Path string
@@ -151,7 +152,7 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := db.Exec("DELETE FROM access_apis WHERE api_group = ?", "device_instance").Error; err != nil {
+	if err := db.Exec("DELETE FROM access_apis WHERE api_group = ?", deviceInstanceAPIGroup).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -186,7 +187,7 @@ func TestUpgradeExistingDatabaseRestoresD1Catalog(t *testing.T) {
 	}
 	if err := db.Table("access_menus").Select("id, path").
 		Where("path IN ?", menuPaths).
-		Find(&menuRows).Error; err != nil || len(menuRows) != 5 {
+		Find(&menuRows).Error; err != nil || len(menuRows) != 6 {
 		t.Fatalf("restore PersonaOS menus: %v, rows=%v", err, menuRows)
 	}
 	if err := db.Table("access_apis").Select("id").
