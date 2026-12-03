@@ -74,6 +74,10 @@ const (
 	PermissionCharacterCreate  = "character:create"
 	PermissionCharacterUpdate  = "character:update"
 	PermissionCharacterDelete  = "character:delete"
+	PermissionDeviceInstanceRead   = "device_instance:read"
+	PermissionDeviceInstanceCreate = "device_instance:create"
+	PermissionDeviceInstanceDelete = "device_instance:delete"
+
 	PermissionDeviceTypeRead   = "device_type:read"
 	PermissionDeviceTypeCreate = "device_type:create"
 	PermissionDeviceTypeUpdate = "device_type:update"
@@ -448,6 +452,9 @@ var permissionCatalog = []PermissionDefinition{
 	{Token: PermissionCharacterCreate, Resource: "角色资源", Action: "创建", Name: "创建角色资源"},
 	{Token: PermissionCharacterUpdate, Resource: "角色资源", Action: "更新", Name: "更新角色资源"},
 	{Token: PermissionCharacterDelete, Resource: "角色资源", Action: "删除", Name: "删除角色资源"},
+	{Token: PermissionDeviceInstanceRead, Resource: "设备实例", Action: "查看", Name: "查看设备实例"},
+	{Token: PermissionDeviceInstanceCreate, Resource: "设备实例", Action: "创建", Name: "签发设备凭证"},
+	{Token: PermissionDeviceInstanceDelete, Resource: "设备实例", Action: "删除", Name: "停用设备实例"},
 	{Token: PermissionDeviceTypeRead, Resource: "设备类型", Action: "查看", Name: "查看设备类型"},
 	{Token: PermissionDeviceTypeCreate, Resource: "设备类型", Action: "创建", Name: "创建设备类型"},
 	{Token: PermissionDeviceTypeUpdate, Resource: "设备类型", Action: "更新", Name: "更新设备类型"},
