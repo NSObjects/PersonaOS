@@ -70,10 +70,11 @@ const (
 	PermissionFileCategoryUpdate = "file_category:update"
 	PermissionFileCategoryDelete = "file_category:delete"
 
-	PermissionCharacterRead    = "character:read"
-	PermissionCharacterCreate  = "character:create"
-	PermissionCharacterUpdate  = "character:update"
-	PermissionCharacterDelete  = "character:delete"
+	PermissionCharacterRead   = "character:read"
+	PermissionCharacterCreate = "character:create"
+	PermissionCharacterUpdate = "character:update"
+	PermissionCharacterDelete = "character:delete"
+
 	PermissionDeviceInstanceRead   = "device_instance:read"
 	PermissionDeviceInstanceCreate = "device_instance:create"
 	PermissionDeviceInstanceDelete = "device_instance:delete"
