@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
@@ -230,9 +229,7 @@ func (t *ConversationTurn) finish(out ChatOutput, err error) error {
 	if err == nil {
 		event.Type = sessionTurnDone
 		event.Reply = &out
-		reply := recentReplyExcerpt(t.input.Message, out.Reply)
-		s.history = append(s.history, Message{Role: string(schema.User), Content: t.input.Message}, Message{Role: string(schema.Assistant), Content: reply})
-		s.history = trimRecentHistory(s.history)
+		s.history = AppendRecentExchange(s.history, t.input.Message, out.Reply)
 	}
 	s.active = false
 	s.cancel = nil
