@@ -18,6 +18,16 @@ const done: DemoSessionEvent = {
 };
 
 describe('session event projection', () => {
+  it('inserts the recognized voice input once after capture starts', () => {
+    const capture: DemoSessionEvent = { ...start, message: undefined };
+    const input: DemoSessionEvent = { sequence: 3, turn: 1, type: 'turn_input', time_ms: 30, message: '你好' };
+    const live = projectSessionEvents(emptySessionProjection(), { events: [capture, trace], gap: false });
+    expect(live.messages).toHaveLength(0);
+    const finished = projectSessionEvents(live, { events: [input, done], gap: false });
+    expect(finished.messages.map((item) => item.content)).toEqual(['你好', '你好呀']);
+    expect(projectSessionEvents(finished, { events: [input, done], gap: false }).messages).toHaveLength(2);
+  });
+
   it('shows live start and merges replay without duplicate messages or records', () => {
     const live = projectSessionEvents(emptySessionProjection(), { events: [start, trace], gap: false });
     expect(live.activeTurn).toBe(1);

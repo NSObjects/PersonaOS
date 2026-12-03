@@ -2,6 +2,7 @@ package agentdemohttp
 
 import (
 	"context"
+	"io"
 	"strconv"
 	"time"
 
@@ -49,9 +50,6 @@ func (h *Handler) LiveVoice(c *echo.Context) error {
 		writeASREvent(conn, asrSocketEvent{Type: "batch"})
 		return nil
 	}
-	if !writeASREvent(conn, asrSocketEvent{Type: "ready"}) {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(c.Request().Context(), browserVoiceTimeout)
 	defer cancel()
 	turn, err := h.sessions.BeginVoice(ctx, usecase.ChatInput{
@@ -61,11 +59,11 @@ func (h *Handler) LiveVoice(c *echo.Context) error {
 		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: usecase.DescribeExecutionFailure(err, "", "turn")})
 		return nil
 	}
-	h.serveVoiceTurn(ctx, cancel, conn, turn, format)
+	serveVoiceTurn(ctx, cancel, conn, turn, format, h.voice.RecognizeLiveCaptureDetailed, h.voice.ReplyRuntime(h.chat))
 	return nil
 }
 
-func (h *Handler) serveVoiceTurn(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, turn *usecase.ConversationTurn, format string) {
+func serveVoiceTurn(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, turn *usecase.ConversationTurn, format string, recognize func(context.Context, io.ReadCloser, string) (usecase.SpeechRecognition, error), reply func(context.Context, usecase.ChatInput, func(audio.Chunk) error) (usecase.ChatOutput, error)) {
 	input := &socketAudioReader{conn: conn, onEnd: func() {
 		// Capture has reached EOF. The sole reader now watches for a close
 		// or unexpected further messages during the reply.
@@ -82,17 +80,21 @@ func (h *Handler) serveVoiceTurn(ctx context.Context, cancel context.CancelFunc,
 		}
 		return conn.WriteJSON(frame)
 	}
-	err := runTrajectoryFrames(ctx, write, func(ctx context.Context, emitAudio func(audio.Chunk) error, emitFrame func(trajectoryFrame) error) (usecase.ChatOutput, error) {
+	err := runTrajectoryFrames(ctx, write, func(ctx context.Context, emitAudio func(audio.Chunk) error, emitFrame func(trajectoryFrame) error, deliver func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
 		return turn.RunSpeech(ctx, usecase.SpeechTurn{
 			Recognize: func(ctx context.Context) (usecase.SpeechRecognition, error) {
-				return h.voice.RecognizeLiveCaptureDetailed(ctx, input, format)
+				if err := emitFrame(trajectoryFrame{Type: "ready"}); err != nil {
+					return usecase.SpeechRecognition{}, err
+				}
+				return recognize(ctx, input, format)
 			},
 			Recognized: func(result usecase.SpeechRecognition) error {
 				return emitFrame(trajectoryFrame{Type: "stt", Text: result.Text})
 			},
 			Reply: func(ctx context.Context, in usecase.ChatInput) (usecase.ChatOutput, error) {
-				return h.voice.StreamReply(ctx, h.chat, in, emitAudio)
+				return reply(ctx, in, emitAudio)
 			},
+			Deliver: deliver,
 		})
 	})
 	if err != nil {
