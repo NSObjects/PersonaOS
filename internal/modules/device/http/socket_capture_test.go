@@ -87,6 +87,11 @@ func sendCaptureControl(t *testing.T, conn *websocket.Conn, sid, state string, m
 
 func captureTestConn(t *testing.T, recognize deviceRecognizer) *websocket.Conn {
 	t.Helper()
+	return deviceTestConn(t, recognize, nil)
+}
+
+func deviceTestConn(t *testing.T, recognize deviceRecognizer, reply deviceReply) *websocket.Conn {
+	t.Helper()
 	token, hash, err := domain.NewCredential()
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +102,7 @@ func captureTestConn(t *testing.T, recognize deviceRecognizer) *websocket.Conn {
 			return domain.Instance{}, apperr.NewUnauthorized()
 		}
 		return device, nil
-	}, func(context.Context, int64) error { return nil }).WithRecognition(recognize)
+	}, func(context.Context, int64) error { return nil }).WithRecognition(recognize).WithReply(reply)
 	e := echo.New()
 	RegisterSocket(e.Group("/api"), handler)
 	server := httptest.NewServer(e)
