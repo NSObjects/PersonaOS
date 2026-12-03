@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	captureQueueSize     = 16
-	maxCapturePackets    = 250 // 15 seconds of 60ms packets.
-	deviceSocketLifetime = 120 * time.Second
-	maxCaptureWorkers    = 2
+	captureQueueSize        = 16
+	maxCapturePackets       = 250 // 15 seconds of 60ms packets.
+	deviceSocketIdleTimeout = 120 * time.Second
+	maxCaptureWorkers       = 2
 )
 
 type deviceRecognizer func(context.Context, agent.OpusPageSource, func()) (agent.SpeechRecognition, error)
@@ -123,6 +123,7 @@ type deviceCaptureSession struct {
 	deviceTypeID int64
 	recognize    deviceRecognizer
 	reply        deviceReply
+	authorize    func(context.Context) error
 	turns        xiaozhi.Turns
 	workers      sync.WaitGroup
 	slots        chan struct{}
@@ -138,10 +139,10 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 		s.workers.Wait()
 	}()
 	s.slots = make(chan struct{}, maxCaptureWorkers)
-	if err := s.conn.SetReadDeadline(time.Now().Add(deviceSocketLifetime)); err != nil {
-		return
-	}
 	for {
+		if err := s.conn.SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout)); err != nil {
+			return
+		}
 		kind, data, err := s.conn.ReadMessage()
 		if err != nil {
 			return
@@ -208,6 +209,12 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 		defer s.workers.Done()
 		defer func() { <-s.slots }()
 		defer func() { s.turns.Finish(turn) }()
+		if s.authorize != nil {
+			if err := s.authorize(turn.Context()); err != nil {
+				s.complete(turn, agent.SpeechRecognition{}, err)
+				return
+			}
+		}
 		var onFinal func()
 		if mode == xiaozhi.ModeAuto {
 			onFinal = func() { close(input.final) }
