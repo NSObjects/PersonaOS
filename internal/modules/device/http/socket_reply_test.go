@@ -15,11 +15,18 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 )
 
+const simulatedReply = "测试回复"
+
 func TestDeviceVoiceReplyAndNextListen(t *testing.T) {
 	packet := []byte{0x98, 1, 2}
-	conn := deviceTestConn(t, simulateRecognition, testReply(packet))
+	inputs := make(chan agent.ChatInput, 2)
+	reply := testReply(packet)
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		inputs <- in
+		return reply(ctx, in, emit)
+	})
 	sid := readFirmwareHello(t, conn)
-	for range 2 {
+	for turn := range 2 {
 		if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 			t.Fatal(err)
 		}
@@ -37,6 +44,11 @@ func TestDeviceVoiceReplyAndNextListen(t *testing.T) {
 			}
 		}
 		assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+		in := <-inputs
+		if in.SessionID != sid || in.DeviceTypeID != 2 || in.Remember {
+			t.Fatalf("unexpected device context: %+v", in)
+		}
+		assertDeviceHistory(t, in.History, turn)
 	}
 }
 
@@ -80,6 +92,17 @@ func testReply(packet []byte) deviceReply {
 		if err := send(mux.Close()); err != nil {
 			return agent.ChatOutput{}, err
 		}
-		return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, Reply: "测试回复"}, nil
+		return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, Reply: simulatedReply}, nil
+	}
+}
+
+func assertDeviceHistory(t *testing.T, history []agent.Message, turn int) {
+	t.Helper()
+	if len(history) != turn*2 {
+		t.Fatalf("history length %d, want %d", len(history), turn*2)
+	}
+	if turn > 0 && (history[0].Role != "user" || history[0].Content != simulatedTranscript ||
+		history[1].Role != "assistant" || history[1].Content != simulatedReply) {
+		t.Fatalf("unexpected history: %+v", history)
 	}
 }
