@@ -34,14 +34,15 @@ type speechReply struct {
 // speechInputTiming is owned by the serialized text sender. It records only
 // timing and counts, never additional copies of user or model text.
 type speechInputTiming struct {
-	firstSent        time.Duration
-	firstPunctuation time.Duration
-	modelDone        time.Duration
-	inputClosed      time.Duration
-	firstRunes       int
-	runes            int
-	sends            int
-	firstWasWaiting  bool
+	firstSent         time.Duration
+	firstPunctuation  time.Duration
+	modelDone         time.Duration
+	inputClosed       time.Duration
+	firstRunes        int
+	runes             int
+	sends             int
+	firstWasWaiting   bool
+	observeSpokenText func(string)
 }
 
 func (t *speechInputTiming) recordSend(text string, at time.Duration, waiting bool) {
@@ -51,6 +52,9 @@ func (t *speechInputTiming) recordSend(text string, at time.Duration, waiting bo
 	}
 	t.runes += runes
 	t.sends++
+	if t.observeSpokenText != nil {
+		t.observeSpokenText(text)
+	}
 	if t.firstPunctuation == 0 && strings.ContainsAny(text, "。！？.!?\n") {
 		t.firstPunctuation = at
 	}
@@ -249,12 +253,11 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	var pending string
 	var size int
 	var firstText time.Duration
-	var timing speechInputTiming
+	timing := speechInputTiming{observeSpokenText: spokenTextObserverFrom(ctx)}
 	var stream tts.DuplexStream
 	filter := newSpeechTextFilter()
 	var expressive expressiveReplyEncoder
 	var submitted strings.Builder
-	observeSpokenText := spokenTextObserverFrom(ctx)
 	stage := startExecutionStage(ctx, "audio", "TTS submitted text", detail)
 	send := func(text string, waiting bool) error {
 		// The SDK rejects whitespace-only fragments. Keep them until the
@@ -274,9 +277,6 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 			return fmt.Errorf("send duplex TTS text: %w", err)
 		}
 		submitted.WriteString(pending)
-		if observeSpokenText != nil {
-			observeSpokenText(pending)
-		}
 		if timing.sends == 0 {
 			stage.firstOutput()
 		}

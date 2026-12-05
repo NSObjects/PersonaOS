@@ -7,6 +7,7 @@ import (
 )
 
 type replyObserverKey struct{}
+
 type spokenTextObserverKey struct{}
 
 // WithSpokenTextObserver reports each text fragment sent to the speech synthesizer.
