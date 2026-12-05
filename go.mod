@@ -3,7 +3,7 @@ module github.com/NSObjects/PersonaOS
 go 1.27.4
 
 require (
-	github.com/NSObjects/go-speech v0.0.0-20261201085652-ea5d70be76f4
+	github.com/NSObjects/go-speech v0.0.0-20261204011312-b3a75374bf9b
 	github.com/casbin/casbin/v3 v3.11.0
 	github.com/cloudwego/eino v0.9.23
 	github.com/cloudwego/eino-ext/components/embedding/ark v0.1.2
@@ -24,6 +24,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
+	github.com/thesyncim/gopus v0.2.11
 	go.mongodb.org/mongo-driver/v2 v2.10.1
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0

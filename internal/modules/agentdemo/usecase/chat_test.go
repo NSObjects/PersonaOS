@@ -98,6 +98,8 @@ func TestVoiceInstructionKeepsToolSelectionProminent(t *testing.T) {
 	}
 	if !strings.Contains(instruction, character.Persona) ||
 		!strings.Contains(instruction, "当前是实时语音对话") ||
+		!strings.Contains(instruction, "按用户指定范围读完整原文") ||
+		!strings.Contains(instruction, "未指定节选时，从开头读到结尾") ||
 		!strings.Contains(instruction, "只输出可朗读文本") ||
 		!strings.Contains(instruction, "不编造共同经历或记忆") {
 		t.Fatal("voice instruction lost persona, output or memory guidance")

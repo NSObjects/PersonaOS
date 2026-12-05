@@ -34,6 +34,12 @@ type asrNoSpeechError struct {
 
 func (*asrNoSpeechError) Error() string { return "no recognizable speech" }
 
+// IsNoSpeech reports that recognition completed without speech.
+func IsNoSpeech(err error) bool {
+	var empty *asrNoSpeechError
+	return errors.As(err, &empty)
+}
+
 func (u *VoiceUsecase) noSpeechFailure(format audio.Format, result asrReceiveResult) error {
 	cause := &asrNoSpeechError{diagnostics: ASRDiagnostics{
 		SampleRate: format.SampleRate, Channels: format.Channels,

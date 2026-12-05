@@ -7,6 +7,20 @@ import (
 )
 
 type replyObserverKey struct{}
+type spokenTextObserverKey struct{}
+
+// WithSpokenTextObserver reports each text fragment sent to the speech synthesizer.
+func WithSpokenTextObserver(ctx context.Context, emit func(string)) context.Context {
+	return context.WithValue(ctx, spokenTextObserverKey{}, emit)
+}
+
+func spokenTextObserverFrom(ctx context.Context) func(string) {
+	emit, ok := ctx.Value(spokenTextObserverKey{}).(func(string))
+	if !ok {
+		return nil
+	}
+	return emit
+}
 
 // WithReplyObserver receives bounded cumulative previews of assistant text.
 // The terminal ChatOutput remains authoritative, including after dropped frames.

@@ -57,11 +57,13 @@ func (s *Turns) Finish(turn *Turn) bool {
 	return true
 }
 
-// Abort cancels and invalidates the current lease. Duplicate aborts are safe.
-func (s *Turns) Abort() {
+// Abort cancels and invalidates the current lease and reports whether one existed.
+func (s *Turns) Abort() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	active := s.active != nil
 	s.release()
+	return active
 }
 
 // Close prevents further turns and cancels any active work.
@@ -89,6 +91,13 @@ func (s *Turns) Emit(turn *Turn, write func() error) error {
 		return context.Canceled
 	}
 	return write()
+}
+
+// HasActive reports whether a reply still owns the connection.
+func (s *Turns) HasActive() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.active != nil
 }
 
 // IsActive reports whether a read-loop capture still owns the current turn.

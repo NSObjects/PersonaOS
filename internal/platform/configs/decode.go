@@ -267,6 +267,9 @@ func validate(cfg Config) error {
 	if err := validateAdminConfig(cfg.Admin); err != nil {
 		return err
 	}
+	if err := validateDeviceOTA(cfg.DeviceOTA, cfg.System); err != nil {
+		return err
+	}
 	return validateConfiguredResources(cfg)
 }
 

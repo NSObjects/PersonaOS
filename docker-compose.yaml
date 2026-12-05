@@ -1,6 +1,8 @@
 # Local development compose file. The API and MySQL are default services because
 # the back-office foundation stores runtime state in MySQL. Other infrastructure
 # stays behind the resources profile. Published ports bind to localhost.
+# For hardware OTA, set DEVICE_OTA settings through .env and expose the API
+# through a device-reachable HTTPS/WSS reverse proxy.
 services:
   api:
     build:

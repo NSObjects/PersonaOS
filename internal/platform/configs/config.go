@@ -51,15 +51,25 @@ const (
 
 // Config is the complete application configuration loaded at startup.
 type Config struct {
-	App     AppConfig     `mapstructure:"app"`
-	System  SystemConfig  `mapstructure:"system"`
-	Log     LogConfig     `mapstructure:"log"`
-	HTTP    HTTPConfig    `mapstructure:"http"`
-	Admin   AdminConfig   `mapstructure:"admin"`
-	MySQL   MySQLConfig   `mapstructure:"mysql"`
-	Redis   RedisConfig   `mapstructure:"redis"`
-	MongoDB MongoDBConfig `mapstructure:"mongodb"`
-	Tracing TracingConfig `mapstructure:"tracing"`
+	App       AppConfig       `mapstructure:"app"`
+	System    SystemConfig    `mapstructure:"system"`
+	Log       LogConfig       `mapstructure:"log"`
+	HTTP      HTTPConfig      `mapstructure:"http"`
+	Admin     AdminConfig     `mapstructure:"admin"`
+	MySQL     MySQLConfig     `mapstructure:"mysql"`
+	Redis     RedisConfig     `mapstructure:"redis"`
+	MongoDB   MongoDBConfig   `mapstructure:"mongodb"`
+	Tracing   TracingConfig   `mapstructure:"tracing"`
+	DeviceOTA DeviceOTAConfig `mapstructure:"device_ota"`
+}
+
+// DeviceOTAConfig enables firmware pairing and sets the published WebSocket endpoint.
+type DeviceOTAConfig struct {
+	DefaultDeviceTypeID   int64  `mapstructure:"default_device_type_id"`
+	WebSocketURL          string `mapstructure:"websocket_url"`
+	PairingCode           string `mapstructure:"pairing_code"`
+	CredentialKey         string `mapstructure:"credential_key"`
+	AllowLocalWithoutCode bool   `mapstructure:"allow_local_without_code"`
 }
 
 // AdminConfig controls back-office runtime behavior.

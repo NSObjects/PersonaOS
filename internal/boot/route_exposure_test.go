@@ -94,6 +94,8 @@ func TestFinalizeRouteExposureTreatsExemptionVariantsAsManaged(t *testing.T) {
 	tests := []apiRouteKey{
 		{method: http.MethodGet, pattern: "/api/auth/login"},
 		{method: http.MethodPost, pattern: "/api/device/ws"},
+		{method: http.MethodGet, pattern: "/api/device/ota"},
+		{method: http.MethodPost, pattern: "/api/device/ota/:suffix"},
 		{method: http.MethodGet, pattern: "/api/device/ws/:suffix"},
 		{method: http.MethodPost, pattern: "/api/auth/login/:suffix"},
 		{method: http.MethodPost, pattern: "/api/setup/state"},
