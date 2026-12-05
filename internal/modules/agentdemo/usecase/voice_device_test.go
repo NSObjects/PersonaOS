@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,9 +25,12 @@ func deviceVoiceForTest(stream *fakeRecognitionStream) *VoiceUsecase {
 }
 
 func TestDeviceOpusAutoSignalsFinalOnce(t *testing.T) {
+	const echo = "播报回声"
 	stream := &fakeRecognitionStream{events: []asr.Event{
-		{Type: asr.EventPartial, Text: "你"},
 		{Type: asr.EventFinal, Text: ""},
+		{Type: asr.EventPartial, Text: echo},
+		{Type: asr.EventFinal, Text: echo},
+		{Type: asr.EventPartial, Text: "你"},
 		{Type: asr.EventFinal, Text: streamTestMessage},
 		{Type: asr.EventFinal, Text: "小新"},
 	}}
@@ -34,6 +38,7 @@ func TestDeviceOpusAutoSignalsFinalOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	final := make(chan struct{})
+	var observed []string
 	result, err := voice.RecognizeDeviceOpus(ctx, func(ctx context.Context, send func([]byte) error) error {
 		if err := send(makeTestOgg()); err != nil {
 			return err
@@ -44,9 +49,25 @@ func TestDeviceOpusAutoSignalsFinalOnce(t *testing.T) {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}, func() { close(final) })
+	}, RecognitionSignals{
+		Accept: func(text string) bool {
+			if text != echo {
+				return true
+			}
+			observed = append(observed, "echo")
+			return false
+		},
+		Speech: func() { observed = append(observed, "speech") },
+		Final: func() {
+			observed = append(observed, "final")
+			close(final)
+		},
+	})
 	if err != nil || result.Text != streamTestMessage+"小新" || !stream.ended {
 		t.Fatalf("recognition = %+v, closed=%t, err=%v", result, stream.ended, err)
+	}
+	if got := strings.Join(observed, " "); got != "echo echo speech final" {
+		t.Fatalf("ASR recognition callbacks: got %q, want %q", got, "echo echo speech final")
 	}
 }
 
@@ -58,7 +79,7 @@ func TestDeviceOpusProviderFailureUnblocksInput(t *testing.T) {
 	_, err := voice.RecognizeDeviceOpus(ctx, func(ctx context.Context, _ func([]byte) error) error {
 		<-ctx.Done()
 		return ctx.Err()
-	}, nil)
+	}, RecognitionSignals{})
 	if !errors.Is(err, providerErr) {
 		t.Fatalf("provider cause lost: %v", err)
 	}

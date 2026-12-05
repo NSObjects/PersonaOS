@@ -26,6 +26,6 @@ if err := srv.Run(ctx); err != nil {
 }
 ```
 
-`server.New` 只接收静态配置值，不接收动态配置 store。业务路由不要在这里手写注册；
+`server.New` 只接收静态配置值，不接收动态配置 store。业务路由不要在这里手写注册；设备 OTA 和 WebSocket 的路由及认证策略由 boot 和设备模块提供。
 在 `internal/boot` 里用 `boot.NewModule`、`boot.Provide` 和 `boot.Route` 声明
 adapter、usecase、handler 和 route，让 boot 持有同一个 `do` dependency graph。

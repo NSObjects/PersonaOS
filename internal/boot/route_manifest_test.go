@@ -135,6 +135,7 @@ func TestBusinessRouteManifestMatchesManagedAPIRouteCatalog(t *testing.T) {
 	do.ProvideValue(injector, &cataloghttp.ActiveConfigHandler{})
 	do.ProvideValue(injector, &devicehttp.Handler{})
 	do.ProvideValue(injector, &devicehttp.SocketHandler{})
+	do.ProvideValue(injector, &devicehttp.OTAHandler{})
 	do.ProvideValue(injector, &agentdemohttp.Handler{})
 	do.ProvideValue(injector, &agentdemohttp.VoiceHandler{})
 

@@ -89,10 +89,10 @@ func (u *VoiceUsecase) RecognizeDetailed(ctx context.Context, encoded []byte, me
 }
 
 func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.CancelFunc, format audio.Format, send func(asr.Stream) error) (SpeechRecognition, error) {
-	return u.recognizeStreamObserved(runCtx, cancel, format, recognitionOptions(u.recognizer), send, nil, false)
+	return u.recognizeStreamObserved(runCtx, cancel, format, recognitionOptions(u.recognizer), send, RecognitionSignals{}, false)
 }
 
-func (u *VoiceUsecase) recognizeStreamObserved(runCtx context.Context, cancel context.CancelFunc, format audio.Format, options asr.Options, send func(asr.Stream) error, onFinal func(), cancelSender bool) (SpeechRecognition, error) {
+func (u *VoiceUsecase) recognizeStreamObserved(runCtx context.Context, cancel context.CancelFunc, format audio.Format, options asr.Options, send func(asr.Stream) error, signals RecognitionSignals, cancelSender bool) (SpeechRecognition, error) {
 	stream, err := u.recognizer.OpenStream(runCtx, asr.Config{Format: format, Options: options})
 	if err != nil {
 		return SpeechRecognition{}, fmt.Errorf("open go-speech ASR: %w", err)
@@ -108,13 +108,7 @@ func (u *VoiceUsecase) recognizeStreamObserved(runCtx context.Context, cancel co
 	}
 	done := make(chan received, 1)
 	go func() {
-		var result asrReceiveResult
-		var receiveErr error
-		if onFinal == nil {
-			result, receiveErr = receiveASR(runCtx, stream)
-		} else {
-			result, receiveErr = receiveASRObserved(runCtx, stream, onFinal)
-		}
+		result, receiveErr := receiveASRObserved(runCtx, stream, signals)
 		if cancelSender && receiveErr != nil {
 			cancel()
 		}
@@ -177,10 +171,10 @@ type asrReceiveResult struct {
 }
 
 func receiveASR(ctx context.Context, stream asr.Stream) (asrReceiveResult, error) {
-	return receiveASRObserved(ctx, stream, nil)
+	return receiveASRObserved(ctx, stream, RecognitionSignals{})
 }
 
-func receiveASRObserved(ctx context.Context, stream asr.Stream, onFinal func()) (asrReceiveResult, error) {
+func receiveASRObserved(ctx context.Context, stream asr.Stream, signals RecognitionSignals) (asrReceiveResult, error) {
 	var result asrReceiveResult
 	var segments []string
 	var latestPartial string
@@ -205,14 +199,21 @@ func receiveASRObserved(ctx context.Context, stream asr.Stream, onFinal func()) 
 		if text == "" {
 			continue
 		}
+		if signals.Accept != nil && (event.Type == asr.EventPartial || event.Type == asr.EventFinal) && !signals.Accept(text) {
+			continue
+		}
 		result.textEvents++
+		if signals.Speech != nil && (event.Type == asr.EventPartial || event.Type == asr.EventFinal) {
+			signals.Speech()
+			signals.Speech = nil
+		}
 		switch event.Type {
 		case asr.EventFinal:
 			segments = append(segments, text)
 			latestPartial = ""
-			if onFinal != nil {
-				onFinal()
-				onFinal = nil
+			if signals.Final != nil {
+				signals.Final()
+				signals.Final = nil
 			}
 		case asr.EventPartial:
 			latestPartial = text

@@ -57,9 +57,17 @@ type duplexClientStub struct {
 	fakeSynthesizer
 	stream   *duplexStreamStub
 	openWait <-chan struct{}
+	deadline chan<- time.Time
 }
 
 func (c *duplexClientStub) OpenDuplex(ctx context.Context, req tts.DuplexRequest) (tts.DuplexStream, error) {
+	if c.deadline != nil {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			return nil, errors.New("missing duplex deadline")
+		}
+		c.deadline <- deadline
+	}
 	if c.openWait != nil {
 		select {
 		case <-ctx.Done():
@@ -69,6 +77,57 @@ func (c *duplexClientStub) OpenDuplex(ctx context.Context, req tts.DuplexRequest
 	}
 	c.stream.format = req.Format
 	return c.stream, nil
+}
+
+func TestDeviceReplyLeavesTimeForPacedPlayback(t *testing.T) {
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	deadlines := make(chan time.Time, 1)
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return &duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}, deadline: deadlines}, nil
+	}, audio.Format{})
+	release := make(chan struct{})
+	close(release)
+	chat := NewChatUsecase(config, &incrementalModel{release: release})
+	start := time.Now()
+	_, err := voice.DeviceReplyRuntime(chat)(t.Context(), ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(audio.Chunk) error {
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := <-deadlines
+	if budget := deadline.Sub(start); budget < deviceReplyTimeout || budget > time.Since(start)+deviceReplyTimeout {
+		t.Fatalf("device playback time budget = %s, want about %s", budget, deviceReplyTimeout)
+	}
+}
+
+func TestReceiveReplyAudioAllowsLongUncompressedDeviceSpeech(t *testing.T) {
+	const chunkBytes = deviceReplyRate * 2
+	for _, tt := range []struct {
+		name    string
+		seconds int
+		wantErr bool
+	}{
+		{"recitation", 100, false},
+		{"above device limit", int(deviceReplyTimeout/time.Second) + 1, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			chunks := make(chan string, tt.seconds)
+			for range tt.seconds {
+				chunks <- strings.Repeat("\x00", chunkBytes)
+			}
+			close(chunks)
+			format := audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1}
+			stream := &duplexStreamStub{format: format, chunks: chunks}
+			err := receiveReplyAudio(t.Context(), stream, format, func(audio.Chunk) error { return nil })
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("receive %d seconds: got %v, want error %t", tt.seconds, err, tt.wantErr)
+			}
+		})
+	}
 }
 
 type duplexStreamStub struct {
@@ -163,7 +222,7 @@ func TestSpeechInputTimingRecordsFirstSubmissionAndPunctuation(t *testing.T) {
 	timing.recordSend("！", 180*time.Millisecond, false)
 	timing.recordSend("欢迎你。", 250*time.Millisecond, false)
 	if timing.firstSent != 100*time.Millisecond || timing.firstPunctuation != 180*time.Millisecond ||
-		timing.firstRunes != 2 || timing.sends != 3 || timing.firstWasWaiting {
+		timing.firstRunes != 2 || timing.runes != 7 || timing.sends != 3 || timing.firstWasWaiting {
 		t.Fatalf("unexpected timing: %+v", timing)
 	}
 	var waiting speechInputTiming

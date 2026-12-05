@@ -13,7 +13,7 @@
 
 ## 配置和认证
 
-固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。PersonaOS 不实现 OTA 配置发现、激活或升级。连接地址由设备保存，服务端只监听固定路由，不生成或配置自己的公网 URL。
+固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。PersonaOS 提供 OTA 配置发现。配对成功后，固件直接保存 WebSocket 配置。固件升级和小智激活流程由部署方另行管理。
 
 握手发送 Authorization: Bearer token、Protocol-Version、Device-Id (MAC)、Client-Id (UUID)。Client-Id 可能随 NVS 擦除而变化。MAC 和 UUID 都不是秘密，不得仅凭它们下发有效凭证。后台实例数字 ID 不应要求固件新增同名 header。独立凭证和 MAC 映射由后端校验；不得使用管理员身份模拟硬件身份。
 
@@ -36,7 +36,7 @@
 
 固件 hello 默认上行 Opus 16kHz、mono、60ms。v1 每个 binary message 是一个裸 Opus packet，不是 Ogg。v2 header 16 bytes: version u16, type u16, reserved u32, timestamp u32, payload_size u32；v3 header 4 bytes: type u8, reserved u8, payload_size u16。多字节字段网络字节序。初期 v1，其他版本未实现则拒绝，不猜测帧格式。
 
-网页现有 Ogg/WebM 输入和 Ogg TTS 输出不能直接接硬件。必须验证裸包封装/拆包、真实包时长、采样率及播放节奏，必要时转码。默认下行 24kHz/60ms 是固件初始值而非已协商值。先发送 tts/start，考虑固件异步状态切换及解码队列；尾音和取消需实测。固件 auto 模式 VAD 事件只更新 LED，服务端需判断语音结束，不能仅等待 listen/stop。realtime/AEC 单独验证。
+设备上行的 16 kHz Opus 包会封装成 Ogg 后送给 ASR。设备下行独立向 TTS 请求 24 kHz 单声道 PCM，服务端将其编码为 60 ms 裸 Opus 包，并在 WebSocket hello 中宣告相同的时长。发出 `tts/start` 后预送两个 Opus 包，其余包按 60 ms 播放时钟发送，发完后等待末尾音频播放，再发送 `tts/stop`。TTS 和下行发送之间使用有界队列。固件 auto 模式 VAD 事件只更新 LED，服务端需判断语音结束。`realtime` 模式下设备保持 AEC 和麦克风采集，服务端过滤与本轮播报匹配的识别片段，其余语音可以打断。固件发来的 `abort` 同样会取消正在进行的识别与播报。
 
 ## 验收边界
 
@@ -44,18 +44,14 @@
 
 ## Demo 实机接入
 
-PersonaOS 只监听现有 HTTP 服务的 `GET /api/device/ws`，不配置自己的公网 WebSocket URL，不提供 OTA 路由或要求额外环境变量。
+1. 在后台应用默认设备型号的角色与音色配置。型号 ID 使用后台记录的数字 ID。
+2. 设置 `device_ota` 的默认型号、WebSocket 地址和密钥。详见[服务端配置](../configs/README.md#设备-ota-自动配对)。
+3. 将 `https://persona.example/api/device/ota?code=<配对码>` 填入固件的 `CONFIG_OTA_URL`，或通过设备已有的自定义 OTA 设置覆盖。本机启用免配对码后，地址可改为 `http://<本机私有 IP>:<端口>/api/device/ota`。固件请求携带的 `Device-Id`（MAC）和 `Client-Id`（NVS 保存的 UUID）会自动用于登记。
+4. 首次有效请求创建并绑定设备实例，直接返回 `websocket.url`、`websocket.version` 和 `websocket.token`。固件随后连接 `GET /api/device/ws`。
 
-固件继续使用原生 OTA 流程。编译阶段通过 `CONFIG_OTA_URL` 设置 OTA 服务地址；启动时由该 OTA 服务提供 `websocket.url`、`websocket.version` 和安全预配的设备凭证（或保留 NVS 中的 `websocket.token`），不返回 mqtt 对象。OTA 地址与 WebSocket 地址是两个不同的地址，WebSocket 地址指向实际部署的 PersonaOS 固定路由。公网部署使用 HTTPS/WSS。
+同一个板子重试会拿到相同的凭证。修改默认型号只影响新设备。已停用或已由后台重签的设备无法通过 OTA 取回旧凭证。原先手动签发的设备继续使用其已保存的凭证。保留 NVS 可以让固件重用原来的客户端 UUID。
 
-1. 后台应用设备类型的角色与音色配置。
-2. 创建设备实例，录入真实 MAC 并保存一次性展示的独立 token。
-3. 将连接地址及凭证通过现有 OTA/安全预配流程提供给固件。不得仅凭 MAC 签发或查询 token。
-4. 固件连接 PersonaOS 后完成认证和语音会话。
-
-当前尚未验收具体 OTA/预配流程及真实硬件连接；PersonaOS 不负责其实现。已初始化的 PersonaOS 环境需执行项目现有 access authorization upgrade 同步设备实例菜单及权限。
-
-当前下行按 24kHz 解码、20ms 包发送。真实 Seed-TTS 连续合成探针已收到 111 个 20ms 包（2220ms），首次 Flush 探针失败；增加在完整 EOS/BOS 边界接受后续 Ogg 逻辑流的兼容处理后，真实探针两项均通过：连续合成 111 包（2220ms），Flush 合成 122 包（2440ms）。见 [真实探针运行 #47047683374](https://github.com/NSObjects/PersonaOS/actions/runs/47047683374)。本次未验证克隆音色。相关 CI 为 Device Seed playback (paid)，不在普通单元测试中调用付费服务。真实 ESP32 解码、流切换和尾音仍需独立验收。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作仍在后续范围。
+Device Seed playback (paid) 使用真实 TTS 验证连续合成和 Flush 后的 60 ms Opus 编码，不在普通单元测试中调用付费服务。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。实际板端的 AEC 效果和插话延迟需要单独验收。
 
 ## 共用会话执行核心
 

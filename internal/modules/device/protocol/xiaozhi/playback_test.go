@@ -1,112 +1,65 @@
 package xiaozhi
 
 import (
-	"bytes"
+	"encoding/binary"
 	"testing"
+	"time"
 
 	"github.com/NSObjects/go-speech/audio/codec/opus"
+	"github.com/thesyncim/gopus"
 )
 
-func makePlaybackFixture(t *testing.T, packet []byte) []byte {
-	t.Helper()
-	mux, err := opus.NewOggMuxer(opus.OggConfig{Channels: 1, InputSampleRate: 48000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := mux.Headers()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		page, err := mux.WritePacket(packet)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data = append(data, page...)
-	}
-	end, err := mux.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return append(data, end...)
-}
-
-func TestPlaybackExtractsPacketsAcrossChunks(t *testing.T) {
-	packet := append([]byte{0x98}, bytes.Repeat([]byte{1}, 300)...)
-	data := makePlaybackFixture(t, packet)
-	for _, size := range []int{1, 17, 255, 4096} {
-		var playback Playback
-		count := 0
-		for start := 0; start < len(data); start += size {
-			end := min(start+size, len(data))
-			err := playback.Write(data[start:end], func(got []byte) error {
-				if !bytes.Equal(packet, got) {
-					t.Fatal("Opus packet changed")
-				}
-				count++
-				return nil
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := playback.Finish(); err != nil || count != 3 {
-			t.Fatalf("chunk size %d: packet count %d, error %v", size, count, err)
-		}
-	}
-}
-
-func TestPlaybackRejectsInvalidOutput(t *testing.T) {
-	valid := makePlaybackFixture(t, []byte{0x98, 1})
-	corrupted := bytes.Clone(valid)
-	corrupted[22] ^= 1
-	for _, data := range [][]byte{corrupted, makePlaybackFixture(t, []byte{0x18, 1}), append(bytes.Clone(valid), 1)} {
-		var playback Playback
-		if err := playback.Write(data, func([]byte) error { return nil }); err == nil {
-			t.Fatal("accepted invalid playback")
-		}
-	}
+func TestPlaybackMeasuresQuietRunAndTail(t *testing.T) {
 	var playback Playback
-	if err := playback.Write(valid[:len(valid)-1], func([]byte) error { return nil }); err != nil {
-		t.Fatal(err)
+	quiet := make([]byte, playbackPCMBytes)
+	audible := make([]byte, playbackPCMBytes)
+	for i := 0; i < len(audible); i += 2 {
+		binary.LittleEndian.PutUint16(audible[i:], 800)
 	}
-	if err := playback.Finish(); err == nil {
-		t.Fatal("accepted truncated Ogg stream")
-	}
-}
-
-func TestPlaybackAcceptsCompleteChainedStreams(t *testing.T) {
-	first := makePlaybackFixture(t, []byte{0x98, 1})
-	second := makePlaybackFixture(t, []byte{0x98, 2})
-	data := append(bytes.Clone(first), second...)
-	var playback Playback
-	count := 0
-	for i := 0; i < len(data); i += 13 {
-		if err := playback.Write(data[i:min(i+13, len(data))], func(packet []byte) error {
-			want := byte(1)
-			if count >= 3 {
-				want = 2
-			}
-			if !bytes.Equal(packet, []byte{0x98, want}) {
-				t.Fatalf("unexpected chained packet: %x", packet)
-			}
-			count++
-			return nil
-		}); err != nil {
+	for _, frame := range [][]byte{audible, quiet, quiet, audible, quiet} {
+		if err := playback.Write(frame, func([]byte) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := playback.Finish(); err != nil || count != 6 {
-		t.Fatalf("chained stream packets=%d, error=%v", count, err)
+	want := PlaybackActivity{Frames: 5, MaxQuietFrames: 2, TrailingQuietFrames: 1}
+	if got := playback.Activity(); got != want {
+		t.Fatalf("playback activity = %+v, want %+v", got, want)
 	}
 }
 
-func TestPlaybackRejectsChainWithoutPriorEOS(t *testing.T) {
-	first := makePlaybackFixture(t, []byte{0x98, 1})
-	second := makePlaybackFixture(t, []byte{0x98, 2})
-	data := append(bytes.Clone(first[:len(first)-27]), second...)
+func TestPlaybackEncodesSplitPCMAndPadsFinalPacket(t *testing.T) {
 	var playback Playback
-	if err := playback.Write(data, func([]byte) error { return nil }); err == nil {
-		t.Fatal("accepted a new logical stream before prior EOS")
+	decoder, err := gopus.NewDecoder(gopus.DefaultDecoderConfig(PlaybackRate, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packets := 0
+	emit := func(packet []byte) error {
+		t.Helper()
+		d, err := opus.PacketDuration(packet)
+		if err != nil || d != 60*time.Millisecond {
+			t.Fatalf("packet duration = %s, err = %v, want 60ms", d, err)
+		}
+		n, err := decoder.DecodeInt16(packet, make([]int16, playbackSamples))
+		if err != nil || n != playbackSamples {
+			t.Fatalf("decoded = %d samples, err = %v, want %d", n, err, playbackSamples)
+		}
+		packets++
+		return nil
+	}
+	pcm := make([]byte, playbackPCMBytes+42)
+	for _, data := range [][]byte{pcm[:1], pcm[1:37], pcm[37:]} {
+		if err := playback.Write(data, emit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if packets != 1 {
+		t.Fatalf("packets before finish = %d, want 1", packets)
+	}
+	if err := playback.Finish(emit); err != nil {
+		t.Fatal(err)
+	}
+	if packets != 2 {
+		t.Fatalf("packets after finish = %d, want 2", packets)
 	}
 }
