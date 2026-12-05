@@ -22,6 +22,7 @@ const (
 	playbackTail       = 120 * time.Millisecond
 	playbackPrimeWait  = 180 * time.Millisecond
 	playbackPrime      = 2
+	playbackBuffer     = 4 // Maximum estimated audio lead, including the next packet.
 	playbackQueue      = 8
 	deviceWriteTimeout = time.Second
 )
@@ -153,15 +154,11 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 		}
 		now := time.Now()
 		trace.packet(now, end, sourceWait, now.Sub(writeStart))
-		if now.After(end) {
-			end = now
-		}
-		end = end.Add(playbackFrame)
+		end = playbackEndAfterPacket(end, now)
 		return nil
 	}
 	// Firmware starts playing as soon as audio arrives. Seed its decode
 	// queue before pacing so Wi-Fi and provider jitter do not drain it.
-	deadline := time.Now()
 	for _, packet := range prime {
 		if err := send(packet, 0); err != nil {
 			return time.Time{}, err
@@ -178,8 +175,7 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 			}
 			now := time.Now()
 			sourceWait := now.Sub(readStart)
-			deadline = nextPlaybackDeadline(deadline, now)
-			if err := waitPlayback(ctx, time.Until(deadline)); err != nil {
+			if err := waitPlayback(ctx, time.Until(nextPlaybackDeadline(end))); err != nil {
 				return time.Time{}, err
 			}
 			if err := send(packet, sourceWait); err != nil {
@@ -220,14 +216,17 @@ func primeDevicePlayback(ctx context.Context, packets <-chan []byte) ([][]byte, 
 	return prime, nil
 }
 
-func nextPlaybackDeadline(previous, now time.Time) time.Time {
-	next := previous.Add(playbackFrame)
-	// A short delay should catch up to the initial playout clock. After
-	// a longer provider pause, re-anchor instead of sending a large burst.
-	if now.Sub(next) >= playbackPrime*playbackFrame {
-		return now
+func nextPlaybackDeadline(end time.Time) time.Time {
+	// Pace against the estimated end of queued audio, not the last send.
+	// After starvation this allows a bounded burst to restore the lead.
+	return end.Add(-(playbackBuffer - 1) * playbackFrame)
+}
+
+func playbackEndAfterPacket(end, sentAt time.Time) time.Time {
+	if sentAt.After(end) {
+		end = sentAt
 	}
-	return next
+	return end.Add(playbackFrame)
 }
 
 func (s *deviceCaptureSession) sendPacket(turn *xiaozhi.Turn, packet []byte) error {

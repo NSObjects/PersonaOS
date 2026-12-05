@@ -156,21 +156,38 @@ func assertTestPacket(t *testing.T, conn *websocket.Conn) {
 	}
 }
 
-func TestDevicePlaybackClockDoesNotAccumulateWriteDelay(t *testing.T) {
+func TestDevicePlaybackClockMaintainsBoundedLead(t *testing.T) {
 	start := time.Unix(0, 0)
-	deadline := start
+	end := start
+	for range playbackBuffer {
+		end = playbackEndAfterPacket(end, start)
+	}
 	for frame := 1; frame <= 30; frame++ {
-		// The provider and write path reach the scheduler a few milliseconds
-		// after each target. That delay must not move later frame deadlines.
 		want := start.Add(time.Duration(frame) * playbackFrame)
-		deadline = nextPlaybackDeadline(deadline, want.Add(3*time.Millisecond))
+		deadline := nextPlaybackDeadline(end)
 		if !deadline.Equal(want) {
 			t.Fatalf("frame %d deadline: got %v, want %v", frame, deadline, want)
 		}
+		// A small write delay consumes buffer instead of moving later deadlines.
+		end = playbackEndAfterPacket(end, deadline.Add(3*time.Millisecond))
 	}
-	now := deadline.Add(500 * time.Millisecond)
-	if got := nextPlaybackDeadline(deadline, now); !got.Equal(now) {
-		t.Fatalf("deadline after provider pause: got %v, want to restart at %v", got, now)
+}
+
+func TestDevicePlaybackClockRecoversLeadAfterStarvation(t *testing.T) {
+	start := time.Unix(0, 0)
+	end := start.Add(playbackBuffer * playbackFrame)
+	resume := end.Add(500 * time.Millisecond)
+	for frame := 1; frame <= playbackBuffer; frame++ {
+		if deadline := nextPlaybackDeadline(end); deadline.After(resume) {
+			t.Fatalf("recovery frame %d blocked until %v, want immediate send at %v", frame, deadline, resume)
+		}
+		end = playbackEndAfterPacket(end, resume)
+	}
+	if got, want := end.Sub(resume), playbackBuffer*playbackFrame; got != want {
+		t.Fatalf("restored audio lead = %s, want %s", got, want)
+	}
+	if got, want := nextPlaybackDeadline(end), resume.Add(playbackFrame); !got.Equal(want) {
+		t.Fatalf("next deadline = %v, want %v", got, want)
 	}
 }
 

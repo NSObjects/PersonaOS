@@ -36,7 +36,7 @@
 
 固件 hello 默认上行 Opus 16kHz、mono、60ms。v1 每个 binary message 是一个裸 Opus packet，不是 Ogg。v2 header 16 bytes: version u16, type u16, reserved u32, timestamp u32, payload_size u32；v3 header 4 bytes: type u8, reserved u8, payload_size u16。多字节字段网络字节序。初期 v1，其他版本未实现则拒绝，不猜测帧格式。
 
-设备上行的 16 kHz Opus 包会封装成 Ogg 后送给 ASR。设备下行独立向 TTS 请求 24 kHz 单声道 PCM，服务端将其编码为 60 ms 裸 Opus 包，并在 WebSocket hello 中宣告相同的时长。发出 `tts/start` 后预送两个 Opus 包，其余包按 60 ms 播放时钟发送，发完后等待末尾音频播放，再发送 `tts/stop`。TTS 和下行发送之间使用有界队列。固件 auto 模式 VAD 事件只更新 LED，服务端需判断语音结束。`realtime` 模式下设备保持 AEC 和麦克风采集，服务端过滤与本轮播报匹配的识别片段，其余语音可以打断。固件发来的 `abort` 同样会取消正在进行的识别与播报。
+设备上行的 16 kHz Opus 包会封装成 Ogg 后送给 ASR。设备下行独立向 TTS 请求 24 kHz 单声道 PCM，服务端将其编码为 60 ms 裸 Opus 包，并在 WebSocket hello 中宣告相同的时长。发出 `tts/start` 后预送两个 Opus 包，其余包根据服务端估算的已发送音频播放结束时间调度，最多保持四帧（240 ms）的预计音频余量；供给中断后允许有界补发以恢复余量。发完后等待末尾音频播放，再发送 `tts/stop`。该估算不是设备实际缓冲反馈，真机卡顿与打断延迟仍需验收。TTS 和下行发送之间使用有界队列。固件 auto 模式 VAD 事件只更新 LED，服务端需判断语音结束。`realtime` 模式下设备保持 AEC 和麦克风采集，服务端过滤与本轮播报匹配的识别片段，其余语音可以打断。固件发来的 `abort` 同样会取消正在进行的识别与播报。
 
 ## 验收边界
 
