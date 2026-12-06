@@ -112,10 +112,19 @@ func receiveDeviceProbe(ctx context.Context, stream tts.DuplexStream, format aud
 	var playback xiaozhi.Playback
 	var duration time.Duration
 	count := 0
+	emit := func(packet []byte) error {
+		d, err := opus.PacketDuration(packet)
+		if err != nil {
+			return err
+		}
+		duration += d
+		count++
+		return nil
+	}
 	for {
 		chunk, err := stream.Recv(ctx)
 		if errors.Is(err, io.EOF) {
-			return count, duration, playback.Finish()
+			return count, duration, playback.Finish(emit)
 		}
 		if err != nil {
 			return count, duration, err

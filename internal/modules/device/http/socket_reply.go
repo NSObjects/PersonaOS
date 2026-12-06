@@ -20,6 +20,9 @@ const (
 	playbackFrame      = xiaozhi.PlaybackFrameDuration * time.Millisecond
 	playbackLead       = 60 * time.Millisecond
 	playbackTail       = 120 * time.Millisecond
+	playbackPrimeWait  = 180 * time.Millisecond
+	playbackPrime      = 2
+	playbackQueue      = 8
 	deviceWriteTimeout = time.Second
 )
 
@@ -33,6 +36,8 @@ type deviceEvent struct {
 }
 
 func (s *deviceCaptureSession) writeEvent(event deviceEvent) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	event.SessionID = s.sessionID
 	if err := s.conn.SetWriteDeadline(time.Now().Add(deviceWriteTimeout)); err != nil {
 		return err
@@ -54,51 +59,169 @@ func (s *deviceCaptureSession) deliverReply(turn *xiaozhi.Turn) error {
 	})
 }
 
+type deviceReplyResult struct {
+	out agent.ChatOutput
+	err error
+}
+
 func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiaozhi.Turn, in agent.ChatInput, trace *deviceTurnTrace) (agent.ChatOutput, error) {
-	var playback xiaozhi.Playback
-	var nextPacket time.Time
-	out, err := s.reply(ctx, in, func(chunk audio.Chunk) error {
-		if chunk.Format.Encoding != audio.EncodingOpus || chunk.Format.Channels != 1 {
-			return xiaozhi.ErrInvalidPlayback
-		}
-		return playback.Write(chunk.Data, func(packet []byte) error {
-			if err := s.sendPacket(turn, &nextPacket, packet); err != nil {
-				return err
-			}
-			trace.packet()
-			return nil
-		})
-	})
+	replyCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	packets := make(chan []byte, playbackQueue)
+	done := make(chan deviceReplyResult, 1)
+	// The reply worker owns the provider and Opus encoder. The caller owns playback,
+	// cancels both on a transport failure and joins the worker before returning.
+	go s.queueDeviceReply(replyCtx, in, packets, done)
+
+	end, err := s.playDevicePackets(replyCtx, turn, packets, trace)
+	if err != nil {
+		cancel()
+	}
+	result := <-done
 	if err != nil {
 		return agent.ChatOutput{}, err
 	}
-	if err := playback.Finish(); err != nil {
+	if result.err != nil {
+		return agent.ChatOutput{}, result.err
+	}
+	if err := waitPlayback(ctx, time.Until(end)+playbackTail); err != nil {
 		return agent.ChatOutput{}, err
 	}
-	if err := waitPlayback(ctx, time.Until(nextPacket)+playbackTail); err != nil {
-		return agent.ChatOutput{}, err
-	}
-	return out, nil
+	return result.out, nil
 }
 
-func (s *deviceCaptureSession) sendPacket(turn *xiaozhi.Turn, next *time.Time, packet []byte) error {
-	if next.IsZero() {
-		if err := s.sendEvent(turn, deviceEvent{Type: ttsMessage, State: deviceStartState}); err != nil {
+func (s *deviceCaptureSession) queueDeviceReply(ctx context.Context, in agent.ChatInput, packets chan<- []byte, done chan<- deviceReplyResult) {
+	var playback xiaozhi.Playback
+	emit := func(packet []byte) error {
+		// Prefer cancellation when both the queue and Done are ready.
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		*next = time.Now().Add(playbackLead)
+		select {
+		case packets <- packet:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	if err := waitPlayback(turn.Context(), time.Until(*next)); err != nil {
-		return err
+	out, err := s.reply(ctx, in, func(chunk audio.Chunk) error {
+		if chunk.Format.Encoding != audio.EncodingPCM16LE || chunk.Format.SampleRate != xiaozhi.PlaybackRate || chunk.Format.Channels != 1 {
+			return xiaozhi.ErrInvalidPlayback
+		}
+		return playback.Write(chunk.Data, emit)
+	})
+	if err == nil {
+		err = playback.Finish(emit)
 	}
-	err := s.turns.Emit(turn, func() error {
+	close(packets)
+	done <- deviceReplyResult{out: out, err: err}
+}
+
+func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace) (time.Time, error) {
+	prime, err := primeDevicePlayback(ctx, packets)
+	if err != nil || len(prime) == 0 {
+		return time.Time{}, err
+	}
+	if err := s.sendEvent(turn, deviceEvent{Type: ttsMessage, State: deviceStartState}); err != nil {
+		return time.Time{}, err
+	}
+	if err := waitPlayback(ctx, playbackLead); err != nil {
+		return time.Time{}, err
+	}
+	var end time.Time
+	send := func(packet []byte) error {
+		if err := s.conn.NetConn().SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout)); err != nil {
+			return err
+		}
+		if err := s.sendPacket(turn, packet); err != nil {
+			return err
+		}
+		trace.packet()
+		now := time.Now()
+		if now.After(end) {
+			end = now
+		}
+		end = end.Add(playbackFrame)
+		return nil
+	}
+	// Firmware starts playing as soon as audio arrives. Seed its decode
+	// queue before pacing so Wi-Fi and provider jitter do not drain it.
+	deadline := time.Now()
+	for _, packet := range prime {
+		if err := send(packet); err != nil {
+			return time.Time{}, err
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return time.Time{}, ctx.Err()
+		case packet, ok := <-packets:
+			if !ok {
+				return end, nil
+			}
+			now := time.Now()
+			deadline = nextPlaybackDeadline(deadline, now)
+			if err := waitPlayback(ctx, time.Until(deadline)); err != nil {
+				return time.Time{}, err
+			}
+			if err := send(packet); err != nil {
+				return time.Time{}, err
+			}
+		}
+	}
+}
+
+func primeDevicePlayback(ctx context.Context, packets <-chan []byte) ([][]byte, error) {
+	var first []byte
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case packet, ok := <-packets:
+		if !ok {
+			return nil, nil
+		}
+		first = packet
+	}
+	prime := make([][]byte, 1, playbackPrime)
+	prime[0] = first
+	timer := time.NewTimer(playbackPrimeWait)
+	defer timer.Stop()
+	for len(prime) < playbackPrime {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+			return prime, nil
+		case packet, ok := <-packets:
+			if !ok {
+				return prime, nil
+			}
+			prime = append(prime, packet)
+		}
+	}
+	return prime, nil
+}
+
+func nextPlaybackDeadline(previous, now time.Time) time.Time {
+	next := previous.Add(playbackFrame)
+	// A short delay should catch up to the initial playout clock. After
+	// a longer provider pause, re-anchor instead of sending a large burst.
+	if now.Sub(next) >= playbackPrime*playbackFrame {
+		return now
+	}
+	return next
+}
+
+func (s *deviceCaptureSession) sendPacket(turn *xiaozhi.Turn, packet []byte) error {
+	return s.turns.Emit(turn, func() error {
+		s.writeMu.Lock()
+		defer s.writeMu.Unlock()
 		if err := s.conn.SetWriteDeadline(time.Now().Add(deviceWriteTimeout)); err != nil {
 			return err
 		}
 		return s.conn.WriteMessage(websocket.BinaryMessage, packet)
 	})
-	*next = time.Now().Add(playbackFrame)
-	return err
 }
 
 func waitPlayback(ctx context.Context, delay time.Duration) error {

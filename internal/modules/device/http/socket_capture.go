@@ -124,6 +124,7 @@ type deviceCaptureSession struct {
 	traces       *deviceTraceStore
 	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
+	writeMu      sync.Mutex
 	workers      sync.WaitGroup
 	slots        chan struct{}
 	// active is owned only by the socket read loop.

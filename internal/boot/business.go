@@ -143,7 +143,7 @@ func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
 	return devicehttp.NewSocket(uc.Authenticate, func(ctx context.Context, id int64) error {
 		_, err := active.Get(ctx, id)
 		return err
-	}).WithRecognition(voice.RecognizeDeviceOpus).WithReply(voice.ReplyRuntime(chat)), nil
+	}).WithRecognition(voice.RecognizeDeviceOpus).WithReply(voice.DeviceReplyRuntime(chat)), nil
 }
 
 func catalogModule() Module {

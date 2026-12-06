@@ -20,9 +20,8 @@ import (
 const simulatedReply = "测试回复"
 
 func TestDeviceVoiceReplyAndNextListen(t *testing.T) {
-	packet := []byte{0x98, 1, 2}
 	inputs := make(chan agent.ChatInput, 2)
-	reply := testReply(packet)
+	reply := testReply
 	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
 		inputs <- in
 		return reply(ctx, in, emit)
@@ -33,7 +32,7 @@ func TestDeviceVoiceReplyAndNextListen(t *testing.T) {
 		assertReplyEvent(t, conn, sid, sttMessage, "")
 		assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
 		for range 2 {
-			assertTestPacket(t, conn, packet)
+			assertTestPacket(t, conn)
 		}
 		assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 		in := <-inputs
@@ -57,35 +56,19 @@ func assertReplyEvent(t *testing.T, conn *websocket.Conn, sid, kind, state strin
 	}
 }
 
-func testReply(packet []byte) deviceReply {
-	return func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
-		if err := ctx.Err(); err != nil {
-			return agent.ChatOutput{}, err
-		}
-		mux, err := opus.NewOggMuxer(opus.OggConfig{Channels: 1, InputSampleRate: 48000})
-		if err != nil {
-			return agent.ChatOutput{}, err
-		}
-		format := audio.Format{Encoding: audio.EncodingOpus, SampleRate: 48000, Channels: 1}
-		send := func(data []byte, err error) error {
-			if err != nil {
-				return err
-			}
-			return emit(audio.Chunk{Data: data, Format: format})
-		}
-		if err := send(mux.Headers()); err != nil {
-			return agent.ChatOutput{}, err
-		}
-		for range 2 {
-			if err := send(mux.WritePacket(packet)); err != nil {
-				return agent.ChatOutput{}, err
-			}
-		}
-		if err := send(mux.Close()); err != nil {
-			return agent.ChatOutput{}, err
-		}
-		return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, Reply: simulatedReply}, nil
+func testReply(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return agent.ChatOutput{}, err
 	}
+	const sampleBytes = 2
+	frame := make([]byte, xiaozhi.PlaybackRate*xiaozhi.PlaybackFrameDuration*sampleBytes/1000)
+	format := audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: xiaozhi.PlaybackRate, Channels: 1}
+	for range 2 {
+		if err := emit(audio.Chunk{Data: frame, Format: format}); err != nil {
+			return agent.ChatOutput{}, err
+		}
+	}
+	return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, Reply: simulatedReply}, nil
 }
 
 func assertDeviceHistory(t *testing.T, history []agent.Message, turn int) {
@@ -100,8 +83,7 @@ func assertDeviceHistory(t *testing.T, history []agent.Message, turn int) {
 }
 
 func TestDeviceAbortPreventsStalePlaybackAndHistory(t *testing.T) {
-	packet := []byte{0x98, 1, 2}
-	reply := testReply(packet)
+	reply := testReply
 	var attempts atomic.Int32
 	canceled := make(chan error, 1)
 	inputs := make(chan agent.ChatInput, 2)
@@ -115,7 +97,7 @@ func TestDeviceAbortPreventsStalePlaybackAndHistory(t *testing.T) {
 			chunks++
 			// After headers and the first packet, keep the provider alive
 			// until abort, then deliberately try to emit its next packet.
-			if chunks == 3 {
+			if chunks == 2 {
 				<-ctx.Done()
 			}
 			return emit(chunk)
@@ -127,7 +109,7 @@ func TestDeviceAbortPreventsStalePlaybackAndHistory(t *testing.T) {
 	sendTestUtterance(t, conn, sid)
 	assertReplyEvent(t, conn, sid, sttMessage, "")
 	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
-	assertTestPacket(t, conn, packet)
+	assertTestPacket(t, conn)
 	if err := conn.WriteJSON(map[string]string{"session_id": sid, "type": "abort"}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,8 +126,8 @@ func TestDeviceAbortPreventsStalePlaybackAndHistory(t *testing.T) {
 	sendTestUtterance(t, conn, sid)
 	assertReplyEvent(t, conn, sid, sttMessage, "")
 	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
-	assertTestPacket(t, conn, packet)
-	assertTestPacket(t, conn, packet)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
 	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 	assertDeviceHistory(t, (<-inputs).History, 0)
 }
@@ -162,10 +144,49 @@ func sendTestUtterance(t *testing.T, conn *websocket.Conn, sid string) {
 	sendCaptureControl(t, conn, sid, deviceStopState, "")
 }
 
-func assertTestPacket(t *testing.T, conn *websocket.Conn, packet []byte) {
+func assertTestPacket(t *testing.T, conn *websocket.Conn) {
 	t.Helper()
 	kind, data, err := conn.ReadMessage()
-	if err != nil || kind != websocket.BinaryMessage || !bytes.Equal(data, packet) {
-		t.Fatalf("raw playback frame = %x, %v", data, err)
+	if err != nil || kind != websocket.BinaryMessage {
+		t.Fatalf("playback message: got kind %d and error %v, want binary Opus", kind, err)
+	}
+	duration, err := opus.PacketDuration(data)
+	if err != nil || duration != xiaozhi.PlaybackFrameDuration*time.Millisecond {
+		t.Fatalf("Opus packet duration: got %s and error %v, want %dms", duration, err, xiaozhi.PlaybackFrameDuration)
+	}
+}
+
+func TestDevicePlaybackClockDoesNotAccumulateWriteDelay(t *testing.T) {
+	start := time.Unix(0, 0)
+	deadline := start
+	for frame := 1; frame <= 30; frame++ {
+		// The provider and write path reach the scheduler a few milliseconds
+		// after each target. That delay must not move later frame deadlines.
+		want := start.Add(time.Duration(frame) * playbackFrame)
+		deadline = nextPlaybackDeadline(deadline, want.Add(3*time.Millisecond))
+		if !deadline.Equal(want) {
+			t.Fatalf("frame %d deadline: got %v, want %v", frame, deadline, want)
+		}
+	}
+	now := deadline.Add(500 * time.Millisecond)
+	if got := nextPlaybackDeadline(deadline, now); !got.Equal(now) {
+		t.Fatalf("deadline after provider pause: got %v, want to restart at %v", got, now)
+	}
+}
+
+func TestDevicePlaybackPrimesBoundedPackets(t *testing.T) {
+	packets := make(chan []byte, playbackPrime+1)
+	for i := range playbackPrime + 1 {
+		packets <- []byte{byte(i)}
+	}
+	prime, err := primeDevicePlayback(t.Context(), packets)
+	if err != nil || len(prime) != playbackPrime || len(packets) != 1 {
+		t.Fatalf("priming got %d initial and %d waiting packets with error %v, want %d initial and one waiting",
+			len(prime), len(packets), err, playbackPrime)
+	}
+	for i, packet := range prime {
+		if !bytes.Equal(packet, []byte{byte(i)}) {
+			t.Fatalf("primed packet %d: got %x, want %x", i, packet, []byte{byte(i)})
+		}
 	}
 }
