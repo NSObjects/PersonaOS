@@ -117,7 +117,9 @@ const CapabilityResources: React.FC = () => {
         }}
         onFinish={async (values) => {
           const resourceKind = editing?.kind ?? values.kind;
-          const data = { ...values, tool_config: resourceKind === 'tool' && values.provider === 'http' ? values.tool_config : '' };
+          const hasConfig = (resourceKind === 'tool' && values.provider === 'http') ||
+            (resourceKind === 'skill' && values.provider === 'device' && values.reference?.startsWith('action:'));
+          const data = { ...values, tool_config: hasConfig ? values.tool_config : '' };
           if (resourceKind === 'skill' && values.provider !== 'device') data.provider = '';
           if (resourceKind === 'knowledge_base') {
             data.provider = 'redis';
@@ -160,7 +162,7 @@ const CapabilityResources: React.FC = () => {
             if (type === 'skill') {
               return <ProFormSelect name="provider" label="Skill 类型"
                 options={[{ label: 'Agent Skill', value: '' }, { label: '设备执行 Skill', value: 'device' }]}
-                fieldProps={{ onChange: () => form.setFieldsValue({ reference: '' }) }} />;
+                fieldProps={{ onChange: () => form.setFieldsValue({ reference: '', tool_config: '' }) }} />;
             }
             if (type !== 'tool') return null;
             const providers = ['builtin', 'http'];
@@ -176,7 +178,7 @@ const CapabilityResources: React.FC = () => {
             if (type === 'skill' && provider === 'device') {
               return <ProFormText name="reference" label="设备指令引用"
                 fieldProps={{ maxLength: 75, placeholder: 'expression:happy 或 action:wave' }}
-                tooltip="填写固件支持的动作或表情编码；应用配置只代表授权，实际执行仍需设备声明支持。"
+                tooltip="填写模型使用的语义引用；动作由固定 MCP 配置映射，实际执行仍需设备支持。"
                 rules={[{ required: true, message: '请输入设备指令引用' },
                   { pattern: /^(action|expression):[a-z0-9][a-z0-9_-]{0,63}$/, message: '格式为 action:编码 或 expression:编码' }]} />;
             }
@@ -239,6 +241,14 @@ const CapabilityResources: React.FC = () => {
                 message: '请输入有效 JSON',
               }]} />
           ) : null}
+        </ProFormDependency>
+        <ProFormDependency name={['kind', 'provider', 'reference']}>
+          {({ kind: resourceKind, provider, reference }) =>
+            (editing?.kind ?? resourceKind) === 'skill' && provider === 'device' && typeof reference === 'string' && reference.startsWith('action:') ? (
+              <ProFormTextArea name="tool_config" label="动作执行映射" fieldProps={{ rows: 5, maxLength: 4096 }}
+                placeholder={'{"tool":"self.otto.action","arguments":{"action":"walk","direction":1,"steps":1}}'}
+                extra="固定 MCP 工具及参数，由管理员配置；未绑定时不可执行。请仅选择实际硬件动作接口。" />
+            ) : null}
         </ProFormDependency>
         <ProFormTextArea name="description" label="说明" fieldProps={{ rows: 3, maxLength: 2000 }} />
         <ProFormSwitch name="enabled" label="启用" />
