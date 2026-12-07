@@ -37,7 +37,11 @@ func readMCPTestRequest(t *testing.T, conn *websocket.Conn, sid, method string, 
 
 func writeMCPTestResponse(t *testing.T, conn *websocket.Conn, sid, payload string) {
 	t.Helper()
-	err := conn.WriteJSON(map[string]any{"session_id": sid, "type": "mcp", "payload": json.RawMessage(payload)})
+	err := conn.WriteJSON(struct {
+		SessionID string          `json:"session_id"`
+		Type      string          `json:"type"`
+		Payload   json.RawMessage `json:"payload"`
+	}{sid, "mcp", json.RawMessage(payload)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,9 +79,11 @@ func readFirmwareHelloWithMCP(t *testing.T, conn *websocket.Conn) string {
 		t.Fatal(err)
 	}
 	hello := xiaozhi.Hello{
-		Type: "hello", Version: xiaozhi.Version, Transport: xiaozhi.Transport,
-		Audio: xiaozhi.AudioParams{Format: xiaozhi.Encoding, SampleRate: xiaozhi.InputRate, Channels: 1, FrameDuration: xiaozhi.FrameDuration},
-		Features: &xiaozhi.HelloFeatures{MCP: true},
+		Type:      "hello",
+		Version:   xiaozhi.Version,
+		Transport: xiaozhi.Transport,
+		Audio:     xiaozhi.AudioParams{Format: xiaozhi.Encoding, SampleRate: xiaozhi.InputRate, Channels: 1, FrameDuration: xiaozhi.FrameDuration},
+		Features:  &xiaozhi.HelloFeatures{MCP: true},
 	}
 	if err := conn.WriteJSON(hello); err != nil {
 		t.Fatal(err)
