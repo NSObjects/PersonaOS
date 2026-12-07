@@ -3,7 +3,8 @@ name = "echo-admin"
 version = "dev"
 
 [system]
-port = ":9322"
+# 绑定本机私网 IP：device_ota 免 code 模式要求显式私网/回环监听地址。
+port = "192.168.1.125:9322"
 #1 = debug , 2 = online
 level = 1   
 
@@ -70,3 +71,11 @@ insecure = true
 service_name = ""
 sample_ratio = 1.0
 shutdown_timeout_seconds = 5
+
+[device_ota]
+default_device_type_id = 1
+websocket_url = "ws://192.168.1.125:9322/api/device/ws"
+# credential_key 复用 19323 门房的密钥，已 enroll 设备派生的 token 保持一致。
+credential_key = "htBR3MACUm3vM-pAz0fWUUBQU-89mupoOZ_Rb3ostJ0"
+# 局域网联调免 code：固件 OTA 地址无需携带配对码，直接访问本机私网监听地址。
+allow_local_without_code = true
