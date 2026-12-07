@@ -16,6 +16,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Evaluate streamed device Skill composition
+        env:
+          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          PERSONAOS_TEST_DEVICE_SKILL_FORMATS: "1"
+        run: go test -count=1 -v -timeout=4m ./internal/modules/agentdemo/usecase -run '^TestLiveDeviceSkillFormats$'
       - name: Evaluate general search selection with real model
         env:
           PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}

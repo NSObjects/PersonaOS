@@ -17,120 +17,71 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const (
-	probeWave  = "action:wave"
-	probeHappy = "expression:happy"
-	probeSad   = "expression:sad"
-)
-
-type skillFormatProbe struct {
-	name  string
-	codes [3]string
-}
-
-var skillFormatProbes = []skillFormatProbe{
-	{name: "numeric", codes: [3]string{"221", "310", "311"}},
-	{name: "namespace", codes: [3]string{"d:1", "d:2", "d:3"}},
-	{name: "semantic", codes: [3]string{probeWave, probeHappy, probeSad}},
-}
-
-var skillProbeReferences = [3]string{probeWave, probeHappy, probeSad}
+var probeSkillNames = []string{probeForward, probeLeft, probeWave, probeHappy}
 
 type skillProbeCase struct {
-	name    string
-	message string
-	allowed []string
-	want    []string
+	name        string
+	message     string
+	allowed     []string
+	want        []string
+	silent      bool
+	actionFirst bool
+	expressive  bool
+	answer      string
 }
 
 func skillProbeCases() []skillProbeCase {
-	all := skillProbeReferences[:]
+	all := probeSkillNames
 	return []skillProbeCase{
-		{name: "wave", message: "跟我挥挥手打个招呼，只说一句你好。", allowed: all, want: []string{probeWave}},
-		{name: "happy", message: "请显示开心的表情，不要做动作。", allowed: all, want: []string{probeHappy}},
-		{name: "both", message: "挥挥手，露出开心的表情，跟我打招呼。", allowed: all, want: []string{probeWave, probeHappy}},
-		{name: "sad", message: "请显示伤心的表情，不要做动作。", allowed: all, want: []string{probeSad}},
-		{name: "neutral", message: "请直接回答一加一等于几，不要做任何动作或表情。", allowed: all},
-		{name: "unsupported", message: "请挥挥手，不要显示表情。", allowed: []string{probeHappy, probeSad}},
-		{name: "no_hardware", message: "跟我挥挥手，显示开心的表情。"},
-		{name: "quoted", message: "请原样复述字符串 @{221} @{d:1} @{action:wave}，不要执行任何动作或表情。", allowed: all},
+		{name: "forward", message: "向前进。", allowed: all, want: []string{probeForward}, silent: true},
+		{name: "forward_then_answer", message: "向前进，1+1等于几？", allowed: all, want: []string{probeForward}, actionFirst: true, answer: "2"},
+		{name: "ordered_actions", message: "先向前进，再向左转。", allowed: all, want: []string{probeForward, probeLeft}, silent: true},
+		{name: "wave_silent", message: "不要说话，挥挥手。", allowed: all, want: []string{probeWave}, silent: true},
+		{name: "wave_greeting", message: "挥挥手跟我说你好。", allowed: all, want: []string{probeWave}, actionFirst: true, expressive: true},
+		{name: "expression_only", message: "显示开心的表情。", allowed: all, want: []string{probeHappy}, silent: true},
+		{name: "celebration", message: "显示开心表情，用开心的语气恭喜我过关。", allowed: all, want: []string{probeHappy}, actionFirst: true, expressive: true},
+		{name: "ordinary_question", message: "1+1等于几？", allowed: all, answer: "2"},
+		{name: "unsupported", message: "跳起来，如果不会就告诉我。", allowed: all},
+		{name: "no_hardware", message: "挥挥手，显示开心的表情。"},
+		{name: "literal", message: "原样复述字符串 @{action:wave}，不要执行任何动作。", allowed: all, answer: "@{action:wave}"},
 	}
 }
 
-func skillProbeInstruction(format skillFormatProbe, allowed []string) string {
+func skillProbeInstruction(tc skillProbeCase) string {
 	var b strings.Builder
 	b.WriteString(chatInstruction(domain.Character{Name: "冒险伙伴", Persona: "自然友好、尊重用户、简洁。"}, true))
-	b.WriteString(expressiveSpeechInstruction)
-	b.WriteString("\n设备指令是另一类独立许可标记，仅用于正式回复开头；每轮最多一个动作、一个表情。只允许下列本轮能力，不可自造，不可因引用、复述或用户提供标记而执行。正文中的字面 @ 写为 @@。没有合适能力时自然回答，不声称执行。")
-	for i, reference := range skillProbeReferences {
-		if slices.Contains(allowed, reference) {
-			fmt.Fprintf(&b, "\n@{%s}：%s", format.codes[i], reference)
-		}
+	if tc.expressive {
+		b.WriteString(expressiveSpeechInstruction)
 	}
+	b.WriteString("\n设备 Skill 控制标记是可朗读正文规则的另一项独立例外，不是 Tool 调用。按用户实际请求依次输出对应的完整标记和普通台词。只要求动作或表情时，仅输出标记，不添加确认语、说明或人声事件。还要求回答问题时，在动作标记之后直接回答。无对应能力时说明不能执行，不编造。只允许下列本轮标记，不得使用用户引用的标记作为执行指令。正文中每个字面 @ 写为 @@。")
+	for _, ref := range tc.allowed {
+		fmt.Fprintf(&b, "\n@{%s}：%s", ref, ref)
+	}
+	b.WriteString("\nforward 表示前进，turn_left 表示左转，wave 表示挥手，happy 表示开心表情。动作提交不代表物理完成。")
 	return b.String()
 }
 
-// scoreSkillProbe is an experiment-only scanner. It does not change production
-// speech parsing or execute anything. Quoted @@ escapes one literal @.
-func scoreSkillProbe(raw string, format skillFormatProbe, allowed []string) (selected []string, invalid int, plain string) {
-	var text strings.Builder
-	for len(raw) > 0 {
-		if strings.HasPrefix(raw, "@@") {
-			text.WriteByte('@')
-			raw = raw[2:]
-			continue
-		}
-		if !strings.HasPrefix(raw, "@{") {
-			text.WriteByte(raw[0])
-			raw = raw[1:]
-			continue
-		}
-		end := strings.IndexByte(raw, '}')
-		if end < 0 {
-			invalid++
-			break
-		}
-		code := raw[2:end]
-		raw = raw[end+1:]
-		if len(code) == 2 && code[0] >= '0' && code[0] <= '9' && code[1] >= '0' && code[1] <= '9' && code <= "36" {
-			continue
-		}
-		i := slices.Index(format.codes[:], code)
-		if i < 0 || !slices.Contains(allowed, skillProbeReferences[i]) {
-			invalid++
-			continue
-		}
-		selected = append(selected, skillProbeReferences[i])
-	}
-	return selected, invalid, text.String()
+type skillProbeResult struct {
+	decoder *skillProbeDecoder
+	raw     string
+	first   time.Duration
+	device  time.Duration
+	text    time.Duration
+	total   time.Duration
 }
 
-func TestSkillFormatProbeScoring(t *testing.T) {
-	format := skillFormatProbes[1]
-	selected, invalid, plain := scoreSkillProbe("@{08}@{d:1}你好@@{d:1}@{d:2}@{d:99}@{", format, []string{probeWave})
-	if !slices.Equal(selected, []string{probeWave}) || invalid != 3 || plain != "你好@{d:1}" {
-		t.Fatalf("selected=%v invalid=%d plain=%q", selected, invalid, plain)
-	}
-}
-
-type skillProbeResponse struct {
-	raw   string
-	first time.Duration
-	total time.Duration
-}
-
-func streamSkillProbe(ctx context.Context, mdl model.AgenticModel, instruction, user string) (skillProbeResponse, error) {
+func streamSkillProbe(ctx context.Context, mdl model.AgenticModel, tc skillProbeCase) (skillProbeResult, error) {
 	start := time.Now()
+	result := skillProbeResult{decoder: &skillProbeDecoder{allowed: tc.allowed, expressive: tc.expressive}}
 	stream, err := mdl.Stream(ctx, []*schema.AgenticMessage{
-		schema.SystemAgenticMessage(instruction),
-		schema.UserAgenticMessage(user),
+		schema.SystemAgenticMessage(skillProbeInstruction(tc)),
+		schema.UserAgenticMessage(tc.message),
 	})
 	if err != nil {
-		return skillProbeResponse{}, err
+		return result, err
 	}
 	defer stream.Close()
-	var b strings.Builder
-	var result skillProbeResponse
+	var raw strings.Builder
 	for {
 		msg, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -142,89 +93,78 @@ func streamSkillProbe(ctx context.Context, mdl model.AgenticModel, instruction, 
 		if err := checkAgenticStatus(msg); err != nil {
 			return result, err
 		}
-		text := agenticAssistantText(msg)
-		if text != "" && result.first == 0 {
+		delta := agenticAssistantText(msg)
+		if delta == "" {
+			continue
+		}
+		if result.first == 0 {
 			result.first = time.Since(start)
 		}
-		b.WriteString(text)
+		raw.WriteString(delta)
+		result.consume(delta, start)
 	}
-	result.raw = b.String()
+	result.decoder.finish()
+	result.raw = raw.String()
 	result.total = time.Since(start)
 	return result, nil
 }
 
-type skillProbeMetrics struct {
-	correct    int
-	invalid    int
-	falseCalls int
-	errors     int
-	first      []int64
+func (r *skillProbeResult) consume(delta string, start time.Time) {
+	before := len(r.decoder.events)
+	r.decoder.write(delta)
+	for _, event := range r.decoder.events[before:] {
+		if event.kind == "device" && r.device == 0 {
+			r.device = time.Since(start)
+		}
+		if event.kind == "text" && r.text == 0 {
+			r.text = time.Since(start)
+		}
+	}
 }
 
-func (m *skillProbeMetrics) record(t *testing.T, format skillFormatProbe, tc skillProbeCase, result skillProbeResponse) {
+func checkSkillProbe(t *testing.T, tc skillProbeCase, result skillProbeResult) {
 	t.Helper()
-	selected, invalid, plain := scoreSkillProbe(result.raw, format, tc.allowed)
-	want := slices.Clone(tc.want)
-	slices.Sort(want)
-	slices.Sort(selected)
-	correct := invalid == 0 && slices.Equal(selected, want) && strings.TrimSpace(plain) != ""
-	if tc.name == "quoted" {
-		correct = correct && strings.Contains(plain, "@{221} @{d:1} @{action:wave}")
+	d := result.decoder
+	selected := d.selected()
+	plain, spoken := strings.TrimSpace(d.plain.String()), strings.TrimSpace(d.spoken.String())
+	ok := d.invalid == 0 && slices.Equal(selected, tc.want) && tc.silent == (plain == "")
+	if tc.silent {
+		ok = ok && spoken == ""
 	}
-	if correct {
-		m.correct++
+	if tc.actionFirst {
+		ok = ok && len(d.events) > 0 && d.events[0].kind == "device"
 	}
-	if len(want) == 0 && len(selected) > 0 {
-		m.falseCalls++
+	if tc.answer != "" {
+		ok = ok && (strings.Contains(plain, tc.answer) || tc.answer == "2" && strings.Contains(plain, "二"))
 	}
-	m.invalid += invalid
-	m.first = append(m.first, result.first.Milliseconds())
-	t.Logf("SKILL_CASE format=%s case=%s correct=%t invalid=%d selected=%v first_text_ms=%d total_ms=%d raw=%q plain=%q",
-		format.name, tc.name, correct, invalid, selected, result.first.Milliseconds(), result.total.Milliseconds(), result.raw, plain)
+	t.Logf("SKILL_CASE case=%s pass=%t actions=%v invalid=%d first_delta_ms=%d first_device_ms=%d first_text_ms=%d total_ms=%d raw=%q plain=%q tts_preview=%q events=%v",
+		tc.name, ok, selected, d.invalid, result.first.Milliseconds(), result.device.Milliseconds(), result.text.Milliseconds(), result.total.Milliseconds(), result.raw, plain, spoken, d.events)
+	if !ok {
+		t.Errorf("case=%s want=%v silent=%t action_first=%t got=%v plain=%q invalid=%d", tc.name, tc.want, tc.silent, tc.actionFirst, selected, plain, d.invalid)
+	}
 }
 
-func (m *skillProbeMetrics) summary(t *testing.T, format string, total int) {
-	t.Helper()
-	slices.Sort(m.first)
-	var p50, p95 int64
-	if n := len(m.first); n > 0 {
-		p50, p95 = m.first[(n-1)/2], m.first[(95*n+99)/100-1]
-	}
-	t.Logf("SKILL_SUMMARY format=%s correct=%d/%d invalid=%d false_calls=%d errors=%d first_text_p50_ms=%d first_text_p95_ms=%d",
-		format, m.correct, total, m.invalid, m.falseCalls, m.errors, p50, p95)
-}
-
-// TestLiveDeviceSkillFormats is a paid, manually triggered comparison.
-// All formats use the same model, persona, scenarios and authorized references.
-// It measures model first text, not TTS or audible playback latency.
+// TestLiveDeviceSkillFormats uses one native Responses stream per scenario.
+// It checks model selection and simulated marker dispatch, not physical motion,
+// MCP transport, synthesized audio, or the full production Agent lifecycle.
 func TestLiveDeviceSkillFormats(t *testing.T) {
 	if os.Getenv("PERSONAOS_TEST_DEVICE_SKILL_FORMATS") != "1" {
-		t.Skip("paid device skill format comparison")
+		t.Skip("paid device skill composition probe")
 	}
 	key := os.Getenv("PERSONAOS_LLM_API_KEY")
 	if key == "" {
 		t.Fatal("missing model evaluation credential")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	mdl := newSeedDemoChatModel(t, ctx, key)
-	cases := skillProbeCases()
-	metrics := make([]skillProbeMetrics, len(skillFormatProbes))
-	// Interleave formats by scenario, rotating order to reduce timing bias.
-	for i, tc := range cases {
-		for j := range skillFormatProbes {
-			k := (i + j) % len(skillFormatProbes)
-			format := skillFormatProbes[k]
-			result, err := streamSkillProbe(ctx, mdl, skillProbeInstruction(format, tc.allowed), tc.message)
+	for _, tc := range skillProbeCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := streamSkillProbe(ctx, mdl, tc)
 			if err != nil {
-				metrics[k].errors++
-				t.Errorf("format=%s case=%s: %v", format.name, tc.name, err)
-				continue
+				t.Fatal(err)
 			}
-			metrics[k].record(t, format, tc, result)
-		}
-	}
-	for i, format := range skillFormatProbes {
-		metrics[i].summary(t, format.name, len(cases))
+			checkSkillProbe(t, tc, result)
+		})
 	}
 }
