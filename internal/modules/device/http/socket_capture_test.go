@@ -45,9 +45,9 @@ func TestDeviceCaptureModes(t *testing.T) {
 			if reply.SessionID != sid || reply.Type != sttMessage || reply.Text != simulatedTranscript {
 				t.Fatalf("unexpected recognition message: %+v", reply)
 			}
-			if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseTryAgainLater) {
-				t.Fatalf("expected diagnostic runtime close, got %v", err)
-			}
+			// Without a reply runtime the turn still ends with tts/stop so the
+			// firmware stops waiting; the socket stays up for the next turn.
+			assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 		})
 	}
 }

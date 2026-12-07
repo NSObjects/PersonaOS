@@ -223,7 +223,7 @@ func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, input *captureInp
 	defer func() { trace.finish(stage, err) }()
 	if s.authorize != nil {
 		if err = s.authorize(ctx); err != nil {
-			s.complete(turn, agent.SpeechRecognition{}, err)
+			s.complete(turn)
 			return
 		}
 	}
@@ -258,24 +258,17 @@ func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, input *captureInp
 	}
 }
 
-func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn, result agent.SpeechRecognition, recognitionErr error) {
+// complete tears down the connection after an authorization failure: the
+// credentials no longer identify a usable device, so the session cannot
+// continue safely. Other turn failures use failReply and keep the socket.
+func (s *deviceCaptureSession) complete(turn *xiaozhi.Turn) {
 	err := s.turns.Emit(turn, func() error {
 		defer func() {
 			if closeErr := s.conn.Close(); closeErr != nil {
 				log.Debug().Err(closeErr).Msg("close completed device capture")
 			}
 		}()
-		if recognitionErr == nil {
-			if err := s.writeEvent(deviceEvent{Type: sttMessage, Text: result.Text}); err != nil {
-				return err
-			}
-		}
-		// Diagnostic mode or a failed voice turn: do not leave the firmware waiting.
-		reason := "device reply runtime not connected"
-		if recognitionErr != nil {
-			reason = "device voice turn failed"
-		}
-		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, reason)
+		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, "device authorization failed")
 		return nil
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {

@@ -155,8 +155,12 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		return "", scope, fmt.Errorf("initialize eino demo agent: %w", err)
 	}
 	ObserveConfiguredModelOptions(ctx, u.modelOptions)
-	runCtx, cancel := context.WithTimeout(ctx, demoModelTimeout)
-	defer cancel()
+	runCtx := ctx
+	if !IsDeviceReply(ctx) {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeout(ctx, demoModelTimeout)
+		defer cancel()
+	}
 	emit = observeReplyText(runCtx, emit)
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil})
 	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, toolSelectionOptions(len(tools) > 0 || len(handlers) > 0)...)
@@ -273,9 +277,9 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 		var part string
 		var err error
 		if correctingArguments && output.IsStreaming {
-			part, err = readAgentStream(output, emit, true)
+			part, err = readAgentStream(ctx, output, emit, true)
 		} else {
-			part, err = readAgentReply(output, emit)
+			part, err = readAgentReply(ctx, output, emit)
 		}
 		correctingArguments = false
 		if err != nil {
@@ -318,9 +322,9 @@ func readArgumentCorrection(output *adk.TypedMessageVariant[*schema.AgenticMessa
 	return false, nil
 }
 
-func readAgentReply(output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error) (string, error) {
+func readAgentReply(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error) (string, error) {
 	if output.IsStreaming {
-		return readAgentStream(output, emit, false)
+		return readAgentStream(ctx, output, emit, false)
 	}
 	msg, err := output.GetMessage()
 	if err != nil {
@@ -331,6 +335,11 @@ func readAgentReply(output *adk.TypedMessageVariant[*schema.AgenticMessage], emi
 	}
 	if err := checkAgenticStatus(msg); err != nil {
 		return "", err
+	}
+	if len(msg.ContentBlocks) > 0 {
+		if err := reportDeviceReplyProgress(ctx); err != nil {
+			return "", err
+		}
 	}
 	if agenticHasToolCall(msg) {
 		return "", nil
@@ -344,7 +353,7 @@ func readAgentReply(output *adk.TypedMessageVariant[*schema.AgenticMessage], emi
 	return text, nil
 }
 
-func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, bufferCorrection bool) (string, error) {
+func readAgentStream(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, bufferCorrection bool) (string, error) {
 	stream := output.MessageStream
 	defer stream.Close()
 	if output.AgenticRole != schema.AgenticRoleTypeAssistant {
@@ -365,6 +374,11 @@ func readAgentStream(output *adk.TypedMessageVariant[*schema.AgenticMessage], em
 		}
 		if err := checkAgenticStatus(msg); err != nil {
 			return "", err
+		}
+		if len(msg.ContentBlocks) > 0 {
+			if err := reportDeviceReplyProgress(ctx); err != nil {
+				return "", err
+			}
 		}
 		// Ordinary turns stream immediately. A correction round is buffered until
 		// we know whether it contains another tool call.

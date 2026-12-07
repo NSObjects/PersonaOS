@@ -43,6 +43,11 @@ func configuredChatModel(ctx context.Context, get func(string) string) (model.Ag
 		return nil, nil, err
 	}
 	timeout, retries, store := 40*time.Second, 0, false
+	// The SDK's request timeout covers the entire streamed response body.
+	// Device replies instead use the transport's progress-based timeout.
+	if agentdemousecase.IsDeviceReply(ctx) {
+		timeout = 0
+	}
 	chatModel, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
 		APIKey: key, Model: name, BaseURL: get("PERSONAOS_LLM_BASE_URL"),
 		Timeout: &timeout, MaxRetries: &retries, Store: &store,

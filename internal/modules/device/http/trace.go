@@ -29,6 +29,8 @@ type deviceTurnTrace struct {
 	store        *deviceTraceStore
 	packets      int
 	firstPacket  time.Duration
+	starves      int
+	starveMax    time.Duration
 }
 
 func newDeviceTurnTrace(s *deviceCaptureSession, turn *xiaozhi.Turn, mode xiaozhi.ListeningMode) *deviceTurnTrace {
@@ -67,6 +69,18 @@ func (t *deviceTurnTrace) packet() {
 	t.packets++
 }
 
+// starve records a provider gap between downlink packets. Gaps long enough
+// to drain the firmware buffer are the server-side signature of audible stutter.
+func (t *deviceTurnTrace) starve(gap time.Duration) {
+	if gap <= playbackStarveGap {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.starves++
+	t.starveMax = max(t.starveMax, gap)
+}
+
 func (t *deviceTurnTrace) finish(stage string, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -88,7 +102,8 @@ func (t *deviceTurnTrace) finish(stage string, err error) {
 			RequestID: id, SessionID: t.sessionID, DeviceID: t.deviceID, DeviceTypeID: t.deviceTypeID,
 			Turn: t.number, Mode: t.mode, Stage: stage, StartedAt: t.start,
 			DurationMS: time.Since(t.start).Milliseconds(), FirstDownlinkMS: t.firstPacket.Milliseconds(),
-			DownlinkPackets: t.packets, DroppedEvents: t.dropped, Events: t.events, Failure: failure,
+			DownlinkPackets: t.packets, DownlinkStarves: t.starves,
+			DownlinkStarveMaxMS: t.starveMax.Milliseconds(), DroppedEvents: t.dropped, Events: t.events, Failure: failure,
 		})
 	}
 	event.Str("device_session_id", t.sessionID).Int64("device_id", t.deviceID).
@@ -96,6 +111,7 @@ func (t *deviceTurnTrace) finish(stage string, err error) {
 		Str("mode", string(t.mode)).Str("stage", stage).Str("request_id", id).
 		Int64("duration_ms", time.Since(t.start).Milliseconds()).
 		Int64("first_downlink_ms", t.firstPacket.Milliseconds()).Int("downlink_packets", t.packets).
+		Int("downlink_starves", t.starves).Int64("downlink_starve_max_ms", t.starveMax.Milliseconds()).
 		Int("dropped_events", t.dropped).Interface("execution_events", t.events).
 		Interface("execution_failure", failure).Msg("device voice execution")
 }

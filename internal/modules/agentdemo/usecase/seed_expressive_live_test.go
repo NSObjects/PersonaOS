@@ -209,7 +209,7 @@ func synthesizeSeedSample(t *testing.T, client *seedLiveClient, voiceID, text st
 	}()
 	done := make(chan error, 1)
 	go func() {
-		done <- receiveReplyAudio(ctx, stream, format, a.emit)
+		done <- receiveReplyAudio(ctx, stream, format, maxVoiceAudioBytes, a.emit)
 	}()
 	// Complete fixtures isolate the effect of labels; the agent subtest
 	// below exercises actual incremental model text.

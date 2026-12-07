@@ -7,23 +7,38 @@ import (
 
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/gorilla/websocket"
+	"github.com/rs/zerolog/log"
 
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 )
 
 const (
-	ttsMessage         = "tts"
-	sttMessage         = "stt"
-	deviceStartState   = "start"
-	deviceStopState    = "stop"
-	playbackFrame      = xiaozhi.PlaybackFrameDuration * time.Millisecond
-	playbackLead       = 60 * time.Millisecond
-	playbackTail       = 120 * time.Millisecond
-	playbackPrimeWait  = 180 * time.Millisecond
-	playbackPrime      = 2
-	playbackQueue      = 8
+	ttsMessage       = "tts"
+	sttMessage       = "stt"
+	deviceStartState = "start"
+	deviceStopState  = "stop"
+	playbackFrame    = xiaozhi.PlaybackFrameDuration * time.Millisecond
+	// The firmware applies tts/start on its main task while binary frames arrive
+	// on the network task. Leave three frame intervals for that state change
+	// before sending the first audio packet.
+	playbackLead = 3 * playbackFrame
+	// The firmware can have two decoded frames queued, one frame being decoded,
+	// and one frame currently sent to the codec when the last network packet
+	// arrives. Keep two additional frame intervals after that drain window.
+	playbackTail      = 6 * playbackFrame
+	playbackPrimeWait = 180 * time.Millisecond
+	playbackPrime     = 2
+	playbackQueue     = 8
+	// The firmware decode queue holds 20 frames (1200ms). Keep the send clock
+	// ahead of the playout clock by this lead so provider and LLM jitter drain
+	// buffered frames instead of the codec queue, and rebuild it at 2x below.
+	playbackTargetLead = 10 * playbackFrame
+	playbackFillFrame  = playbackFrame / 2
+	// Provider gaps shorter than two frames are normal encode cadence, not starvation.
+	playbackStarveGap  = 2 * playbackFrame
 	deviceWriteTimeout = time.Second
+	deviceReplyIdle    = 45 * time.Second
 )
 
 type deviceReply func(context.Context, agent.ChatInput, func(audio.Chunk) error) (agent.ChatOutput, error)
@@ -67,25 +82,40 @@ type deviceReplyResult struct {
 func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiaozhi.Turn, in agent.ChatInput, trace *deviceTurnTrace) (agent.ChatOutput, error) {
 	replyCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	streamCtx, progress, stop := watchReplyIdle(replyCtx, deviceReplyIdle)
+	streamCtx = agent.WithDeviceReplyProgress(streamCtx, func() error {
+		progress()
+		return s.conn.NetConn().SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout))
+	})
 	packets := make(chan []byte, playbackQueue)
 	done := make(chan deviceReplyResult, 1)
 	// The reply worker owns the provider and Opus encoder. The caller owns playback,
 	// cancels both on a transport failure and joins the worker before returning.
-	go s.queueDeviceReply(replyCtx, in, packets, done)
+	go s.queueDeviceReply(streamCtx, in, packets, done)
 
-	end, err := s.playDevicePackets(replyCtx, turn, packets, trace)
+	end, err := s.playDevicePackets(replyCtx, turn, packets, trace, progress)
 	if err != nil {
 		cancel()
 	}
 	result := <-done
+	stop()
 	if err != nil {
+		return agent.ChatOutput{}, err
+	}
+	if result.err != nil && errors.Is(context.Cause(streamCtx), errDeviceReplyIdle) {
+		result.err = errDeviceReplyIdle
+	}
+	// A provider failure can happen after complete Opus packets have already
+	// reached the device. Let those packets drain before the caller ends the turn.
+	if end.IsZero() {
+		if result.err != nil {
+			return agent.ChatOutput{}, result.err
+		}
+	} else if err := waitPlayback(ctx, time.Until(end)+playbackTail); err != nil {
 		return agent.ChatOutput{}, err
 	}
 	if result.err != nil {
 		return agent.ChatOutput{}, result.err
-	}
-	if err := waitPlayback(ctx, time.Until(end)+playbackTail); err != nil {
-		return agent.ChatOutput{}, err
 	}
 	return result.out, nil
 }
@@ -117,7 +147,7 @@ func (s *deviceCaptureSession) queueDeviceReply(ctx context.Context, in agent.Ch
 	done <- deviceReplyResult{out: out, err: err}
 }
 
-func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace) (time.Time, error) {
+func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace, progress func()) (time.Time, error) {
 	prime, err := primeDevicePlayback(ctx, packets)
 	if err != nil || len(prime) == 0 {
 		return time.Time{}, err
@@ -129,6 +159,10 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 		return time.Time{}, err
 	}
 	var end time.Time
+	sent := 0
+	// The firmware plays the first primed frame on arrival. Track that playout
+	// clock so pacing stays ahead of the device, not lock-step with it.
+	playStart := time.Now()
 	send := func(packet []byte) error {
 		if err := s.conn.NetConn().SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout)); err != nil {
 			return err
@@ -136,7 +170,9 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 		if err := s.sendPacket(turn, packet); err != nil {
 			return err
 		}
+		progress()
 		trace.packet()
+		sent++
 		now := time.Now()
 		if now.After(end) {
 			end = now
@@ -152,16 +188,25 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 			return time.Time{}, err
 		}
 	}
+	supplied := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return time.Time{}, ctx.Err()
 		case packet, ok := <-packets:
 			if !ok {
+				// 2x fill finishes sending before the device finishes playing.
+				// The tail must cover the real playout end, not the last send.
+				playbackDone := playStart.Add(time.Duration(sent) * playbackFrame)
+				if end.Before(playbackDone) {
+					end = playbackDone
+				}
 				return end, nil
 			}
 			now := time.Now()
-			deadline = nextPlaybackDeadline(deadline, now)
+			trace.starve(now.Sub(supplied))
+			supplied = now
+			deadline = nextPlaybackDeadline(deadline, now, playbackInterval(time.Duration(sent)*playbackFrame-now.Sub(playStart)))
 			if err := waitPlayback(ctx, time.Until(deadline)); err != nil {
 				return time.Time{}, err
 			}
@@ -203,8 +248,18 @@ func primeDevicePlayback(ctx context.Context, packets <-chan []byte) ([][]byte, 
 	return prime, nil
 }
 
-func nextPlaybackDeadline(previous, now time.Time) time.Time {
-	next := previous.Add(playbackFrame)
+// playbackInterval picks the send step for the current lead of the send clock
+// over the firmware playout clock. Below the target lead the playout clock
+// gains on the send clock, so send at 2x until the buffer is rebuilt.
+func playbackInterval(ahead time.Duration) time.Duration {
+	if ahead < playbackTargetLead {
+		return playbackFillFrame
+	}
+	return playbackFrame
+}
+
+func nextPlaybackDeadline(previous, now time.Time, interval time.Duration) time.Time {
+	next := previous.Add(interval)
 	// A short delay should catch up to the initial playout clock. After
 	// a longer provider pause, re-anchor instead of sending a large burst.
 	if now.Sub(next) >= playbackPrime*playbackFrame {
@@ -244,5 +299,12 @@ func (s *deviceCaptureSession) failReply(turn *xiaozhi.Turn, cause error) {
 	if errors.Is(cause, context.Canceled) && !s.turns.IsActive(turn) {
 		return
 	}
-	s.complete(turn, agent.SpeechRecognition{}, cause)
+	// End the turn with tts/stop instead of closing the socket: the firmware
+	// plays out already queued audio, returns to listening and keeps the
+	// connection, so the next wake word continues the same conversation.
+	if err := s.turns.Emit(turn, func() error {
+		return s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
+	}); err != nil {
+		log.Debug().Err(err).Msg("fail device turn")
+	}
 }

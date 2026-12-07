@@ -21,7 +21,7 @@ func TestReadAgentReplySuppressesKnownToolText(t *testing.T) {
 				message, testAssistantMessage("等一下。", nil),
 			})
 		}
-		reply, err := readAgentReply(output, func(delta string) error {
+		reply, err := readAgentReply(t.Context(), output, func(delta string) error {
 			t.Errorf("tool-call text reached output: %q", delta)
 			return nil
 		})
@@ -44,7 +44,7 @@ func TestReadAgentStreamPreservesAlreadyEmittedText(t *testing.T) {
 		}),
 	}
 	var emitted strings.Builder
-	reply, err := readAgentReply(output, func(delta string) error {
+	reply, err := readAgentReply(t.Context(), output, func(delta string) error {
 		emitted.WriteString(delta)
 		return nil
 	})
@@ -62,7 +62,7 @@ func TestReadAgentStreamEmitsNormalChunksSeparately(t *testing.T) {
 		}),
 	}
 	var chunks []string
-	reply, err := readAgentReply(output, func(delta string) error {
+	reply, err := readAgentReply(t.Context(), output, func(delta string) error {
 		chunks = append(chunks, delta)
 		return nil
 	})

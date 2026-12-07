@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,8 +73,9 @@ func (c *duplexClientStub) OpenDuplex(ctx context.Context, req tts.DuplexRequest
 }
 
 type duplexStreamStub struct {
-	format audio.Format
-	chunks chan string
+	format       audio.Format
+	chunks       chan string
+	audioPerText []byte
 }
 
 func (s *duplexStreamStub) SendText(ctx context.Context, text string) error {
@@ -98,11 +100,85 @@ func (s *duplexStreamStub) Recv(ctx context.Context) (audio.Chunk, error) {
 		if !ok {
 			return audio.Chunk{}, io.EOF
 		}
+		if s.audioPerText != nil {
+			return audio.Chunk{Format: s.format, Data: s.audioPerText}, nil
+		}
 		return audio.Chunk{Format: s.format, Data: []byte(text)}, nil
 	}
 }
 
 func (s *duplexStreamStub) Close() error { return nil }
+
+type longReplyModel struct{ fakeChatModel }
+
+const (
+	longReplySentence = "一二三四五六七八九十。"
+	longReplyEnding   = "最后一句也要完整播报。"
+)
+
+func (*longReplyModel) Stream(context.Context, []*schema.AgenticMessage, ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
+	part := strings.Repeat(longReplySentence, 100)
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{
+		testAssistantMessage(part, nil),
+		testAssistantMessage(part+longReplyEnding, nil),
+	}), nil
+}
+
+func TestDeviceReplySubmitsEntireLongChineseAnswer(t *testing.T) {
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	chat := NewChatUsecase(config, &longReplyModel{})
+	stream := &duplexStreamStub{chunks: make(chan string)}
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return &duplexClientStub{stream: stream}, nil
+	}, audio.Format{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var submitted strings.Builder
+	out, err := voice.DeviceReplyRuntime(chat)(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
+		submitted.Write(chunk.Data)
+		return nil
+	})
+	want := strings.Repeat(longReplySentence, 200) + longReplyEnding
+	if err != nil || out.Reply != want || submitted.String() != want {
+		t.Fatalf("device reply bytes=%d, TTS input bytes=%d, error=%v, want both texts to match all %d bytes", len(out.Reply), submitted.Len(), err, len(want))
+	}
+}
+
+func TestDeviceReplyStreamsAudioPastFormerSizeLimit(t *testing.T) {
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	chat := NewChatUsecase(config, &longReplyModel{})
+	// Two model fragments produce 182 seconds of 24 kHz mono PCM.
+	const bytesPerSegment = 91 * deviceReplyRate * 2
+	stream := &duplexStreamStub{chunks: make(chan string), audioPerText: make([]byte, bytesPerSegment)}
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return &duplexClientStub{stream: stream}, nil
+	}, audio.Format{})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var progress atomic.Int32
+	ctx = WithDeviceReplyProgress(ctx, func() error {
+		progress.Add(1)
+		return nil
+	})
+	var received int
+	_, err := voice.DeviceReplyRuntime(chat)(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
+		received += len(chunk.Data)
+		return nil
+	})
+	if err != nil || received != 2*bytesPerSegment {
+		t.Fatalf("device received %d audio bytes with error %v, want %d and nil", received, err, 2*bytesPerSegment)
+	}
+	// Each model fragment, TTS text send and audio chunk counts as progress.
+	if got := progress.Load(); got < 6 {
+		t.Fatalf("progress signals = %d, want at least 6", got)
+	}
+}
 
 func TestVoiceReplyOverlapsHandshakeAndEmitsAudioBeforeModelCompletes(t *testing.T) {
 	release := make(chan struct{})

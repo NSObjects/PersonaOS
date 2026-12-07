@@ -16,20 +16,24 @@ const (
 
 // DeviceTrace is a bounded, redacted completed device turn.
 type DeviceTrace struct {
-	RequestID       string                  `json:"request_id"`
-	SessionID       string                  `json:"session_id"`
-	DeviceID        int64                   `json:"device_id"`
-	DeviceTypeID    int64                   `json:"device_type_id"`
-	Turn            uint64                  `json:"turn"`
-	Mode            xiaozhi.ListeningMode   `json:"mode"`
-	Stage           string                  `json:"stage"`
-	StartedAt       time.Time               `json:"started_at"`
-	DurationMS      int64                   `json:"duration_ms"`
-	FirstDownlinkMS int64                   `json:"first_downlink_ms"`
-	DownlinkPackets int                     `json:"downlink_packets"`
-	DroppedEvents   int                     `json:"dropped_events"`
-	Events          []agent.ExecutionEvent  `json:"events"`
-	Failure         *agent.ExecutionFailure `json:"failure,omitempty"`
+	RequestID       string                `json:"request_id"`
+	SessionID       string                `json:"session_id"`
+	DeviceID        int64                 `json:"device_id"`
+	DeviceTypeID    int64                 `json:"device_type_id"`
+	Turn            uint64                `json:"turn"`
+	Mode            xiaozhi.ListeningMode `json:"mode"`
+	Stage           string                `json:"stage"`
+	StartedAt       time.Time             `json:"started_at"`
+	DurationMS      int64                 `json:"duration_ms"`
+	FirstDownlinkMS int64                 `json:"first_downlink_ms"`
+	DownlinkPackets int                   `json:"downlink_packets"`
+	DownlinkStarves int                   `json:"downlink_starves"`
+	// DownlinkStarveMaxMS is the longest provider gap between downlink packets.
+	// Gaps approaching the firmware buffer (about 1200ms) are audible stutter.
+	DownlinkStarveMaxMS int64                   `json:"downlink_starve_max_ms"`
+	DroppedEvents       int                     `json:"dropped_events"`
+	Events              []agent.ExecutionEvent  `json:"events"`
+	Failure             *agent.ExecutionFailure `json:"failure,omitempty"`
 }
 
 type deviceTraceStore struct {

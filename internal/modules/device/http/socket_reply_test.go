@@ -43,6 +43,26 @@ func TestDeviceVoiceReplyAndNextListen(t *testing.T) {
 	}
 }
 
+func TestDeviceVoiceReplyDrainsAudioBeyondPlaybackQueue(t *testing.T) {
+	const frames = playbackQueue + playbackPrime + 2
+	frameBytes := xiaozhi.PlaybackRate * xiaozhi.PlaybackFrameDuration * 2 / 1000
+	conn := deviceTestConn(t, simulateRecognition, func(_ context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		format := audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: xiaozhi.PlaybackRate, Channels: 1}
+		if err := emit(audio.Chunk{Data: make([]byte, frames*frameBytes+2), Format: format}); err != nil {
+			return agent.ChatOutput{}, err
+		}
+		return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, Reply: simulatedReply}, nil
+	})
+	sid := readFirmwareHello(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	for range frames + 1 {
+		assertTestPacket(t, conn)
+	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+}
+
 func assertReplyEvent(t *testing.T, conn *websocket.Conn, sid, kind, state string) {
 	t.Helper()
 	messageType, data, err := conn.ReadMessage()
@@ -80,6 +100,35 @@ func assertDeviceHistory(t *testing.T, history []agent.Message, turn int) {
 		history[1].Role != "assistant" || history[1].Content != simulatedReply) {
 		t.Fatalf("unexpected history: %+v", history)
 	}
+}
+
+func TestDeviceReplyErrorWaitsForQueuedAudio(t *testing.T) {
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		_, err := testReply(ctx, in, emit)
+		if err != nil {
+			return agent.ChatOutput{}, err
+		}
+		return agent.ChatOutput{}, errors.New("provider failed after audio")
+	})
+	sid := readFirmwareHello(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	lastPacketAt := time.Now()
+	// A failed reply ends the turn with tts/stop after the queued playback
+	// drains, and keeps the connection so the conversation can continue.
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	if elapsed := time.Since(lastPacketAt); elapsed < playbackTail/2 {
+		t.Fatalf("failed reply ended %s after last packet, want at least %s for queued playback", elapsed, playbackTail/2)
+	}
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 }
 
 func TestDeviceAbortPreventsStalePlaybackAndHistory(t *testing.T) {
@@ -156,6 +205,55 @@ func assertTestPacket(t *testing.T, conn *websocket.Conn) {
 	}
 }
 
+func TestDevicePlaybackLeadAllowsStateTransition(t *testing.T) {
+	want := 3 * playbackFrame
+	if playbackLead < want {
+		t.Fatalf("playback lead = %s, want at least %s for tts start transition", playbackLead, want)
+	}
+}
+
+func TestDevicePlaybackTargetLeadFitsFirmwareBuffer(t *testing.T) {
+	// The firmware decode queue holds 1200/60 = 20 frames. The target lead
+	// plus one burst frame must stay below it or PushPacketToDecodeQueue
+	// silently drops packets.
+	if playbackTargetLead+playbackFrame > 20*playbackFrame {
+		t.Fatalf("target lead %s exceeds the firmware decode queue", playbackTargetLead)
+	}
+	if playbackFillFrame >= playbackFrame {
+		t.Fatalf("fill step %s must be faster than playout %s", playbackFillFrame, playbackFrame)
+	}
+}
+
+func TestDevicePlaybackIntervalFillsBelowTargetLead(t *testing.T) {
+	if got := playbackInterval(playbackTargetLead - playbackFrame); got != playbackFillFrame {
+		t.Fatalf("interval below target lead: got %s, want %s", got, playbackFillFrame)
+	}
+	if got := playbackInterval(playbackTargetLead); got != playbackFrame {
+		t.Fatalf("interval at target lead: got %s, want %s", got, playbackFrame)
+	}
+	if got := playbackInterval(playbackTargetLead + 5*playbackFrame); got != playbackFrame {
+		t.Fatalf("interval above target lead: got %s, want %s", got, playbackFrame)
+	}
+	if got := playbackInterval(-time.Second); got != playbackFillFrame {
+		t.Fatalf("interval after starvation: got %s, want %s", got, playbackFillFrame)
+	}
+}
+
+func TestDevicePlaybackTailCoversFirmwareDrainWindow(t *testing.T) {
+	const (
+		queuedFrames   = 2
+		decodingFrames = 1
+		outputFrames   = 1
+	)
+	want := (queuedFrames + decodingFrames + outputFrames) * playbackFrame
+	if playbackTail < want {
+		t.Fatalf("playback tail = %s, want at least %s for firmware drain", playbackTail, want)
+	}
+	if playbackTail-want < 2*playbackFrame {
+		t.Fatalf("playback tail margin = %s, want at least %s", playbackTail-want, 2*playbackFrame)
+	}
+}
+
 func TestDevicePlaybackClockDoesNotAccumulateWriteDelay(t *testing.T) {
 	start := time.Unix(0, 0)
 	deadline := start
@@ -163,13 +261,13 @@ func TestDevicePlaybackClockDoesNotAccumulateWriteDelay(t *testing.T) {
 		// The provider and write path reach the scheduler a few milliseconds
 		// after each target. That delay must not move later frame deadlines.
 		want := start.Add(time.Duration(frame) * playbackFrame)
-		deadline = nextPlaybackDeadline(deadline, want.Add(3*time.Millisecond))
+		deadline = nextPlaybackDeadline(deadline, want.Add(3*time.Millisecond), playbackFrame)
 		if !deadline.Equal(want) {
 			t.Fatalf("frame %d deadline: got %v, want %v", frame, deadline, want)
 		}
 	}
 	now := deadline.Add(500 * time.Millisecond)
-	if got := nextPlaybackDeadline(deadline, now); !got.Equal(now) {
+	if got := nextPlaybackDeadline(deadline, now, playbackFrame); !got.Equal(now) {
 		t.Fatalf("deadline after provider pause: got %v, want to restart at %v", got, now)
 	}
 }
@@ -188,5 +286,56 @@ func TestDevicePlaybackPrimesBoundedPackets(t *testing.T) {
 		if !bytes.Equal(packet, []byte{byte(i)}) {
 			t.Fatalf("primed packet %d: got %x, want %x", i, packet, []byte{byte(i)})
 		}
+	}
+}
+
+func TestDevicePlaybackFillsTargetLead(t *testing.T) {
+	// The provider delivers 12 frames instantly. The sender must stream them
+	// faster than the 1x playout clock so jitter drains the firmware buffer
+	// instead of the codec queue.
+	frames := playbackTargetLead/playbackFrame + 2
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		if err := ctx.Err(); err != nil {
+			return agent.ChatOutput{}, err
+		}
+		const sampleBytes = 2
+		frame := make([]byte, xiaozhi.PlaybackRate*xiaozhi.PlaybackFrameDuration*sampleBytes/1000)
+		format := audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: xiaozhi.PlaybackRate, Channels: 1}
+		for range frames {
+			if err := emit(audio.Chunk{Data: frame, Format: format}); err != nil {
+				return agent.ChatOutput{}, err
+			}
+		}
+		return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, Reply: simulatedReply}, nil
+	})
+	sid := readFirmwareHello(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	firstAt := time.Now()
+	for range frames {
+		assertTestPacket(t, conn)
+	}
+	if elapsed := time.Since(firstAt); elapsed >= time.Duration(frames)*playbackFrame-playbackFrame {
+		t.Fatalf("%d frames streamed in %s, want faster than 1x playout %s",
+			frames, elapsed, time.Duration(frames)*playbackFrame)
+	}
+	// Sending early must not end the turn early: tts/stop waits for the real
+	// playout end plus the firmware drain window.
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	if elapsed := time.Since(firstAt); elapsed < time.Duration(frames)*playbackFrame-playbackFrame {
+		t.Fatalf("tts stop after %s, want at least the playout duration %s",
+			elapsed, time.Duration(frames)*playbackFrame-playbackFrame)
+	}
+}
+
+func TestDeviceTurnTraceCountsStarvation(t *testing.T) {
+	trace := &deviceTurnTrace{}
+	trace.starve(playbackStarveGap)
+	trace.starve(5 * playbackFrame)
+	trace.starve(3 * playbackFrame)
+	if trace.starves != 2 || trace.starveMax != 5*playbackFrame {
+		t.Fatalf("starvation: got %d gaps with max %s, want 2 gaps with max %s",
+			trace.starves, trace.starveMax, 5*playbackFrame)
 	}
 }

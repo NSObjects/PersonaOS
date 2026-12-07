@@ -18,10 +18,28 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
-const (
-	deviceReplyTimeout = 180 * time.Second
-	deviceReplyRate    = 24000
-)
+const deviceReplyRate = 24000
+
+type deviceReplyProgressKey struct{}
+
+// WithDeviceReplyProgress gives the device transport a callback for upstream progress.
+// The callback can run from the model sender and TTS receiver concurrently.
+func WithDeviceReplyProgress(ctx context.Context, progress func() error) context.Context {
+	return context.WithValue(ctx, deviceReplyProgressKey{}, progress)
+}
+
+// IsDeviceReply reports whether the device transport owns the reply timeout.
+func IsDeviceReply(ctx context.Context) bool {
+	_, ok := ctx.Value(deviceReplyProgressKey{}).(func() error)
+	return ok
+}
+
+func reportDeviceReplyProgress(ctx context.Context) error {
+	if progress, ok := ctx.Value(deviceReplyProgressKey{}).(func() error); ok && progress != nil {
+		return progress()
+	}
+	return nil
+}
 
 type speechReply struct {
 	reply     string
@@ -60,22 +78,23 @@ func (u *VoiceUsecase) ReplyRuntime(chat *ChatUsecase) func(context.Context, Cha
 	}
 }
 
-// DeviceReplyRuntime streams PCM at the format consumed by the device playback adapter.
+// DeviceReplyRuntime streams PCM under the device transport's idle timeout.
 func (u *VoiceUsecase) DeviceReplyRuntime(chat *ChatUsecase) func(context.Context, ChatInput, func(audio.Chunk) error) (ChatOutput, error) {
 	return func(ctx context.Context, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
-		return u.streamReplyWithTimeout(ctx, chat, in, emit, deviceReplyTimeout, audio.Format{
-			Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1,
-		})
+		if !IsDeviceReply(ctx) {
+			ctx = WithDeviceReplyProgress(ctx, nil)
+		}
+		return u.streamReplyWithSnapshots(ctx, chat, in, emit)
 	}
 }
 
 // StreamReply forwards Eino text increments to one duplex TTS session and
 // emits its audio in order. Chat and synthesis share the applied snapshot.
 func (u *VoiceUsecase) StreamReply(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
-	return u.streamReplyWithTimeout(ctx, chat, in, emit, voiceTimeout, audio.Format{})
+	return u.streamReplyWithSnapshots(ctx, chat, in, emit)
 }
 
-func (u *VoiceUsecase) streamReplyWithTimeout(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error, timeout time.Duration, output audio.Format) (ChatOutput, error) {
+func (u *VoiceUsecase) streamReplyWithSnapshots(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
 	if u == nil || chat == nil || emit == nil {
 		return ChatOutput{}, apperr.New(apperr.ErrInternalServer, "demo voice stream is not configured")
 	}
@@ -88,10 +107,10 @@ func (u *VoiceUsecase) streamReplyWithTimeout(ctx context.Context, chat *ChatUse
 	if err != nil {
 		return ChatOutput{}, err
 	}
-	return voice.streamReply(ctx, pinnedChat, in, emit, timeout, output)
+	return voice.streamReply(ctx, pinnedChat, in, emit)
 }
 
-func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error, timeout time.Duration, output audio.Format) (ChatOutput, error) {
+func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
 	in.spoken = true
 	active, err := chat.activeConfig(ctx, in)
 	if err != nil {
@@ -103,14 +122,21 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 	if active.Voice == nil || !active.Voice.Enabled {
 		return ChatOutput{}, apperr.NewBadRequest("apply a voice to this device type first")
 	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if IsDeviceReply(ctx) {
+		runCtx, cancel = context.WithCancel(ctx)
+	} else {
+		runCtx, cancel = context.WithTimeout(ctx, voiceTimeout)
+	}
 	defer cancel()
 	duplex, err := u.replySynthesizer(active.Voice.Provider)
 	if err != nil {
 		return ChatOutput{}, err
 	}
-	if output.Encoding == "" {
-		output = ttsOutputFormat(active.Voice.Provider, true)
+	output := ttsOutputFormat(active.Voice.Provider, true)
+	if IsDeviceReply(ctx) {
+		output = audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1}
 	}
 	result, err := runDuplexReply(runCtx, cancel, chat, in, active, duplex, output, emit)
 	if err != nil {
@@ -181,7 +207,14 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 	var firstAudio time.Duration
 	var audioBytes, audioChunks int
 	audioStage := startExecutionStage(ctx, "audio", "TTS audio stream", detail)
-	receiveErr := receiveReplyAudio(ctx, stream, format, func(chunk audio.Chunk) error {
+	limit := maxVoiceAudioBytes
+	if IsDeviceReply(ctx) {
+		limit = 0
+	}
+	receiveErr := receiveReplyAudio(ctx, stream, format, limit, func(chunk audio.Chunk) error {
+		if err := reportDeviceReplyProgress(ctx); err != nil {
+			return err
+		}
 		if firstAudio == 0 {
 			firstAudio = time.Since(start)
 			audioStage.firstOutput()
@@ -235,7 +268,6 @@ func replyStreamError(sendErr, receiveErr error) error {
 
 func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, awaitStream func() (tts.DuplexStream, error), start time.Time, detail string) speechReply {
 	var pending string
-	var size int
 	var firstText time.Duration
 	var timing speechInputTiming
 	var stream tts.DuplexStream
@@ -260,6 +292,9 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		if err := stream.SendText(ctx, pending); err != nil {
 			return fmt.Errorf("send duplex TTS text: %w", err)
 		}
+		if err := reportDeviceReplyProgress(ctx); err != nil {
+			return err
+		}
 		submitted.WriteString(pending)
 		if timing.sends == 0 {
 			stage.firstOutput()
@@ -277,10 +312,6 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		}
 		return send(text, true)
 	}, func(delta string) error {
-		size += len(delta)
-		if size > maxVoiceText {
-			return apperr.NewBadRequest("voice reply is too long")
-		}
 		if firstText == 0 && strings.TrimSpace(delta) != "" {
 			firstText = time.Since(start)
 		}
@@ -309,7 +340,7 @@ func closeSpeechInput(ctx context.Context, stream tts.DuplexStream, timing *spee
 		return fmt.Errorf("finish duplex TTS input: %w", closeErr)
 	}
 	timing.inputClosed = time.Since(start)
-	return nil
+	return reportDeviceReplyProgress(ctx)
 }
 
 func finishSpeechText(enabled bool, reply string, expressive *expressiveReplyEncoder, filter *speechTextFilter, send func(string, bool) error) (string, error) {
@@ -357,12 +388,8 @@ func runChatWithToolFeedback(ctx context.Context, chat *ChatUsecase, in ChatInpu
 	return reply, scope, err
 }
 
-func receiveReplyAudio(ctx context.Context, stream tts.DuplexStream, format audio.Format, emit func(audio.Chunk) error) error {
-	limit := maxVoiceAudioBytes
-	if format == (audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1}) {
-		limit = deviceReplyRate * 2 * int(deviceReplyTimeout/time.Second)
-	}
-	total := 0
+func receiveReplyAudio(ctx context.Context, stream tts.DuplexStream, format audio.Format, limit int, emit func(audio.Chunk) error) error {
+	var total int64
 	for {
 		chunk, err := stream.Recv(ctx)
 		if errors.Is(err, io.EOF) {
@@ -371,8 +398,8 @@ func receiveReplyAudio(ctx context.Context, stream tts.DuplexStream, format audi
 		if err != nil {
 			return fmt.Errorf("receive duplex TTS audio: %w", err)
 		}
-		total += len(chunk.Data)
-		if chunk.Format != format || total > limit {
+		total += int64(len(chunk.Data))
+		if chunk.Format != format || (limit > 0 && total > int64(limit)) {
 			return apperr.NewBadRequest("invalid or oversized audio from TTS")
 		}
 		if len(chunk.Data) > 0 {

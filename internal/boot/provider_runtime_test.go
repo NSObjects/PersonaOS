@@ -11,6 +11,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 
+	agentdemo "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/providerconfig"
 )
 
@@ -73,5 +74,36 @@ func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestConfiguredDeviceChatModelUsesReplyCancellation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("X-Stainless-Timeout"); got != "" {
+			t.Errorf("SDK request timeout = %q, want no fixed device deadline", got)
+		}
+		writeProbeChunks(t, w,
+			`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"hello"}`,
+			`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`,
+		)
+	}))
+	t.Cleanup(server.Close)
+	env := map[string]string{
+		"PERSONAOS_LLM_API_KEY":  "test-key",
+		"PERSONAOS_LLM_MODEL":    "test-model",
+		"PERSONAOS_LLM_BASE_URL": server.URL,
+	}
+	ctx := agentdemo.WithDeviceReplyProgress(t.Context(), nil)
+	mdl, _, err := configuredChatModel(ctx, func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := mdl.Stream(ctx, []*schema.AgenticMessage{schema.UserAgenticMessage("hi")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stream.Close)
+	if msg, err := stream.Recv(); msg == nil || err != nil {
+		t.Fatalf("first model chunk = %v with error %v, want a successful chunk", msg, err)
 	}
 }
