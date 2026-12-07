@@ -73,7 +73,7 @@ func (u *ResourceUsecase) indexKnowledge(ctx context.Context, source *knowledgeS
 	if err := u.indexer.EnsureIndex(ctx); err != nil {
 		return fmt.Errorf("ensure knowledge index: %w", err)
 	}
-	if err := u.indexer.IngestText(ctx, source.version, source.text); err != nil {
+	if err := u.ingestKnowledgeDocuments(ctx, source); err != nil {
 		return fmt.Errorf("index knowledge source: %w", err)
 	}
 	return nil
