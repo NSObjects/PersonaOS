@@ -11,9 +11,14 @@ import (
 func TestDeviceSkillNegotiationPreservesVoiceAndIgnoresUnmatchedAck(t *testing.T) {
 	conn := captureTestConn(t, simulateRecognition)
 	sid := readFirmwareHelloWithSkills(t, conn, []string{"expression:happy", "action:221"})
-	ack := map[string]any{
-		"session_id": sid, "type": "skill", "state": "executed",
-		"turn": 1, "command_id": 1,
+	ack := struct {
+		SessionID string `json:"session_id"`
+		Type      string `json:"type"`
+		State     string `json:"state"`
+		Turn      uint64 `json:"turn"`
+		CommandID uint32 `json:"command_id"`
+	}{
+		SessionID: sid, Type: "skill", State: "executed", Turn: 1, CommandID: 1,
 	}
 	// No command has been dispatched; neither an unsolicited ACK nor a stale
 	// one may stop recognition or affect a subsequent turn.

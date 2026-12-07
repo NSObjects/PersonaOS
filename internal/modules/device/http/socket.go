@@ -131,7 +131,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	session := deviceCaptureSession{
 		conn: conn, sessionID: hello.SessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
 		supportedSkills: hello.DeviceSkills,
-		recognize: h.recognize, reply: h.reply, traces: &h.traces,
+		recognize:       h.recognize, reply: h.reply, traces: &h.traces,
 		conversation: agent.NewDeviceConversation(hello.SessionID, device.DeviceTypeID),
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)
