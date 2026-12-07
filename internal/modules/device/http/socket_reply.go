@@ -93,6 +93,7 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	echo := &realtimePlayback{}
 	defer echo.end()
 	streamCtx = agent.WithSpokenTextObserver(streamCtx, echo.appendText)
+	streamCtx = agent.WithDeviceSkillResolver(streamCtx, s.skillResolver(turn))
 	// The reply worker owns the provider and Opus encoder. The caller owns playback,
 	// cancels both on a transport failure and joins the worker before returning.
 	go s.queueDeviceReply(streamCtx, in, packets, done)

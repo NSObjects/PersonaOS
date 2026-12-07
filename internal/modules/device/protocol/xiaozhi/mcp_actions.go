@@ -157,3 +157,18 @@ func (a *MCPActions) expire(now time.Time) []MCPActionReceipt {
 	}
 	return expired
 }
+
+// Drain returns all unresolved actions as unknown when the connection closes.
+// Call only after all transport writers have stopped.
+func (a *MCPActions) Drain() []MCPActionReceipt {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	receipts := make([]MCPActionReceipt, 0, len(a.pending))
+	for _, pending := range a.pending {
+		receipt := pending.receipt
+		receipt.Status = MCPActionUnknown
+		receipts = append(receipts, receipt)
+	}
+	clear(a.pending)
+	return receipts
+}

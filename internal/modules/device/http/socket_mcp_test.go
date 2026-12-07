@@ -18,7 +18,9 @@ type mcpTestRequest struct {
 		ID     uint32 `json:"id"`
 		Method string `json:"method"`
 		Params struct {
-			Cursor string `json:"cursor"`
+			Cursor    string          `json:"cursor"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
 		} `json:"params"`
 	} `json:"payload"`
 }
@@ -50,10 +52,7 @@ func writeMCPTestResponse(t *testing.T, conn *websocket.Conn, sid, payload strin
 func TestDeviceNativeMCPDiscoveryAndVoice(t *testing.T) {
 	conn := captureTestConn(t, simulateRecognition)
 	sid := readFirmwareHelloWithMCP(t, conn)
-	readMCPTestRequest(t, conn, sid, "initialize", 1)
-	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}}}}`)
-	readMCPTestRequest(t, conn, sid, "notifications/initialized", 0)
-	readMCPTestRequest(t, conn, sid, "tools/list", 2)
+	initializeMCPTestDevice(t, conn, sid)
 	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","description":"`+strings.Repeat("x", 5000)+`","inputSchema":{"type":"object"}}],"nextCursor":"next"}}`)
 	next := readMCPTestRequest(t, conn, sid, "tools/list", 3)
 	if next.Payload.Params.Cursor != "next" {
@@ -93,4 +92,12 @@ func readFirmwareHelloWithMCP(t *testing.T, conn *websocket.Conn) string {
 		t.Fatalf("hello=%+v err=%v", reply, err)
 	}
 	return reply.SessionID
+}
+
+func initializeMCPTestDevice(t *testing.T, conn *websocket.Conn, sid string) {
+	t.Helper()
+	readMCPTestRequest(t, conn, sid, "initialize", 1)
+	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}}}}`)
+	readMCPTestRequest(t, conn, sid, "notifications/initialized", 0)
+	readMCPTestRequest(t, conn, sid, "tools/list", 2)
 }

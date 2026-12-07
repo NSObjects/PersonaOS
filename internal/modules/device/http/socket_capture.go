@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -125,9 +126,10 @@ type deviceCaptureSession struct {
 	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
 	// Discovery is owned exclusively by the connection reader.
-	mcpEnabled bool
-	mcp        *xiaozhi.MCPDiscovery
-	mcpReady   bool
+	mcpEnabled   bool
+	mcp          *xiaozhi.MCPDiscovery
+	mcpDirectory atomic.Pointer[mcpDirectory]
+	mcpActions   xiaozhi.MCPActions
 	// writeMu serializes all websocket writes so events, audio frames and
 	// close frames never interleave on the device socket.
 	writeMu sync.Mutex
@@ -144,6 +146,7 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 		s.resetRealtime(false)
 		s.turns.Close()
 		s.workers.Wait()
+		s.closeActions()
 	}()
 	s.slots = make(chan struct{}, maxCaptureWorkers)
 	s.realtime.slots = make(chan struct{}, maxCaptureWorkers)
@@ -157,6 +160,9 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 		kind, data, err := s.conn.ReadMessage()
 		if err != nil {
 			return
+		}
+		if kind == websocket.TextMessage && s.mcpEnabled {
+			s.expireActions(time.Now())
 		}
 		if !s.handle(ctx, kind, data) {
 			closeDeviceSocket(s.conn, websocket.ClosePolicyViolation, "invalid or unsupported device capture")
