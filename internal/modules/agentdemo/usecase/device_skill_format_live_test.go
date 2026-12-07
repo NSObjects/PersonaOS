@@ -113,10 +113,10 @@ func (r *skillProbeResult) consume(delta string, start time.Time) {
 	before := len(r.decoder.events)
 	r.decoder.write(delta)
 	for _, event := range r.decoder.events[before:] {
-		if event.kind == "device" && r.device == 0 {
+		if event.kind == probeEventDevice && r.device == 0 {
 			r.device = time.Since(start)
 		}
-		if event.kind == "text" && r.text == 0 {
+		if event.kind == probeEventText && r.text == 0 {
 			r.text = time.Since(start)
 		}
 	}
@@ -132,7 +132,7 @@ func checkSkillProbe(t *testing.T, tc skillProbeCase, result skillProbeResult) {
 		ok = ok && spoken == ""
 	}
 	if tc.actionFirst {
-		ok = ok && len(d.events) > 0 && d.events[0].kind == "device"
+		ok = ok && len(d.events) > 0 && d.events[0].kind == probeEventDevice
 	}
 	if tc.answer != "" {
 		ok = ok && (strings.Contains(plain, tc.answer) || tc.answer == "2" && strings.Contains(plain, "二"))

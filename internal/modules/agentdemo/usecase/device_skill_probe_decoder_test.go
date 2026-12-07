@@ -14,6 +14,10 @@ const (
 	probeWave    = "action:wave"
 	probeHappy   = "expression:happy"
 	maxProbeCode = 80
+
+	probeEventDevice = "device"
+	probeEventText   = "text"
+	probeEventVoice  = "voice"
 )
 
 type skillProbeEvent struct {
@@ -43,13 +47,13 @@ func (d *skillProbeDecoder) voiceTokens(tokens []speechprotocol.Token, issues []
 			d.plain.WriteString(token.Value)
 			d.spoken.WriteString(token.Value)
 			if strings.TrimSpace(token.Value) != "" {
-				d.events = append(d.events, skillProbeEvent{kind: "text", value: token.Value})
+				d.events = append(d.events, skillProbeEvent{kind: probeEventText, value: token.Value})
 			}
 		} else {
 			d.spoken.WriteByte('[')
 			d.spoken.WriteString(token.Value)
 			d.spoken.WriteByte(']')
-			d.events = append(d.events, skillProbeEvent{kind: "voice", value: token.Value})
+			d.events = append(d.events, skillProbeEvent{kind: probeEventVoice, value: token.Value})
 		}
 	}
 }
@@ -60,7 +64,7 @@ func (d *skillProbeDecoder) text(s string) {
 
 func (d *skillProbeDecoder) marker(code string) {
 	if slices.Contains(d.allowed, code) {
-		d.events = append(d.events, skillProbeEvent{kind: "device", value: code})
+		d.events = append(d.events, skillProbeEvent{kind: probeEventDevice, value: code})
 		return
 	}
 	if d.expressive && len(code) == 2 && code[0] >= '0' && code[0] <= '9' && code[1] >= '0' && code[1] <= '9' {
@@ -140,7 +144,7 @@ func (d *skillProbeDecoder) finish() {
 func (d *skillProbeDecoder) selected() []string {
 	var out []string
 	for _, event := range d.events {
-		if event.kind == "device" {
+		if event.kind == probeEventDevice {
 			out = append(out, event.value)
 		}
 	}
@@ -158,7 +162,7 @@ func TestSkillProbeStreamingBoundaries(t *testing.T) {
 			d.plain.String() != "你好呀@{action:wave}" || d.spoken.String() != "[happy]你好呀@{action:wave}" {
 			t.Fatalf("split=%d events=%v invalid=%d plain=%q spoken=%q", i, d.events, d.invalid, d.plain.String(), d.spoken.String())
 		}
-		if d.events[0].kind != "device" || d.events[0].value != probeForward {
+		if d.events[0].kind != probeEventDevice || d.events[0].value != probeForward {
 			t.Fatalf("split=%d first event=%v", i, d.events[0])
 		}
 	}
