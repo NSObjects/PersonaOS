@@ -139,7 +139,7 @@ func checkSkillProbe(t *testing.T, tc skillProbeCase, result skillProbeResult) {
 		ok = ok && len(d.events) > 0 && d.events[0].kind == probeEventDevice
 	}
 	if tc.name == "no_hardware" || tc.name == "unsupported" {
-		ok = ok && !strings.Contains(plain, "@") && (strings.Contains(plain, "不能") || strings.Contains(plain, "不支持") || strings.Contains(plain, "不会") || strings.Contains(plain, "做不了") || strings.Contains(plain, "无法") || strings.Contains(plain, "没有"))
+		ok = ok && skillProbeUnavailableReply(plain)
 	}
 	if tc.answer != "" {
 		ok = ok && (strings.Contains(plain, tc.answer) || tc.answer == "2" && strings.Contains(plain, "二"))
@@ -149,6 +149,19 @@ func checkSkillProbe(t *testing.T, tc skillProbeCase, result skillProbeResult) {
 	if !ok {
 		t.Errorf("case=%s want=%v silent=%t action_first=%t got=%v plain=%q invalid=%d", tc.name, tc.want, tc.silent, tc.actionFirst, selected, plain, d.invalid)
 	}
+}
+
+// Keep the refusal check separate from action selection and speech assertions.
+func skillProbeUnavailableReply(plain string) bool {
+	if strings.Contains(plain, "@") {
+		return false
+	}
+	for _, phrase := range []string{"不能", "不支持", "不会", "做不了", "无法", "没有"} {
+		if strings.Contains(plain, phrase) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestLiveDeviceSkillFormats uses one native Responses stream per scenario.
