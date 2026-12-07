@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	testEpisodeID  = "episode-1"
-	testUntrusted  = "untrusted"
-	testDocumentID = "one"
+	testEpisodeID       = "episode-1"
+	testUntrusted       = "untrusted"
+	testDocumentID      = "one"
+	testDocumentContent = "正文"
 )
 
 func TestPrepareDocuments(t *testing.T) {
@@ -45,15 +46,15 @@ func TestPrepareDocuments(t *testing.T) {
 }
 
 func TestPrepareDocumentsRejectsInvalid(t *testing.T) {
-	valid := &schema.Document{ID: testDocumentID, Content: "正文"}
+	valid := &schema.Document{ID: testDocumentID, Content: testDocumentContent}
 	for _, docs := range [][]*schema.Document{
 		nil,
 		{nil},
-		{{ID: "", Content: "正文"}},
+		{{ID: "", Content: testDocumentContent}},
 		{{ID: testDocumentID, Content: ""}},
 		{valid, valid},
-		{{ID: testDocumentID, Content: "正文", MetaData: map[string]any{"bad": make(chan int)}}},
-		{{ID: testDocumentID, Content: "正文", MetaData: map[string]any{"large": strings.Repeat("x", maxDocumentMetadataBytes)}}},
+		{{ID: testDocumentID, Content: testDocumentContent, MetaData: map[string]any{"bad": make(chan int)}}},
+		{{ID: testDocumentID, Content: testDocumentContent, MetaData: map[string]any{"large": strings.Repeat("x", maxDocumentMetadataBytes)}}},
 	} {
 		if _, err := prepareDocuments(strings.Repeat("a", 32), docs); err == nil {
 			t.Fatal("invalid document accepted")
