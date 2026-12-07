@@ -19,7 +19,7 @@ const ResourceVoice ResourceKind = "voice"
 // ResourceTool identifies an approved agent tool handler.
 const ResourceTool ResourceKind = "tool"
 
-// ResourceSkill identifies an installed agent skill.
+// ResourceSkill identifies an installed Agent skill or a device execution skill.
 const ResourceSkill ResourceKind = "skill"
 
 // ResourceKnowledgeBase identifies a retrieval knowledge base.
@@ -30,7 +30,7 @@ var resourceCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,63}$`)
 // Resource represents one catalog entry, not a published device configuration.
 // Reference is an adapter-owned lookup key, never a secret or credential.
 // For voice it identifies the provider voice; for tool, an approved handler;
-// for skill, an installed skill key; for knowledge_base, a retrieval index key.
+// for skill, an installed skill key or a device command reference; for knowledge_base, a retrieval index key.
 type Resource struct {
 	ID          int64        `json:"id"`
 	Kind        ResourceKind `json:"kind"`
@@ -65,6 +65,9 @@ func NewResource(id int64, kind ResourceKind, code, name, description, provider,
 		return Resource{}, ErrInvalidResource
 	}
 	if kind == ResourceVoice && provider == "" {
+		return Resource{}, ErrInvalidResource
+	}
+	if kind == ResourceSkill && provider == DeviceSkillProvider && !ValidDeviceSkillReference(reference) {
 		return Resource{}, ErrInvalidResource
 	}
 	return Resource{

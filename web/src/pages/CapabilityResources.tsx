@@ -20,7 +20,7 @@ const kinds = (Object.keys(kindLabels) as CapabilityResourceKind[]).filter((kind
   (kind) => ({ label: kindLabels[kind], value: kind }),
 );
 
-const providerLabels: Record<string, string> = { aliyun: '阿里云', volcengine: '火山引擎', tencent: '腾讯云', builtin: '内置 Tool', http: 'HTTP Tool' };
+const providerLabels: Record<string, string> = { aliyun: '阿里云', volcengine: '火山引擎', tencent: '腾讯云', builtin: '内置 Tool', http: 'HTTP Tool', device: '设备执行 Skill' };
 const referenceLabels: Record<string, string> = { get_current_time: '当前时间', get_weather: '天气查询', web_search: '网络搜索', storytelling: '故事讲述' };
 
 function defaultProvider(kind: CapabilityResourceKind): string {
@@ -118,7 +118,7 @@ const CapabilityResources: React.FC = () => {
         onFinish={async (values) => {
           const resourceKind = editing?.kind ?? values.kind;
           const data = { ...values, tool_config: resourceKind === 'tool' && values.provider === 'http' ? values.tool_config : '' };
-          if (resourceKind === 'skill') data.provider = '';
+          if (resourceKind === 'skill' && values.provider !== 'device') data.provider = '';
           if (resourceKind === 'knowledge_base') {
             data.provider = 'redis';
             if (knowledgeFile) {
@@ -157,6 +157,11 @@ const CapabilityResources: React.FC = () => {
         <ProFormDependency name={['kind']}>
           {({ kind: resourceKind }) => {
             const type = editing?.kind ?? resourceKind;
+            if (type === 'skill') {
+              return <ProFormSelect name="provider" label="Skill 类型"
+                options={[{ label: 'Agent Skill', value: '' }, { label: '设备执行 Skill', value: 'device' }]}
+                fieldProps={{ onChange: () => form.setFieldsValue({ reference: '' }) }} />;
+            }
             if (type !== 'tool') return null;
             const providers = ['builtin', 'http'];
             return <ProFormSelect name="provider" label="Tool 类型"
@@ -168,6 +173,13 @@ const CapabilityResources: React.FC = () => {
         <ProFormDependency name={['kind', 'provider']}>
           {({ kind: resourceKind, provider }) => {
             const type = editing?.kind ?? resourceKind;
+            if (type === 'skill' && provider === 'device') {
+              return <ProFormText name="reference" label="设备指令引用"
+                fieldProps={{ maxLength: 75, placeholder: 'expression:happy 或 action:wave' }}
+                tooltip="填写固件支持的动作或表情编码；应用配置只代表授权，实际执行仍需设备声明支持。"
+                rules={[{ required: true, message: '请输入设备指令引用' },
+                  { pattern: /^(action|expression):[a-z0-9][a-z0-9_-]{0,63}$/, message: '格式为 action:编码 或 expression:编码' }]} />;
+            }
             if (type === 'tool' || type === 'skill') {
               const choices = type === 'skill' ? runtimeOptions?.skills ?? [] :
                 (runtimeOptions?.tools ?? []).filter((item) => item.provider === (provider || 'builtin'));

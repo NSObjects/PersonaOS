@@ -57,7 +57,7 @@ func resolveDemoSkills(resources []domain.Resource) demoSkillBackend {
 	backend := demoSkillBackend{}
 	seen := make(map[string]bool)
 	for _, resource := range resources {
-		if !resource.Enabled || resource.Kind != domain.ResourceSkill || seen[resource.Reference] {
+		if !resource.Enabled || resource.Kind != domain.ResourceSkill || resource.Provider == domain.DeviceSkillProvider || seen[resource.Reference] {
 			continue
 		}
 		if resource.Reference == storytellingSkillName {
