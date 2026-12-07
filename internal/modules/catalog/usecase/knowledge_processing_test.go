@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 )
 
 func TestProcessKnowledgeText(t *testing.T) {
@@ -19,7 +21,7 @@ func TestProcessKnowledgeText(t *testing.T) {
 	}
 	seen := make(map[string]bool)
 	for i, doc := range docs {
-		if seen[doc.ID] || !utf8.ValidString(doc.Content) || utf8.RuneCountInString(doc.Content) > knowledgeChunkRunes {
+		if seen[doc.ID] || !utf8.ValidString(doc.Content) || utf8.RuneCountInString(doc.Content) > knowledgeprocessing.DefaultChunkRunes {
 			t.Fatalf("invalid chunk %d: %s", i, doc.ID)
 		}
 		seen[doc.ID] = true
