@@ -6,14 +6,19 @@ import (
 	"time"
 )
 
+const (
+	testHappyExpression        = "expression:happy"
+	testInvalidDeviceReference = "system:reboot"
+)
+
 func TestDeviceSkillReferences(t *testing.T) {
-	for _, reference := range []string{"action:221", "expression:happy", "expression:310"} {
+	for _, reference := range []string{"action:221", testHappyExpression, "expression:310"} {
 		resource, err := NewResource(1, ResourceSkill, "demo_skill", "Demo", "", DeviceSkillProvider, reference, true, time.Time{}, time.Time{})
 		if err != nil || resource.Reference != reference {
 			t.Fatalf("reference %q: got %+v, %v; want valid resource", reference, resource, err)
 		}
 	}
-	for _, reference := range []string{"storytelling", "action:", "action:../../wave", "expression:happy extra", "system:reboot", "action:WAVE"} {
+	for _, reference := range []string{"storytelling", "action:", "action:../../wave", "expression:happy extra", testInvalidDeviceReference, "action:WAVE"} {
 		_, err := NewResource(1, ResourceSkill, "demo_skill", "Demo", "", DeviceSkillProvider, reference, true, time.Time{}, time.Time{})
 		if !errors.Is(err, ErrInvalidResource) {
 			t.Fatalf("reference %q: got %v, want invalid resource", reference, err)
@@ -24,7 +29,7 @@ func TestDeviceSkillReferences(t *testing.T) {
 func TestAuthorizedDeviceSkillsRequirePublishedSelectionAndHardware(t *testing.T) {
 	in := publishFixture(t)
 	in.Skills[0].Provider = DeviceSkillProvider
-	in.Skills[0].Reference = "expression:happy"
+	in.Skills[0].Reference = testHappyExpression
 	published, err := NewPublishedDeviceConfig(in)
 	if err != nil {
 		t.Fatal(err)
@@ -34,13 +39,13 @@ func TestAuthorizedDeviceSkillsRequirePublishedSelectionAndHardware(t *testing.T
 			t.Fatalf("hardware %v: got %v, want no commands", supported, got)
 		}
 	}
-	supported := []string{"expression:happy", "action:221"}
+	supported := []string{testHappyExpression, "action:221"}
 	got := published.AuthorizedDeviceSkills(supported)
 	if len(got) != 1 || got[0].ID != in.Skills[0].ID {
 		t.Fatalf("authorized = %v, want only the applied expression", got)
 	}
 	got[0].Reference = "expression:sad"
-	if published.Skills[0].Reference != "expression:happy" {
+	if published.Skills[0].Reference != testHappyExpression {
 		t.Fatal("authorization result mutated the applied snapshot")
 	}
 	published.Capabilities.SkillIDs = nil
@@ -55,10 +60,10 @@ func TestDeviceSkillDoesNotAuthorizeOtherResourceKinds(t *testing.T) {
 		{ID: 1, Kind: ResourceSkill, Provider: DeviceSkillProvider, Reference: reference},
 		{ID: 1, Kind: ResourceTool, Provider: DeviceSkillProvider, Reference: reference, Enabled: true},
 		{ID: 1, Kind: ResourceSkill, Reference: reference, Enabled: true},
-		{ID: 1, Kind: ResourceSkill, Provider: DeviceSkillProvider, Reference: "system:reboot", Enabled: true},
+		{ID: 1, Kind: ResourceSkill, Provider: DeviceSkillProvider, Reference: testInvalidDeviceReference, Enabled: true},
 	} {
 		published := PublishedDeviceConfig{Capabilities: DeviceTypeCapabilities{SkillIDs: []int64{1}}, Skills: []Resource{resource}}
-		if got := published.AuthorizedDeviceSkills([]string{reference, "system:reboot"}); len(got) != 0 {
+		if got := published.AuthorizedDeviceSkills([]string{reference, testInvalidDeviceReference}); len(got) != 0 {
 			t.Fatalf("unexpected authorization: %v", got)
 		}
 	}

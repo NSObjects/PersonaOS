@@ -126,9 +126,9 @@ type deviceCaptureSession struct {
 	turns        xiaozhi.Turns
 	// writeMu serializes all websocket writes so events, audio frames and
 	// close frames never interleave on the device socket.
-	writeMu      sync.Mutex
-	workers      sync.WaitGroup
-	slots        chan struct{}
+	writeMu sync.Mutex
+	workers sync.WaitGroup
+	slots   chan struct{}
 	// active and realtimeEnabled are owned by the socket reader.
 	active          *captureInput
 	realtimeEnabled bool
