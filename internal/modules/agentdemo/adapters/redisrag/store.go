@@ -126,24 +126,9 @@ func (s *Store) Retrieve(ctx context.Context, versions []string, query string) (
 	if len(versions) > maxCorpora || strings.TrimSpace(query) == "" || len(query) > 2000 {
 		return nil, fmt.Errorf("invalid knowledge retrieval request")
 	}
-	keys := make([]string, 0, len(versions))
-	for _, version := range versions {
-		if !versionPattern.MatchString(version) {
-			return nil, fmt.Errorf("invalid knowledge version")
-		}
-		keys = append(keys, manifestPrefix+version)
-	}
-	values, err := s.client.MGet(ctx, keys...).Result()
+	generations, err := s.resolveGenerations(ctx, versions)
 	if err != nil {
-		return nil, fmt.Errorf("resolve knowledge versions: %w", err)
-	}
-	generations := make([]string, 0, len(values))
-	for _, value := range values {
-		generation, ok := value.(string)
-		if !ok || !generationPattern.MatchString(generation) {
-			return nil, fmt.Errorf("knowledge version not indexed")
-		}
-		generations = append(generations, generation)
+		return nil, err
 	}
 	filter := "@" + corpusField + ":{" + strings.Join(generations, "|") + "}"
 	return s.retriever.Retrieve(ctx, query, redisretriever.WithFilterQuery(filter))

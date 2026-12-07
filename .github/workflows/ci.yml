@@ -26,6 +26,7 @@ jobs:
       memory: ${{ steps.scope.outputs.memory }}
       device: ${{ steps.scope.outputs.device }}
       access: ${{ steps.scope.outputs.access }}
+      rag: ${{ steps.scope.outputs.rag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,6 +60,7 @@ jobs:
           affected '^web/|^\.github/workflows/ci\.yml$' web
           affected '^internal/|^configs/|^go\.(mod|sum)$|^main\.go$|^docker|^compose|^\.github/workflows/ci\.yml$' mysql
           affected '^internal/modules/catalog/|^internal/platform/|^go\.(mod|sum)$' catalog
+          affected '^internal/modules/agentdemo/adapters/redisrag/|^go\.(mod|sum)$' rag
           affected '^internal/modules/agentdemo/adapters/mysql/|^internal/platform/|^go\.(mod|sum)$' memory
           affected '^internal/modules/device/|^internal/platform/|^go\.(mod|sum)$|^\.github/workflows/ci\.yml$' device
           affected '^internal/modules/access/|^internal/boot/|^internal/platform/|^go\.(mod|sum)$|^\.github/workflows/ci\.yml$' access
@@ -118,7 +120,8 @@ jobs:
           args: --timeout=5m --new-from-rev=HEAD^
 
   redis-rag:
-    if: github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: needs.changes.outputs.rag == 'true'
     name: Redis 8 vector knowledge
     runs-on: ubuntu-latest
     timeout-minutes: 10
