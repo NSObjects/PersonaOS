@@ -21,13 +21,26 @@ const (
 
 func socketSkillConfig(deviceTypeID int64) catalog.PublishedDeviceConfig {
 	return catalog.PublishedDeviceConfig{
-		Version: 1, DeviceType: catalog.DeviceType{ID: deviceTypeID},
+		Version:      1,
+		DeviceType:   catalog.DeviceType{ID: deviceTypeID},
 		Capabilities: catalog.DeviceTypeCapabilities{SkillIDs: []int64{1, 2}},
 		Skills: []catalog.Resource{
-			{ID: 1, Kind: catalog.ResourceSkill, Provider: catalog.DeviceSkillProvider, Enabled: true,
-				Reference: socketMotionRef, Name: "前进", ToolConfig: `{"tool":"self.otto.action","arguments":{"action":"walk","direction":1}}`},
-			{ID: 2, Kind: catalog.ResourceSkill, Provider: catalog.DeviceSkillProvider, Enabled: true,
-				Reference: "expression:happy"},
+			{
+				ID:         1,
+				Kind:       catalog.ResourceSkill,
+				Provider:   catalog.DeviceSkillProvider,
+				Enabled:    true,
+				Reference:  socketMotionRef,
+				Name:       "前进",
+				ToolConfig: `{"tool":"self.otto.action","arguments":{"action":"walk","direction":1}}`,
+			},
+			{
+				ID:        2,
+				Kind:      catalog.ResourceSkill,
+				Provider:  catalog.DeviceSkillProvider,
+				Enabled:   true,
+				Reference: "expression:happy",
+			},
 		},
 	}
 }
