@@ -14,7 +14,7 @@ const firmwareHello = `{"type":"hello","version":1,"transport":"websocket","feat
 
 func TestFirmwareHello(t *testing.T) {
 	msg, err := ParseHello([]byte(firmwareHello))
-	if err != nil || msg.Audio.FrameDuration != 60 {
+	if err != nil || msg.Audio.FrameDuration != 60 || msg.Features == nil || !msg.Features.MCP {
 		t.Fatalf("hello = %+v, %v", msg, err)
 	}
 	for _, input := range []string{

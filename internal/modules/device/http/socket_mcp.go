@@ -34,7 +34,6 @@ func (s *deviceCaptureSession) handleMCP(data []byte) bool {
 	if err != nil {
 		return false
 	}
-	wasReady := s.mcpReady
 	requests, err := s.mcp.Advance(reply, time.Now())
 	if err != nil {
 		log.Debug().Err(err).Int64("device_id", s.deviceID).Msg("MCP discovery unavailable")
@@ -45,7 +44,7 @@ func (s *deviceCaptureSession) handleMCP(data []byte) bool {
 			return false
 		}
 	}
-	if !wasReady {
+	if !s.mcpReady {
 		if tools, ready := s.mcp.Tools(); ready {
 			s.mcpReady = true
 			log.Info().Int64("device_id", s.deviceID).Int("tools", len(tools)).Msg("MCP directory discovered")

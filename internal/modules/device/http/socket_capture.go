@@ -190,6 +190,10 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 	if err != nil {
 		return false
 	}
+	return s.handleControl(ctx, control)
+}
+
+func (s *deviceCaptureSession) handleControl(ctx context.Context, control xiaozhi.Control) bool {
 	switch control.Action {
 	case xiaozhi.ListenStart:
 		if control.Mode == xiaozhi.ModeRealtime {
