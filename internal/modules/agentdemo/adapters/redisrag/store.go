@@ -56,7 +56,8 @@ func New(ctx context.Context, client *redis.Client, embedder embedding.Embedder)
 	}
 	search, err := redisretriever.NewRetriever(ctx, &redisretriever.RetrieverConfig{
 		Client: client, Index: indexName, VectorField: vectorField,
-		TopK: topK, ReturnFields: []string{contentField, corpusField}, Embedding: embedder,
+		TopK: topK, ReturnFields: []string{contentField, corpusField, documentIDField, metadataField},
+		DocumentConverter: decodeDocument, Embedding: embedder,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initialize Eino Redis retriever: %w", err)
@@ -86,11 +87,26 @@ func (s *Store) EnsureIndex(ctx context.Context) error {
 	return nil
 }
 
-// IngestText indexes an immutable corpus version. A manifest is published only
-// after successful indexing; incomplete generations cannot be retrieved.
+// IngestText preserves the original text ingestion entry point.
 func (s *Store) IngestText(ctx context.Context, version, text string) error {
+	docs, err := splitText("text", text)
+	if err != nil {
+		return err
+	}
+	return s.IngestDocuments(ctx, version, docs)
+}
+
+// IngestDocuments accepts documents produced by Eino loaders or transformers.
+// The adapter owns the storage IDs and authorization metadata. A manifest is
+// published only after the complete batch has been indexed.
+func (s *Store) IngestDocuments(ctx context.Context, version string, docs []*schema.Document) error {
 	if !versionPattern.MatchString(version) {
 		return fmt.Errorf("invalid knowledge version")
+	}
+	generation := strings.ReplaceAll(uuid.NewString(), "-", "")
+	prepared, err := prepareDocuments(generation, docs)
+	if err != nil {
+		return err
 	}
 	exists, err := s.client.Exists(ctx, manifestPrefix+version).Result()
 	if err != nil {
@@ -99,12 +115,7 @@ func (s *Store) IngestText(ctx context.Context, version, text string) error {
 	if exists != 0 {
 		return fmt.Errorf("knowledge version already exists; use a new version")
 	}
-	generation := strings.ReplaceAll(uuid.NewString(), "-", "")
-	docs, err := splitText(generation, text)
-	if err != nil {
-		return err
-	}
-	if _, err := s.indexer.Store(ctx, docs); err != nil {
+	if _, err := s.indexer.Store(ctx, prepared); err != nil {
 		return fmt.Errorf("index knowledge documents: %w", err)
 	}
 	published, err := s.client.SetNX(ctx, manifestPrefix+version, generation, 0).Result()
