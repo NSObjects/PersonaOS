@@ -67,11 +67,12 @@ type AudioParams struct {
 
 // Hello is the shared initial message; unknown optional capabilities are tolerated.
 type Hello struct {
-	Type      string      `json:"type"`
-	Version   int         `json:"version,omitempty"`
-	Transport string      `json:"transport"`
-	SessionID string      `json:"session_id,omitempty"`
-	Audio     AudioParams `json:"audio_params"`
+	Type         string      `json:"type"`
+	Version      int         `json:"version,omitempty"`
+	Transport    string      `json:"transport"`
+	SessionID    string      `json:"session_id,omitempty"`
+	Audio        AudioParams `json:"audio_params"`
+	DeviceSkills []string    `json:"device_skills,omitempty"`
 }
 
 // ParseHello validates the pinned firmware's v1, mono 16kHz, 60ms uplink.
@@ -85,6 +86,9 @@ func ParseHello(data []byte) (Hello, error) {
 	}
 	if msg.Type != "hello" || msg.Transport != Transport || msg.SessionID != "" ||
 		msg.Audio != (AudioParams{Format: Encoding, SampleRate: InputRate, Channels: 1, FrameDuration: FrameDuration}) {
+		return Hello{}, ErrInvalidHello
+	}
+	if !validDeviceSkills(msg.DeviceSkills) {
 		return Hello{}, ErrInvalidHello
 	}
 	return msg, nil

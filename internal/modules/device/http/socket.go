@@ -120,8 +120,8 @@ func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instanc
 }
 
 func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials) {
-	sessionID := negotiate(conn)
-	if sessionID == "" {
+	hello := negotiate(conn)
+	if hello.SessionID == "" {
 		return
 	}
 	if h.recognize == nil {
@@ -129,9 +129,10 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 		return
 	}
 	session := deviceCaptureSession{
-		conn: conn, sessionID: sessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
+		conn: conn, sessionID: hello.SessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
+		supportedSkills: hello.DeviceSkills,
 		recognize: h.recognize, reply: h.reply, traces: &h.traces,
-		conversation: agent.NewDeviceConversation(sessionID, device.DeviceTypeID),
+		conversation: agent.NewDeviceConversation(hello.SessionID, device.DeviceTypeID),
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)
 		},
@@ -156,30 +157,33 @@ func closeSocket(conn *websocket.Conn) {
 	}
 }
 
-func negotiate(conn *websocket.Conn) string {
+func negotiate(conn *websocket.Conn) xiaozhi.Hello {
 	conn.SetReadLimit(xiaozhi.MaxHelloBytes)
 	if err := conn.SetReadDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return ""
+		return xiaozhi.Hello{}
 	}
 	kind, data, err := conn.ReadMessage()
 	if err != nil {
-		return ""
+		return xiaozhi.Hello{}
 	}
-	if _, err := xiaozhi.ParseHello(data); kind != websocket.TextMessage || err != nil {
+	hello, err := xiaozhi.ParseHello(data)
+	if kind != websocket.TextMessage || err != nil {
 		closeDeviceSocket(conn, websocket.ClosePolicyViolation, "invalid device hello")
-		return ""
+		return xiaozhi.Hello{}
 	}
 	reply, err := xiaozhi.ServerHello(uuid.NewString(), xiaozhi.PlaybackRate, xiaozhi.PlaybackFrameDuration)
 	if err != nil {
-		return ""
+		return xiaozhi.Hello{}
 	}
 	if err := conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return ""
+		return xiaozhi.Hello{}
 	}
+	// Echo recognized capabilities, not the published authorization allowlist.
+	reply.DeviceSkills = hello.DeviceSkills
 	if err := conn.WriteJSON(reply); err != nil {
-		return ""
+		return xiaozhi.Hello{}
 	}
-	return reply.SessionID
+	return reply
 }
 
 func closeDeviceSocket(conn *websocket.Conn, code int, reason string) {

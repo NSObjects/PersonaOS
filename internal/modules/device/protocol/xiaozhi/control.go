@@ -14,6 +14,7 @@ const (
 	ListenStop
 	ListenDetect
 	Abort
+	SkillAcknowledged
 )
 
 // ListeningMode is the firmware's listen/start mode.
@@ -35,6 +36,7 @@ type Control struct {
 	Mode   ListeningMode
 	Text   string
 	Reason string
+	Ack    SkillAck
 }
 
 type wireControl struct {
@@ -44,6 +46,8 @@ type wireControl struct {
 	Mode      ListeningMode `json:"mode"`
 	Text      string        `json:"text"`
 	Reason    string        `json:"reason"`
+	Turn      uint64        `json:"turn"`
+	CommandID uint32        `json:"command_id"`
 }
 
 // ParseControl validates a firmware text message after hello negotiation.
@@ -61,6 +65,12 @@ func ParseControl(data []byte, sessionID string) (Control, error) {
 		return Control{Action: Abort, Reason: msg.Reason}, nil
 	case "listen":
 		return parseListen(msg)
+	case skillMessage:
+		ack := SkillAck{Turn: msg.Turn, CommandID: msg.CommandID, Status: SkillStatus(msg.State)}
+		if !ack.valid() {
+			return Control{}, ErrInvalidControl
+		}
+		return Control{Action: SkillAcknowledged, Ack: ack}, nil
 	default:
 		return Control{}, ErrInvalidControl
 	}

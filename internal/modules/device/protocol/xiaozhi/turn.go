@@ -12,12 +12,14 @@ var ErrTurnUnavailable = errors.New("device turn unavailable")
 // Turn is a connection-local execution lease, not an administrator session.
 // Its context is canceled before the lease is released on abort or disconnect.
 type Turn struct {
-	number uint64
-	ctx    context.Context
-	cancel context.CancelFunc
+	number     uint64
+	ctx        context.Context
+	cancel     context.CancelFunc
+	skillCount uint32
+	skills     [maxTurnSkills]SkillStatus
 }
 
-// Number is a server-side generation; it is not added to firmware messages.
+// Number is a connection-local generation, also used by device Skill messages.
 func (t *Turn) Number() uint64 { return t.number }
 
 // Context is used by downstream ASR, Agent and TTS work for this turn.

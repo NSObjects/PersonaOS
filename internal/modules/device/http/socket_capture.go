@@ -114,16 +114,17 @@ func (c *captureInput) sendPackets(ctx context.Context, mux *xiaozhi.Capture, se
 }
 
 type deviceCaptureSession struct {
-	conn         *websocket.Conn
-	sessionID    string
-	deviceID     int64
-	deviceTypeID int64
-	recognize    deviceRecognizer
-	reply        deviceReply
-	authorize    func(context.Context) error
-	traces       *deviceTraceStore
-	conversation *agent.DeviceConversation
-	turns        xiaozhi.Turns
+	conn            *websocket.Conn
+	sessionID       string
+	deviceID        int64
+	deviceTypeID    int64
+	supportedSkills []string
+	recognize       deviceRecognizer
+	reply           deviceReply
+	authorize       func(context.Context) error
+	traces          *deviceTraceStore
+	conversation    *agent.DeviceConversation
+	turns           xiaozhi.Turns
 	// writeMu serializes all websocket writes so events, audio frames and
 	// close frames never interleave on the device socket.
 	writeMu sync.Mutex
@@ -211,8 +212,19 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 	case xiaozhi.ListenDetect:
 		s.resetRealtime(false)
 		s.active = nil
+	case xiaozhi.SkillAcknowledged:
+		s.handleSkillAck(control.Ack)
 	}
 	return true
+}
+
+func (s *deviceCaptureSession) handleSkillAck(ack xiaozhi.SkillAck) {
+	if len(s.supportedSkills) == 0 || !s.turns.AcknowledgeSkill(ack) {
+		return
+	}
+	log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
+		Uint64("turn", ack.Turn).Uint32("command_id", ack.CommandID).
+		Str("status", string(ack.Status)).Msg("device skill acknowledged")
 }
 
 type recognizeTurn func(context.Context) (agent.SpeechRecognition, error)
