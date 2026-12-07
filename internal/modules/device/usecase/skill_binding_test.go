@@ -11,6 +11,7 @@ import (
 const (
 	testMotionRef    = "action:forward"
 	testEmotionRef   = "expression:happy"
+	testHappyEmotion = "happy"
 	testMotionTool   = "self.otto.action"
 	testMotionCfg    = `{"tool":"self.otto.action","arguments":{"action":"walk","direction":1,"steps":1}}`
 	testMotionSchema = `{"type":"object","properties":{"action":{"type":"string","default":"sit"},"direction":{"type":"integer","minimum":-1,"maximum":1,"default":1},"steps":{"type":"integer","minimum":1,"maximum":100,"default":3}}}`
@@ -33,13 +34,13 @@ func TestDeviceSkillBindingIntersectsCapabilities(t *testing.T) {
 	if got := ResolveDeviceSkillBindings(p, nil, nil); len(got) != 0 {
 		t.Fatalf("no hardware: %v", got)
 	}
-	got := ResolveDeviceSkillBindings(p, tools, []string{"happy"})
+	got := ResolveDeviceSkillBindings(p, tools, []string{testHappyEmotion})
 	action := got[testMotionRef]
-	if len(got) != 2 || action.Tool != testMotionTool || string(action.Arguments) != `{"action":"walk","direction":1,"steps":1}` || got[testEmotionRef].Emotion != "happy" {
+	if len(got) != 2 || action.Tool != testMotionTool || string(action.Arguments) != `{"action":"walk","direction":1,"steps":1}` || got[testEmotionRef].Emotion != testHappyEmotion {
 		t.Fatalf("bindings=%+v", got)
 	}
 	p.Capabilities.SkillIDs = []int64{2}
-	if got := ResolveDeviceSkillBindings(p, tools, []string{"happy"}); len(got) != 1 || got[testEmotionRef].Emotion == "" {
+	if got := ResolveDeviceSkillBindings(p, tools, []string{testHappyEmotion}); len(got) != 1 || got[testEmotionRef].Emotion == "" {
 		t.Fatalf("unselected action exposed: %v", got)
 	}
 }
