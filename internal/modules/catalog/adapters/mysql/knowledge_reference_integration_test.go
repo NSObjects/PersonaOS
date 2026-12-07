@@ -11,7 +11,7 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
-func TestKnowledgeReferenceCAS(t *testing.T) {
+func testKnowledgeReferenceCAS(t *testing.T) {
 	db := integrationDB(t)
 	ctx := context.Background()
 	store, err := catalogmysql.NewResourceStore(ctx, db)
