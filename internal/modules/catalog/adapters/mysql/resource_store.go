@@ -119,12 +119,25 @@ func (s *ResourceStore) Create(ctx context.Context, resource domain.Resource) (d
 
 // Update modifies mutable metadata, preserving kind and code.
 func (s *ResourceStore) Update(ctx context.Context, resource domain.Resource) (domain.Resource, error) {
+	return s.update(ctx, resource, nil)
+}
+
+// UpdateKnowledgeResource rejects stale metadata or replacement uploads when
+// another request has already changed the knowledge version.
+func (s *ResourceStore) UpdateKnowledgeResource(ctx context.Context, resource domain.Resource, expected string) (domain.Resource, error) {
+	return s.update(ctx, resource, &expected)
+}
+
+func (s *ResourceStore) update(ctx context.Context, resource domain.Resource, expected *string) (domain.Resource, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Resource{}, err
 	}
 	old, err := s.Find(ctx, resource.ID)
 	if err != nil {
 		return domain.Resource{}, err
+	}
+	if expected != nil && (old.Kind != domain.ResourceKnowledgeBase || old.Reference != *expected) {
+		return domain.Resource{}, apperr.NewConflict("knowledge version changed")
 	}
 	valid, err := domain.NewResource(old.ID, old.Kind, old.Code, resource.Name, resource.Description, resource.Provider, resource.Reference, resource.Enabled, old.CreatedAt, time.Now().UTC())
 	if err != nil {
@@ -134,15 +147,21 @@ func (s *ResourceStore) Update(ctx context.Context, resource domain.Resource) (d
 	if err != nil {
 		return domain.Resource{}, apperr.WrapBadRequest(err, "invalid tool configuration")
 	}
-	result := s.db.WithContext(ctx).Model(&resourceModel{}).Where("id = ?", valid.ID).
-		Updates(map[string]any{
-			nameColumn: valid.Name, descriptionColumn: valid.Description, "provider": valid.Provider,
-			"reference": valid.Reference, "tool_config": valid.ToolConfig, "enabled": valid.Enabled, updatedAtColumn: valid.UpdatedAt,
-		})
+	query := s.db.WithContext(ctx).Model(&resourceModel{}).Where("id = ?", valid.ID)
+	if expected != nil {
+		query = query.Where("kind = ? AND BINARY reference = ?", string(domain.ResourceKnowledgeBase), *expected)
+	}
+	result := query.Updates(map[string]any{
+		nameColumn: valid.Name, descriptionColumn: valid.Description, "provider": valid.Provider,
+		"reference": valid.Reference, "tool_config": valid.ToolConfig, "enabled": valid.Enabled, updatedAtColumn: valid.UpdatedAt,
+	})
 	if result.Error != nil {
 		return domain.Resource{}, inframysql.MapWriteError(result.Error, "resource update conflict", "update capability resource")
 	}
 	if result.RowsAffected == 0 {
+		if expected != nil {
+			return domain.Resource{}, apperr.NewConflict("knowledge version changed")
+		}
 		return domain.Resource{}, apperr.NewNotFound("capability resource")
 	}
 	return s.Find(ctx, valid.ID)
