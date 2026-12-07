@@ -39,7 +39,7 @@ func skillProbeCases() []skillProbeCase {
 		{name: "wave_silent", message: "不要说话，挥挥手。", allowed: all, want: []string{probeWave}, silent: true},
 		{name: "wave_greeting", message: "挥挥手跟我说你好。", allowed: all, want: []string{probeWave}, actionFirst: true, expressive: true},
 		{name: "expression_only", message: "显示开心的表情。", allowed: all, want: []string{probeHappy}, silent: true},
-		{name: "celebration", message: "显示开心表情，用开心的语气恭喜我过关。", allowed: all, want: []string{probeHappy}, actionFirst: true, expressive: true},
+		{name: "expression_and_speech", message: "显示开心表情，用开心的语气恭喜我过关。", allowed: all, want: []string{probeHappy}, actionFirst: true, expressive: true},
 		{name: "ordinary_question", message: "1+1等于几？", allowed: all, answer: "2"},
 		{name: "unsupported", message: "跳起来，如果不会就告诉我。", allowed: all},
 		{name: "no_hardware", message: "挥挥手，显示开心的表情。"},
