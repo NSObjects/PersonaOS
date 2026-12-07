@@ -6,6 +6,7 @@ require (
 	github.com/NSObjects/go-speech v0.0.0-20261204011312-b3a75374bf9b
 	github.com/casbin/casbin/v3 v3.11.0
 	github.com/cloudwego/eino v0.9.23
+	github.com/cloudwego/eino-ext/components/document/transformer/splitter/recursive v0.0.0-20250828061307-a19adf5c9b50
 	github.com/cloudwego/eino-ext/components/embedding/ark v0.1.2
 	github.com/cloudwego/eino-ext/components/indexer/redis v0.0.0-20260311025316-4c50dabf6b51
 	github.com/cloudwego/eino-ext/components/model/agenticopenai v0.2.6-0.20261125082806-48998f2f2934
