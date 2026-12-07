@@ -128,6 +128,12 @@ func (u *ResourceUsecase) Update(ctx context.Context, id int64, in ResourceInput
 	if strings.TrimSpace(in.Provider) == domain.Seed3CloneProvider {
 		return domain.Resource{}, apperr.NewBadRequest("use the clone voice workflow")
 	}
+	// Managed knowledge versions may only change through ingestion, never
+	// through a stale metadata form containing an older reference.
+	if existing.Kind == domain.ResourceKnowledgeBase && existing.Provider == knowledgeRedisProvider &&
+		strings.HasPrefix(existing.Reference, "kb-") && in.KnowledgeFilename == "" && in.KnowledgeText == "" {
+		in.Reference, in.Provider = existing.Reference, existing.Provider
+	}
 	in, source, err := u.prepareKnowledge(in, existing.Kind)
 	if err != nil {
 		return domain.Resource{}, err
@@ -143,7 +149,7 @@ func (u *ResourceUsecase) Update(ctx context.Context, id int64, in ResourceInput
 	if err := u.indexKnowledge(ctx, source); err != nil {
 		return domain.Resource{}, err
 	}
-	updated, err := u.store.Update(ctx, value)
+	updated, err := u.updateResource(ctx, existing, value)
 	if err != nil {
 		return domain.Resource{}, fmt.Errorf("update resource: %w", err)
 	}
