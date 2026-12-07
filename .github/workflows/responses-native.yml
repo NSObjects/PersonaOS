@@ -29,9 +29,7 @@ jobs:
           ACTION_PROBE_BASELINE: ${{ inputs.baseline }}
         run: |
           if [ "$ACTION_PROBE_BASELINE" = "true" ]; then
-            go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses -run '^TestNativeDeviceActionComposition
-
+            go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses -run '^TestNativeDeviceActionComposition$'
           else
-            go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses -run '^(TestNativeResponses|TestNativeDeviceActionRouting|TestProbeBatchValidation)
-
+            go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses -run '^(TestNativeResponses|TestNativeDeviceActionRouting|TestProbeBatchValidation)$'
           fi
