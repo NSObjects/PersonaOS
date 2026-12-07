@@ -65,13 +65,19 @@ type AudioParams struct {
 	FrameDuration int    `json:"frame_duration"`
 }
 
+// HelloFeatures holds advertised native firmware capabilities.
+type HelloFeatures struct {
+	MCP bool `json:"mcp"`
+}
+
 // Hello is the shared initial message; unknown optional capabilities are tolerated.
 type Hello struct {
-	Type      string      `json:"type"`
-	Version   int         `json:"version,omitempty"`
-	Transport string      `json:"transport"`
-	SessionID string      `json:"session_id,omitempty"`
-	Audio     AudioParams `json:"audio_params"`
+	Type      string         `json:"type"`
+	Version   int            `json:"version,omitempty"`
+	Transport string         `json:"transport"`
+	SessionID string         `json:"session_id,omitempty"`
+	Audio     AudioParams    `json:"audio_params"`
+	Features  *HelloFeatures `json:"features,omitempty"`
 }
 
 // ParseHello validates the pinned firmware's v1, mono 16kHz, 60ms uplink.

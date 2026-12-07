@@ -124,6 +124,10 @@ type deviceCaptureSession struct {
 	traces       *deviceTraceStore
 	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
+	// Discovery is owned exclusively by the connection reader.
+	mcpEnabled bool
+	mcp        *xiaozhi.MCPDiscovery
+	mcpReady   bool
 	// writeMu serializes all websocket writes so events, audio frames and
 	// close frames never interleave on the device socket.
 	writeMu sync.Mutex
@@ -143,6 +147,9 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 	}()
 	s.slots = make(chan struct{}, maxCaptureWorkers)
 	s.realtime.slots = make(chan struct{}, maxCaptureWorkers)
+	if s.mcpEnabled && !s.startMCP() {
+		return
+	}
 	for {
 		if err := s.conn.SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout)); err != nil {
 			return
@@ -160,6 +167,9 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 
 func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte) bool {
 	if kind == websocket.BinaryMessage {
+		if len(data) > xiaozhi.MaxHelloBytes {
+			return false
+		}
 		if s.realtimeEnabled {
 			s.captureRealtime(ctx, data)
 			return true
@@ -173,10 +183,17 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 	if kind != websocket.TextMessage {
 		return false
 	}
+	if s.mcp != nil && isMCPMessage(data) {
+		return s.handleMCP(data)
+	}
 	control, err := xiaozhi.ParseControl(data, s.sessionID)
 	if err != nil {
 		return false
 	}
+	return s.handleControl(ctx, control)
+}
+
+func (s *deviceCaptureSession) handleControl(ctx context.Context, control xiaozhi.Control) bool {
 	switch control.Action {
 	case xiaozhi.ListenStart:
 		if control.Mode == xiaozhi.ModeRealtime {
