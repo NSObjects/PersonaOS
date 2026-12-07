@@ -69,7 +69,7 @@ func TestDeviceSkillDispatchBeforeVoiceWithoutACK(t *testing.T) {
 	for turn := range 2 {
 		sendTestUtterance(t, conn, sid)
 		assertReplyEvent(t, conn, sid, sttMessage, "")
-		request := readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20 + turn))
+		request := readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20+turn))
 		if request.Payload.Params.Name != socketMotionTool ||
 			string(request.Payload.Params.Arguments) != `{"action":"walk","direction":1}` {
 			t.Fatalf("unexpected action request: %+v", request)
