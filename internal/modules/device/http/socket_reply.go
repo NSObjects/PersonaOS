@@ -319,7 +319,9 @@ func (s *deviceCaptureSession) failReply(turn *xiaozhi.Turn, cause error) {
 	// plays out already queued audio, returns to listening and keeps the
 	// connection, so the next wake word continues the same conversation.
 	// Only authorization failures tear down the connection via complete.
-	if err := s.turns.Emit(turn, func() error {
+	// Release the generation atomically with the terminal event, just as on
+	// successful delivery: the client can start again immediately after stop.
+	if err := s.turns.FinishWith(turn, func() error {
 		return s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
 	}); err != nil {
 		log.Debug().Err(err).Msg("fail device turn")
