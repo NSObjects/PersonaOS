@@ -129,3 +129,18 @@ func TestMCPActionsBoundPendingAndExpire(t *testing.T) {
 		t.Fatal("expired ID was reused")
 	}
 }
+
+func TestMCPActionsDrainMarksOutstandingUnknown(t *testing.T) {
+	var actions MCPActions
+	var turns Turns
+	t.Cleanup(turns.Close)
+	turn := beginActionTurn(t, &turns)
+	sent := trackTestAction(t, &actions, &turns, turn, time.Now())
+	receipts := actions.Drain()
+	if len(receipts) != 1 || receipts[0].ID != sent.ID || receipts[0].Turn != sent.Turn || receipts[0].Status != MCPActionUnknown {
+		t.Fatalf("drained receipts=%+v", receipts)
+	}
+	if len(actions.Drain()) != 0 {
+		t.Fatal("drained action remained pending")
+	}
+}
