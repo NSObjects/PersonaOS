@@ -13,6 +13,17 @@ const maxManifestGenerations = 4096
 // decodeManifest accepts the legacy single generation as well as a composite
 // manifest. Only validated generation IDs can enter a Redis Search filter.
 func decodeManifest(value string) ([]string, error) {
+	if strings.HasPrefix(value, "{") {
+		manifest, err := decodeSourceManifest(value)
+		if err != nil {
+			return nil, err
+		}
+		generations := make([]string, 0, len(manifest.Sources))
+		for _, source := range manifest.Sources {
+			generations = append(generations, source.Generation)
+		}
+		return generations, nil
+	}
 	if len(value) > maxManifestGenerations*33 {
 		return nil, fmt.Errorf("knowledge manifest too large")
 	}
