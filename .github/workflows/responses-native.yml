@@ -18,7 +18,7 @@ jobs:
           cache: true
       - name: Verify locked adapter dependencies
         run: go mod verify
-      - name: Native Responses Generate and streamed ADK tool loop
+      - name: Native Responses and streamed ADK device action experiments
         env:
           DEEPSEEK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
-        run: go test -tags=responses_live -count=1 -v -timeout=3m ./tests/responses
+        run: go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses
