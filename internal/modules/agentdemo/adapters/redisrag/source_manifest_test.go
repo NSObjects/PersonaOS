@@ -19,8 +19,9 @@ func sourceFixture(name string) domain.KnowledgeSourceRevision {
 }
 
 func TestSourceRevisionKeys(t *testing.T) {
+	const version = "new-version"
 	first, second := sourceFixture("manual.md"), sourceFixture("notes.txt")
-	keys, err := sourceRevisionKeys("new-version", []domain.KnowledgeSourceRevision{first, second})
+	keys, err := sourceRevisionKeys(version, []domain.KnowledgeSourceRevision{first, second})
 	if err != nil || len(keys) != 2 || keys[0] != manifestPrefix+first.Revision {
 		t.Fatalf("keys=%v err=%v", keys, err)
 	}
@@ -28,9 +29,9 @@ func TestSourceRevisionKeys(t *testing.T) {
 		nil,
 		{first, first},
 		{{SourceID: first.SourceID, Revision: first.Revision, Name: first.Name}},
-		{{SourceID: first.SourceID, Revision: "new-version", Name: first.Name, ContentSHA256: first.ContentSHA256}},
+		{{SourceID: first.SourceID, Revision: version, Name: first.Name, ContentSHA256: first.ContentSHA256}},
 	} {
-		if _, err := sourceRevisionKeys("new-version", sources); err == nil {
+		if _, err := sourceRevisionKeys(version, sources); err == nil {
 			t.Fatal("invalid source membership accepted")
 		}
 	}
