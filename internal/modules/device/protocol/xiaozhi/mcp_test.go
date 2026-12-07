@@ -86,8 +86,12 @@ func TestNativeMCPDiscovery(t *testing.T) {
 	if err != nil || len(page.Tools) != 1 || page.Tools[0].Name != mcpTestActionTool || page.NextCursor != "self.otto.stop" {
 		t.Fatalf("page=%+v err=%v", page, err)
 	}
-	for _, result := range []string{`{}`, `{"tools":null}`, `{"tools":[{"name":"x","inputSchema":[]}]}`,
-		`{"tools":[{"name":"x","inputSchema":{}},{"name":"x","inputSchema":{}}]}`} {
+	for _, result := range []string{
+		`{}`,
+		`{"tools":null}`,
+		`{"tools":[{"name":"x","inputSchema":[]}]}`,
+		`{"tools":[{"name":"x","inputSchema":{}},{"name":"x","inputSchema":{}}]}`,
+	} {
 		reply := MCPResponse{Result: json.RawMessage(result)}
 		if _, err := reply.ToolPage(); err == nil {
 			t.Fatalf("invalid directory accepted: %s", result)

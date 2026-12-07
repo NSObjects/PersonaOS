@@ -13,8 +13,8 @@ const MaxMCPBytes = 16 * 1024
 
 const (
 	mcpMessageType = "mcp"
-	mcpJSONRPC      = "2.0"
-	mcpLegacy       = "2024-11-05"
+	mcpJSONRPC     = "2.0"
+	mcpLegacy      = "2024-11-05"
 )
 
 // ErrInvalidMCP identifies invalid or mismatched native MCP messages.
