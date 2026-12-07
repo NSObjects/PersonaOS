@@ -32,6 +32,10 @@ type realtimeInput struct {
 	slots    chan struct{}
 	empty    int
 	playback atomic.Pointer[realtimePlayback]
+	// vadGated counts VAD speech events suppressed by the echo window. It is
+	// reported once per capture so a quiet log still distinguishes "echo never
+	// tripped VAD" from "the gate kept suppressing it".
+	vadGated atomic.Int64
 }
 
 // The reply worker appends synthesized text while the ASR receiver compares
@@ -74,7 +78,112 @@ func (rt *realtimeInput) acceptSpeech(text string) bool {
 		return true
 	}
 	text = normalizePlaybackText(text)
-	return text != "" && !strings.Contains(p.text, text)
+	if text == "" {
+		return false
+	}
+	if strings.Contains(p.text, text) {
+		return false
+	}
+	// AEC on the firmware removes most speaker echo but leaks fragments that
+	// ASR misrecognizes with substitutions, insertions or deletions, so the
+	// exact substring match fails. Echo keeps the character order of what
+	// was just played: score the ordered common subsequence against the
+	// recent tail and reject speech that mostly follows it.
+	tail := playbackEchoTailRunes(p.text)
+	if orderedOverlap(text, tail) >= realtimeEchoOrderThreshold {
+		return false
+	}
+	return true
+}
+
+// realtimeEchoOrderThreshold is the ordered-overlap fraction above which
+// recognized speech is treated as leaked echo. Replaced characters drop out
+// of the common subsequence while the rest stay ordered, so echo variants
+// score around 0.8 while unrelated interjections score below 0.6.
+const realtimeEchoOrderThreshold = 0.75
+
+// orderedOverlap returns the fraction of want's runes that form a common
+// subsequence with source, in order. It tolerates substitutions, insertions
+// and deletions inside the match.
+func orderedOverlap(want, source string) float64 {
+	w := []rune(want)
+	s := []rune(source)
+	if len(w) == 0 {
+		return 0
+	}
+	prev := make([]int, len(s)+1)
+	cur := make([]int, len(s)+1)
+	for i := 1; i <= len(w); i++ {
+		for j := 1; j <= len(s); j++ {
+			cur[j] = prev[j-1]
+			if w[i-1] == s[j-1] {
+				cur[j]++
+			}
+			if prev[j] > cur[j] {
+				cur[j] = prev[j]
+			}
+			if cur[j-1] > cur[j] {
+				cur[j] = cur[j-1]
+			}
+		}
+		prev, cur = cur, prev
+	}
+	return float64(prev[len(s)]) / float64(len(w))
+}
+
+// playbackEchoTailRunes returns the most recently spoken part of the playback
+// text. Echo arrives while its source audio is playing or just finished, so
+// only the tail can contain it in order.
+func playbackEchoTailRunes(text string) string {
+	runes := []rune(text)
+	const tailRunes = 150
+	if len(runes) <= tailRunes {
+		return text
+	}
+	return string(runes[len(runes)-tailRunes:])
+}
+
+// playbackActive reports whether synthesized audio is playing or the echo
+// tail has not elapsed. VAD speech inside this window is more likely the
+// device speaker being picked up by its own microphone than a real user,
+// so reply interrupts must wait for confirmed non-echo text.
+func (rt *realtimeInput) playbackActive() bool {
+	p := rt.playback.Load()
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.until.IsZero() || time.Now().Before(p.until)
+}
+
+// playbackTextOverlap reports the normalized length of recognized speech and
+// the fraction of its runes that also occur in the playback text. Echo
+// misrecognitions keep a high overlap even when the exact substring match
+// fails, so this diagnostic separates "user paraphrasing playback" from "the
+// microphone heard the speaker".
+func (rt *realtimeInput) playbackTextOverlap(text string) (int, float64) {
+	runes := []rune(normalizePlaybackText(text))
+	p := rt.playback.Load()
+	if p == nil || len(runes) == 0 {
+		return len(runes), 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.text == "" {
+		return len(runes), 0
+	}
+	seen := make(map[rune]struct{}, len(p.text))
+	for _, r := range p.text {
+		seen[r] = struct{}{}
+	}
+	matched := 0
+	for _, r := range runes {
+		if _, ok := seen[r]; ok {
+			matched++
+		}
+	}
+	return len(runes), float64(matched) / float64(len(runes))
 }
 
 type realtimeCapture struct {
@@ -139,16 +248,32 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 	var firstSpeech, final, echo sync.Once
 	result, err := s.recognize(ctx, current.input.sendPages, agent.RecognitionSignals{
 		Accept: func(text string) bool {
+			runes, overlap := s.realtime.playbackTextOverlap(text)
 			if s.realtime.acceptSpeech(text) {
+				// Confirmed non-echo speech while a reply may still be audible:
+				// a real interjection. Interrupt now that text has ruled out
+				// the speaker echo that tripped VAD.
+				firstSpeech.Do(func() { s.interruptRealtimeReply(current, runes, overlap) })
 				return true
 			}
 			echo.Do(func() {
-				log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).Msg("realtime playback echo filtered")
+				log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
+					Int("runes", runes).Float64("playback_overlap", overlap).
+					Msg("realtime playback echo filtered")
 			})
 			return false
 		},
 		Speech: func() {
-			firstSpeech.Do(func() { s.interruptRealtimeReply(current) })
+			// Speaker echo trips VAD before ASR can reject it as playback
+			// text. Skip the interrupt while the reply is audible or within
+			// the echo tail; the once must stay unconsumed for real speech
+			// after the window. In-playback interjections still take effect
+			// through the recognized-text path instead of aborting audio.
+			if s.realtime.playbackActive() {
+				s.realtime.vadGated.Add(1)
+				return
+			}
+			firstSpeech.Do(func() { s.interruptRealtimeReply(current, 0, 0) })
 		},
 		Final: func() { final.Do(func() { close(current.input.final) }) },
 	})
@@ -158,12 +283,14 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 	s.finishRealtimeCapture(parent, current, result, err)
 }
 
-func (s *deviceCaptureSession) interruptRealtimeReply(current *realtimeCapture) {
+func (s *deviceCaptureSession) interruptRealtimeReply(current *realtimeCapture, runes int, overlap float64) {
 	rt := &s.realtime
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.current == current && s.turns.Abort() {
-		log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).Msg("realtime reply interrupted by speech")
+		log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
+			Int("recognized_runes", runes).Float64("playback_overlap", overlap).
+			Msg("realtime reply interrupted by speech")
 		if err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState}); err != nil {
 			log.Debug().Err(err).Msg("stop realtime device playback")
 			closeSocket(s.conn)
@@ -179,6 +306,10 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 		return
 	}
 	rt.current = nil
+	if gated := rt.vadGated.Swap(0); gated > 0 {
+		log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
+			Int64("vad_gated", gated).Msg("realtime echo VAD gated during playback")
+	}
 	switch {
 	case errors.Is(err, context.Canceled) || ctx.Err() != nil:
 		return

@@ -67,6 +67,61 @@ func TestRealtimeSpeechInterruptsPlaybackBeforeFinal(t *testing.T) {
 	}
 }
 
+func TestRealtimeVadDuringPlaybackDoesNotInterrupt(t *testing.T) {
+	interrupted := make(chan error, 1)
+	histories := make(chan []agent.Message, 2)
+	conn := deviceTestConn(t, vadEchoRealtime(), heldRealtimeReply(interrupted, histories))
+	sid := readFirmwareHello(t, conn)
+	sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeRealtime)
+	sendRealtimePacket(t, conn)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+
+	// The second packet fires only VAD speech while the reply is still
+	// audible: speaker echo is the likely cause, so the playback must keep
+	// going without an interrupt or an early tts/stop.
+	sendRealtimePacket(t, conn)
+	select {
+	case err := <-interrupted:
+		t.Fatalf("echo VAD interrupted playback: got %v, want no interrupt", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.ReadMessage(); err == nil {
+		t.Fatal("unexpected device event during echo-gated playback")
+	}
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// vadEchoRealtime completes the first capture normally; the second fires only
+// VAD speech without text, simulating the speaker echo a microphone picks up
+// while the device is still playing.
+func vadEchoRealtime() deviceRecognizer {
+	var captures atomic.Int32
+	return func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+		err := source(ctx, func(page []byte) error {
+			if !bytes.HasSuffix(page, []byte{0x18, 1, 2}) {
+				return nil
+			}
+			if captures.Add(1) == 2 {
+				signals.Speech()
+				return nil
+			}
+			if !signals.Accept(simulatedTranscript) {
+				return errors.New("realtime test speech was discarded")
+			}
+			signals.Final()
+			return nil
+		})
+		return agent.SpeechRecognition{Text: simulatedTranscript}, err
+	}
+}
+
 func delayedRealtimeFinal(allowFinal <-chan struct{}) deviceRecognizer {
 	var captures atomic.Int32
 	return func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
@@ -107,6 +162,11 @@ func TestRealtimePlaybackEchoFilter(t *testing.T) {
 		{"personaos", false},
 		{"停一下，我有问题", true},
 		{"今天天气怎么样", true},
+		// ASR misrecognizes leaked echo with substitutions, insertions or
+		// deletions: the exact substring fails but the recognized order still
+		// follows the recently played text, so the ordered overlap rejects it.
+		{"今天天很", false},
+		{"今天天汽很好", false},
 	} {
 		t.Run(tt.text, func(t *testing.T) {
 			if got := rt.acceptSpeech(tt.text); got != tt.want {
