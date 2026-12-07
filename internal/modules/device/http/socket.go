@@ -120,7 +120,7 @@ func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instanc
 }
 
 func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials) {
-	sessionID := negotiate(conn)
+	sessionID, supportsMCP := negotiate(conn)
 	if sessionID == "" {
 		return
 	}
@@ -135,6 +135,10 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)
 		},
+	}
+	session.mcpEnabled = supportsMCP
+	if supportsMCP {
+		conn.SetReadLimit(xiaozhi.MaxMCPBytes)
 	}
 	session.run(ctx)
 }
@@ -156,30 +160,31 @@ func closeSocket(conn *websocket.Conn) {
 	}
 }
 
-func negotiate(conn *websocket.Conn) string {
+func negotiate(conn *websocket.Conn) (string, bool) {
 	conn.SetReadLimit(xiaozhi.MaxHelloBytes)
 	if err := conn.SetReadDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return ""
+		return "", false
 	}
 	kind, data, err := conn.ReadMessage()
 	if err != nil {
-		return ""
+		return "", false
 	}
-	if _, err := xiaozhi.ParseHello(data); kind != websocket.TextMessage || err != nil {
+	hello, err := xiaozhi.ParseHello(data)
+	if kind != websocket.TextMessage || err != nil {
 		closeDeviceSocket(conn, websocket.ClosePolicyViolation, "invalid device hello")
-		return ""
+		return "", false
 	}
 	reply, err := xiaozhi.ServerHello(uuid.NewString(), xiaozhi.PlaybackRate, xiaozhi.PlaybackFrameDuration)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	if err := conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return ""
+		return "", false
 	}
 	if err := conn.WriteJSON(reply); err != nil {
-		return ""
+		return "", false
 	}
-	return reply.SessionID
+	return reply.SessionID, hello.Features != nil && hello.Features.MCP
 }
 
 func closeDeviceSocket(conn *websocket.Conn, code int, reason string) {
