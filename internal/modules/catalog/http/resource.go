@@ -33,6 +33,8 @@ func RegisterResources(group *echo.Group, h *ResourceHandler) {
 	group.GET("/capability-resources/:id/voice-clone/status", h.withProviders((*ResourceHandler).VoiceCloneStatus))
 	group.POST("/capability-resources/:id/voice-clone/enable", h.withProviders((*ResourceHandler).EnableVoiceClone))
 	group.GET("/capability-resources/:id", h.Find)
+	group.GET("/capability-resources/:id/knowledge-sources", h.withProviders((*ResourceHandler).KnowledgeSources))
+	group.POST("/capability-resources/:id/knowledge-sources", h.withProviders((*ResourceHandler).AppendKnowledgeSource))
 	group.GET("/capability-resources/:id/knowledge-status", h.withProviders((*ResourceHandler).KnowledgeStatus))
 	group.POST("/capability-resources/:id/knowledge-search", h.withProviders((*ResourceHandler).KnowledgeSearch))
 	group.PATCH("/capability-resources/:id", h.withProviders((*ResourceHandler).Update))
