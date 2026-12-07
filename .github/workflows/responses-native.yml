@@ -2,6 +2,11 @@ name: Native Responses integration (paid)
 
 on:
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Reproduce the original single-tool experiment instead of the routing candidate
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,4 +26,12 @@ jobs:
       - name: Native Responses and streamed ADK device action experiments
         env:
           DEEPSEEK_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
-        run: go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses
+          ACTION_PROBE_BASELINE: ${{ inputs.baseline }}
+        run: |
+          if [ "$ACTION_PROBE_BASELINE" = "true" ]; then
+            go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses -run '^TestNativeDeviceActionComposition
+
+          else
+            go test -tags=responses_live -count=1 -v -timeout=5m ./tests/responses -run '^(TestNativeResponses|TestNativeDeviceActionRouting|TestProbeBatchValidation)
+
+          fi
