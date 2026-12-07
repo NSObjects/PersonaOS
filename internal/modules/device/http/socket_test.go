@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,14 +102,20 @@ func verifyFirmwareHello(t *testing.T, conn *websocket.Conn) {
 
 func readFirmwareHello(t *testing.T, conn *websocket.Conn) string {
 	t.Helper()
+	return readFirmwareHelloWithSkills(t, conn, nil)
+}
+
+func readFirmwareHelloWithSkills(t *testing.T, conn *websocket.Conn, skills []string) string {
+	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	hello := xiaozhi.Hello{
-		Type:      "hello",
-		Version:   xiaozhi.Version,
-		Transport: xiaozhi.Transport,
-		Audio:     xiaozhi.AudioParams{Format: xiaozhi.Encoding, SampleRate: xiaozhi.InputRate, Channels: 1, FrameDuration: xiaozhi.FrameDuration},
+		Type:         "hello",
+		Version:      xiaozhi.Version,
+		Transport:    xiaozhi.Transport,
+		Audio:        xiaozhi.AudioParams{Format: xiaozhi.Encoding, SampleRate: xiaozhi.InputRate, Channels: 1, FrameDuration: xiaozhi.FrameDuration},
+		DeviceSkills: skills,
 	}
 	if err := conn.WriteJSON(hello); err != nil {
 		t.Fatal(err)
@@ -119,6 +126,9 @@ func readFirmwareHello(t *testing.T, conn *websocket.Conn) string {
 	}
 	if reply.SessionID == "" || reply.Transport != xiaozhi.Transport || reply.Audio.SampleRate != xiaozhi.PlaybackRate || reply.Audio.FrameDuration != xiaozhi.PlaybackFrameDuration {
 		t.Fatalf("invalid server hello: %+v", reply)
+	}
+	if !slices.Equal(reply.DeviceSkills, skills) {
+		t.Fatalf("negotiated device skills = %v, want %v", reply.DeviceSkills, skills)
 	}
 	return reply.SessionID
 }
