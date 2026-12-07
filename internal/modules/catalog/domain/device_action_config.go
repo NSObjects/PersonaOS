@@ -12,7 +12,7 @@ var deviceActionToolPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 // DeviceActionConfig pins an administrator-approved native MCP call to one
 // semantic Skill. No model output is interpolated into the method or arguments.
 type DeviceActionConfig struct {
-	Tool      string                    `json:"tool"`
+	Tool      string                     `json:"tool"`
 	Arguments map[string]json.RawMessage `json:"arguments"`
 }
 
