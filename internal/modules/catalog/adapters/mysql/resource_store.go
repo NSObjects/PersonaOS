@@ -152,9 +152,9 @@ func (s *ResourceStore) update(ctx context.Context, resource domain.Resource, ex
 		query = query.Where("kind = ? AND BINARY reference = ?", string(domain.ResourceKnowledgeBase), *expected)
 	}
 	result := query.Updates(map[string]any{
-			nameColumn: valid.Name, descriptionColumn: valid.Description, "provider": valid.Provider,
-			"reference": valid.Reference, "tool_config": valid.ToolConfig, "enabled": valid.Enabled, updatedAtColumn: valid.UpdatedAt,
-		})
+		nameColumn: valid.Name, descriptionColumn: valid.Description, "provider": valid.Provider,
+		"reference": valid.Reference, "tool_config": valid.ToolConfig, "enabled": valid.Enabled, updatedAtColumn: valid.UpdatedAt,
+	})
 	if result.Error != nil {
 		return domain.Resource{}, inframysql.MapWriteError(result.Error, "resource update conflict", "update capability resource")
 	}
