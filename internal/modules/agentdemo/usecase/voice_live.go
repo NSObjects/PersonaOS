@@ -58,7 +58,7 @@ func (u *VoiceUsecase) recognizeLiveOpus(ctx context.Context, input io.Reader, i
 	}
 	text, err := u.recognizeOpusSource(runCtx, cancel, format, recognitionOptions(u.recognizer), func(ctx context.Context, send func([]byte) error) error {
 		return sendLiveOgg(ctx, send, pages, first)
-	}, nil)
+	}, RecognitionSignals{})
 	var empty *asrNoSpeechError
 	if errors.As(err, &empty) {
 		empty.diagnostics.OggBytes = pages.total
@@ -163,7 +163,7 @@ type OpusPageSource func(ctx context.Context, send func([]byte) error) error
 
 // recognizeOpusSource is the common live ASR execution path. The transport
 // supplies container bytes and endpoint signals, not a provider stream.
-func (u *VoiceUsecase) recognizeOpusSource(ctx context.Context, cancel context.CancelFunc, format audio.Format, options asr.Options, source OpusPageSource, onFinal func()) (SpeechRecognition, error) {
+func (u *VoiceUsecase) recognizeOpusSource(ctx context.Context, cancel context.CancelFunc, format audio.Format, options asr.Options, source OpusPageSource, signals RecognitionSignals) (SpeechRecognition, error) {
 	detail := fmt.Sprintf("Ogg Opus; %dHz; %d channel(s)", format.SampleRate, format.Channels)
 	if caps, ok := u.recognizer.(asr.CapabilityProvider); ok {
 		detail = caps.Capabilities().Provider + "; " + detail
@@ -174,7 +174,7 @@ func (u *VoiceUsecase) recognizeOpusSource(ctx context.Context, cancel context.C
 			return err
 		}
 		return stream.CloseSend(ctx)
-	}, onFinal, true)
+	}, signals, true)
 	stage.finish(result.Text, err)
 	return result, err
 }

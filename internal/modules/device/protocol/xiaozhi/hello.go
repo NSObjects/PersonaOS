@@ -20,6 +20,13 @@ const (
 	MaxHelloBytes = 4096
 )
 
+const (
+	// DeviceIDHeader carries the hardware MAC on OTA and WebSocket requests.
+	DeviceIDHeader = "Device-Id"
+	// ClientIDHeader carries the UUID saved by the firmware.
+	ClientIDHeader = "Client-Id"
+)
+
 // ErrInvalidHello indicates malformed or incompatible audio negotiation.
 var ErrInvalidHello = errors.New("invalid xiaozhi hello")
 
@@ -35,12 +42,12 @@ type Credentials struct {
 
 // ParseCredentials validates the identity headers before WebSocket upgrade.
 func ParseCredentials(h http.Header) (Credentials, error) {
-	mac, err := domain.NormalizeMAC(h.Get("Device-Id"))
+	mac, err := domain.NormalizeMAC(h.Get(DeviceIDHeader))
 	if err != nil {
 		return Credentials{}, domain.ErrUnauthorized
 	}
 	parts := strings.Fields(h.Get("Authorization"))
-	client := strings.TrimSpace(h.Get("Client-Id"))
+	client := strings.TrimSpace(h.Get(ClientIDHeader))
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || len(parts[1]) != 43 || client == "" || len(client) > 128 {
 		return Credentials{}, domain.ErrUnauthorized
 	}

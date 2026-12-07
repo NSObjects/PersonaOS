@@ -16,21 +16,27 @@ const maxDeviceTraceEvents = 256
 // deviceTurnTrace collects the same execution events used by the web demo,
 // without persisting conversation text, tool arguments or raw audio to logs.
 type deviceTurnTrace struct {
-	mu           sync.Mutex
-	start        time.Time
-	sessionID    string
-	deviceID     int64
-	deviceTypeID int64
-	number       uint64
-	mode         xiaozhi.ListeningMode
-	events       []agent.ExecutionEvent
-	dropped      int
-	closed       bool
-	store        *deviceTraceStore
-	packets      int
-	firstPacket  time.Duration
-	starves      int
-	starveMax    time.Duration
+	mu             sync.Mutex
+	start          time.Time
+	sessionID      string
+	deviceID       int64
+	deviceTypeID   int64
+	number         uint64
+	mode           xiaozhi.ListeningMode
+	events         []agent.ExecutionEvent
+	dropped        int
+	closed         bool
+	store          *deviceTraceStore
+	packets        int
+	firstPacket    time.Duration
+	lastPacket     time.Time
+	maxPacketGap   time.Duration
+	estimatedGap   time.Duration
+	maxSourceWait  time.Duration
+	maxSocketWrite time.Duration
+	starves        int
+	starveMax      time.Duration
+	activity       xiaozhi.PlaybackActivity
 }
 
 func newDeviceTurnTrace(s *deviceCaptureSession, turn *xiaozhi.Turn, mode xiaozhi.ListeningMode) *deviceTurnTrace {
@@ -60,12 +66,20 @@ func (t *deviceTurnTrace) record(event agent.ExecutionEvent) {
 	t.events = append(t.events, event)
 }
 
-func (t *deviceTurnTrace) packet() {
+func (t *deviceTurnTrace) packet(sentAt, playoutEnd time.Time, sourceWait, writeTime time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.packets == 0 {
-		t.firstPacket = time.Since(t.start)
+		t.firstPacket = sentAt.Sub(t.start)
+	} else {
+		t.maxPacketGap = max(t.maxPacketGap, sentAt.Sub(t.lastPacket))
+		if sentAt.After(playoutEnd) {
+			t.estimatedGap += sentAt.Sub(playoutEnd)
+		}
 	}
+	t.lastPacket = sentAt
+	t.maxSourceWait = max(t.maxSourceWait, sourceWait)
+	t.maxSocketWrite = max(t.maxSocketWrite, writeTime)
 	t.packets++
 }
 
@@ -112,6 +126,13 @@ func (t *deviceTurnTrace) finish(stage string, err error) {
 		Int64("duration_ms", time.Since(t.start).Milliseconds()).
 		Int64("first_downlink_ms", t.firstPacket.Milliseconds()).Int("downlink_packets", t.packets).
 		Int("downlink_starves", t.starves).Int64("downlink_starve_max_ms", t.starveMax.Milliseconds()).
+		Int64("downlink_max_gap_ms", t.maxPacketGap.Milliseconds()).
+		Int64("downlink_estimated_playout_gap_ms", t.estimatedGap.Milliseconds()).
+		Int64("downlink_max_source_wait_ms", t.maxSourceWait.Milliseconds()).
+		Int64("downlink_max_write_ms", t.maxSocketWrite.Milliseconds()).
+		Int("source_pcm_ms", t.activity.Frames*xiaozhi.PlaybackFrameDuration).
+		Int("source_pcm_max_quiet_ms", t.activity.MaxQuietFrames*xiaozhi.PlaybackFrameDuration).
+		Int("source_pcm_trailing_quiet_ms", t.activity.TrailingQuietFrames*xiaozhi.PlaybackFrameDuration).
 		Int("dropped_events", t.dropped).Interface("execution_events", t.events).
 		Interface("execution_failure", failure).Msg("device voice execution")
 }

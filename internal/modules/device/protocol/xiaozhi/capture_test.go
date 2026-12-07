@@ -37,3 +37,19 @@ func TestCapturePreservesRawPackets(t *testing.T) {
 		t.Fatal("accepted a packet after EOS")
 	}
 }
+
+func TestCaptureAcceptsSixtyMillisecondVBRPacket(t *testing.T) {
+	capture, err := NewCapture(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := capture.Headers(); err != nil {
+		t.Fatal(err)
+	}
+	// Code 3 has the size table for the first two frames before the payload.
+	packet := []byte{0x9b, 0x83, 0x01, 0x02, 0xaa, 0xbb, 0xcc, 0xdd}
+	page, err := capture.Packet(packet)
+	if err != nil || !bytes.HasSuffix(page, packet) {
+		t.Fatalf("60ms VBR capture: got page %x and error %v, want the original packet", page, err)
+	}
+}

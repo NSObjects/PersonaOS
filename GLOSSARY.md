@@ -53,7 +53,7 @@ A registered administration entry route for probing or establishing **Installati
 _Avoid_: Public route, System API Route
 
 **Device API Route**:
-A hardware connection endpoint that authenticates a **Device Instance** using its own credential.
+A hardware endpoint that verifies a pairing code during enrollment or a credential from a **Device Instance** during connection.
 _Avoid_: Public route, Managed API Route
 
 **Managed API Route**:

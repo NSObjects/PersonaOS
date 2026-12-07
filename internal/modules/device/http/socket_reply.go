@@ -75,8 +75,9 @@ func (s *deviceCaptureSession) deliverReply(turn *xiaozhi.Turn) error {
 }
 
 type deviceReplyResult struct {
-	out agent.ChatOutput
-	err error
+	out      agent.ChatOutput
+	err      error
+	activity xiaozhi.PlaybackActivity
 }
 
 func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiaozhi.Turn, in agent.ChatInput, trace *deviceTurnTrace) (agent.ChatOutput, error) {
@@ -89,15 +90,19 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	})
 	packets := make(chan []byte, playbackQueue)
 	done := make(chan deviceReplyResult, 1)
+	echo := &realtimePlayback{}
+	defer echo.end()
+	streamCtx = agent.WithSpokenTextObserver(streamCtx, echo.appendText)
 	// The reply worker owns the provider and Opus encoder. The caller owns playback,
 	// cancels both on a transport failure and joins the worker before returning.
 	go s.queueDeviceReply(streamCtx, in, packets, done)
 
-	end, err := s.playDevicePackets(replyCtx, turn, packets, trace, progress)
+	end, err := s.playDevicePackets(replyCtx, turn, packets, trace, progress, echo)
 	if err != nil {
 		cancel()
 	}
 	result := <-done
+	trace.activity = result.activity
 	stop()
 	if err != nil {
 		return agent.ChatOutput{}, err
@@ -144,10 +149,10 @@ func (s *deviceCaptureSession) queueDeviceReply(ctx context.Context, in agent.Ch
 		err = playback.Finish(emit)
 	}
 	close(packets)
-	done <- deviceReplyResult{out: out, err: err}
+	done <- deviceReplyResult{out: out, err: err, activity: playback.Activity()}
 }
 
-func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace, progress func()) (time.Time, error) {
+func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace, progress func(), echo *realtimePlayback) (time.Time, error) {
 	prime, err := primeDevicePlayback(ctx, packets)
 	if err != nil || len(prime) == 0 {
 		return time.Time{}, err
@@ -158,20 +163,30 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 	if err := waitPlayback(ctx, playbackLead); err != nil {
 		return time.Time{}, err
 	}
+	s.realtime.playback.Store(echo)
+
 	var end time.Time
+	var renewReadDeadline time.Time
 	sent := 0
 	// The firmware plays the first primed frame on arrival. Track that playout
 	// clock so pacing stays ahead of the device, not lock-step with it.
 	playStart := time.Now()
-	send := func(packet []byte) error {
-		if err := s.conn.NetConn().SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout)); err != nil {
-			return err
+	send := func(packet []byte, sourceWait time.Duration) error {
+		writeStart := time.Now()
+		if writeStart.After(renewReadDeadline) {
+			// An active downlink keeps the conversation alive even when the
+			// microphone sends no packets. net.Conn permits the reader and
+			// playback worker to refresh its deadline concurrently.
+			if err := s.conn.NetConn().SetReadDeadline(writeStart.Add(deviceSocketIdleTimeout)); err != nil {
+				return err
+			}
+			renewReadDeadline = writeStart.Add(deviceSocketIdleTimeout / 2)
 		}
 		if err := s.sendPacket(turn, packet); err != nil {
 			return err
 		}
 		progress()
-		trace.packet()
+		trace.packet(time.Now(), end, sourceWait, time.Since(writeStart))
 		sent++
 		now := time.Now()
 		if now.After(end) {
@@ -184,12 +199,13 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 	// queue before pacing so Wi-Fi and provider jitter do not drain it.
 	deadline := time.Now()
 	for _, packet := range prime {
-		if err := send(packet); err != nil {
+		if err := send(packet, 0); err != nil {
 			return time.Time{}, err
 		}
 	}
 	supplied := time.Now()
 	for {
+		readStart := time.Now()
 		select {
 		case <-ctx.Done():
 			return time.Time{}, ctx.Err()
@@ -210,7 +226,7 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 			if err := waitPlayback(ctx, time.Until(deadline)); err != nil {
 				return time.Time{}, err
 			}
-			if err := send(packet); err != nil {
+			if err := send(packet, now.Sub(readStart)); err != nil {
 				return time.Time{}, err
 			}
 		}
@@ -302,6 +318,7 @@ func (s *deviceCaptureSession) failReply(turn *xiaozhi.Turn, cause error) {
 	// End the turn with tts/stop instead of closing the socket: the firmware
 	// plays out already queued audio, returns to listening and keeps the
 	// connection, so the next wake word continues the same conversation.
+	// Only authorization failures tear down the connection via complete.
 	if err := s.turns.Emit(turn, func() error {
 		return s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
 	}); err != nil {

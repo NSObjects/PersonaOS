@@ -52,20 +52,27 @@ type speechReply struct {
 // speechInputTiming is owned by the serialized text sender. It records only
 // timing and counts, never additional copies of user or model text.
 type speechInputTiming struct {
-	firstSent        time.Duration
-	firstPunctuation time.Duration
-	modelDone        time.Duration
-	inputClosed      time.Duration
-	firstRunes       int
-	sends            int
-	firstWasWaiting  bool
+	firstSent         time.Duration
+	firstPunctuation  time.Duration
+	modelDone         time.Duration
+	inputClosed       time.Duration
+	firstRunes        int
+	runes             int
+	sends             int
+	firstWasWaiting   bool
+	observeSpokenText func(string)
 }
 
 func (t *speechInputTiming) recordSend(text string, at time.Duration, waiting bool) {
+	runes := utf8.RuneCountInString(text)
 	if t.sends == 0 {
-		t.firstSent, t.firstRunes, t.firstWasWaiting = at, utf8.RuneCountInString(text), waiting
+		t.firstSent, t.firstRunes, t.firstWasWaiting = at, runes, waiting
 	}
+	t.runes += runes
 	t.sends++
+	if t.observeSpokenText != nil {
+		t.observeSpokenText(text)
+	}
 	if t.firstPunctuation == 0 && strings.ContainsAny(text, "。！？.!?\n") {
 		t.firstPunctuation = at
 	}
@@ -79,6 +86,8 @@ func (u *VoiceUsecase) ReplyRuntime(chat *ChatUsecase) func(context.Context, Cha
 }
 
 // DeviceReplyRuntime streams PCM under the device transport's idle timeout.
+// The device transport owns the turn deadline through WithDeviceReplyProgress,
+// so the reply has no fixed total duration or byte budget.
 func (u *VoiceUsecase) DeviceReplyRuntime(chat *ChatUsecase) func(context.Context, ChatInput, func(audio.Chunk) error) (ChatOutput, error) {
 	return func(ctx context.Context, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
 		if !IsDeviceReply(ctx) {
@@ -204,13 +213,40 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 			log.Warn().Err(closeErr).Msg("close duplex TTS stream")
 		}
 	}()
-	var firstAudio time.Duration
-	var audioBytes, audioChunks int
-	audioStage := startExecutionStage(ctx, "audio", "TTS audio stream", detail)
+	// Device replies stream incrementally consumed PCM with no fixed total
+	// duration, so they take no byte budget; compressed web streams keep one.
 	limit := maxVoiceAudioBytes
 	if IsDeviceReply(ctx) {
 		limit = 0
 	}
+	firstAudio, receiveErr := receiveObservedReplyAudio(ctx, stream, format, limit, emit, start, detail)
+	if receiveErr != nil {
+		cancel()
+	}
+	result := <-done
+	logDuplexReplyTiming(result, openTime, firstAudio, time.Since(start))
+	return result, replyStreamError(result.err, receiveErr)
+}
+
+func logDuplexReplyTiming(result speechReply, openTime, firstAudio, total time.Duration) {
+	log.Info().Int64("tts_open_ms", openTime.Milliseconds()).
+		Int64("llm_first_text_ms", result.firstText.Milliseconds()).
+		Int64("tts_first_text_sent_ms", result.input.firstSent.Milliseconds()).
+		Int64("tts_first_punctuation_sent_ms", result.input.firstPunctuation.Milliseconds()).
+		Int64("llm_done_ms", result.input.modelDone.Milliseconds()).
+		Int64("tts_input_closed_ms", result.input.inputClosed.Milliseconds()).
+		Int("tts_first_send_runes", result.input.firstRunes).
+		Int("tts_text_sends", result.input.sends).
+		Int("llm_reply_runes", utf8.RuneCountInString(result.reply)).Int("tts_input_runes", result.input.runes).
+		Bool("tts_first_send_waiting", result.input.firstWasWaiting).
+		Int64("first_audio_bytes_ms", firstAudio.Milliseconds()).
+		Int64("total_ms", total.Milliseconds()).Msg("demo voice reply timing")
+}
+
+func receiveObservedReplyAudio(ctx context.Context, stream tts.DuplexStream, format audio.Format, limit int, emit func(audio.Chunk) error, start time.Time, detail string) (time.Duration, error) {
+	var firstAudio time.Duration
+	var audioBytes, audioChunks int
+	audioStage := startExecutionStage(ctx, "audio", "TTS audio stream", detail)
 	receiveErr := receiveReplyAudio(ctx, stream, format, limit, func(chunk audio.Chunk) error {
 		if err := reportDeviceReplyProgress(ctx); err != nil {
 			return err
@@ -224,22 +260,7 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 		return emit(chunk)
 	})
 	audioStage.finish(fmt.Sprintf("Audio format: %s\nSample rate: %d Hz\nChannels: %d\nAudio bytes: %d\nAudio chunks: %d", AudioMIME(format), format.SampleRate, format.Channels, audioBytes, audioChunks), receiveErr)
-	if receiveErr != nil {
-		cancel()
-	}
-	result := <-done
-	log.Info().Int64("tts_open_ms", openTime.Milliseconds()).
-		Int64("llm_first_text_ms", result.firstText.Milliseconds()).
-		Int64("tts_first_text_sent_ms", result.input.firstSent.Milliseconds()).
-		Int64("tts_first_punctuation_sent_ms", result.input.firstPunctuation.Milliseconds()).
-		Int64("llm_done_ms", result.input.modelDone.Milliseconds()).
-		Int64("tts_input_closed_ms", result.input.inputClosed.Milliseconds()).
-		Int("tts_first_send_runes", result.input.firstRunes).
-		Int("tts_text_sends", result.input.sends).
-		Bool("tts_first_send_waiting", result.input.firstWasWaiting).
-		Int64("first_audio_bytes_ms", firstAudio.Milliseconds()).
-		Int64("total_ms", time.Since(start).Milliseconds()).Msg("demo voice reply timing")
-	return result, replyStreamError(result.err, receiveErr)
+	return firstAudio, receiveErr
 }
 
 // speechRequestDetail records the allowlisted SDK request, not secrets,
@@ -268,8 +289,9 @@ func replyStreamError(sendErr, receiveErr error) error {
 
 func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, awaitStream func() (tts.DuplexStream, error), start time.Time, detail string) speechReply {
 	var pending string
+	var size int
 	var firstText time.Duration
-	var timing speechInputTiming
+	timing := speechInputTiming{observeSpokenText: spokenTextObserverFrom(ctx)}
 	var stream tts.DuplexStream
 	filter := newSpeechTextFilter()
 	var expressive expressiveReplyEncoder
@@ -312,6 +334,12 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		}
 		return send(text, true)
 	}, func(delta string) error {
+		size += len(delta)
+		// Device replies have no fixed total duration: recitations run as long
+		// as they keep making progress under the transport idle timeout.
+		if !IsDeviceReply(ctx) && size > maxVoiceText {
+			return apperr.NewBadRequest("voice reply is too long")
+		}
 		if firstText == 0 && strings.TrimSpace(delta) != "" {
 			firstText = time.Since(start)
 		}

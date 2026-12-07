@@ -2,9 +2,28 @@ package devicehttp
 
 import (
 	"testing"
+	"time"
 
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 )
+
+func TestDeviceTraceRecordsDownlinkTiming(t *testing.T) {
+	start := time.Unix(0, 0)
+	trace := &deviceTurnTrace{start: start}
+	firstSend := start.Add(100 * time.Millisecond)
+	trace.packet(firstSend, time.Time{}, 0, time.Millisecond)
+	trace.packet(firstSend.Add(20*time.Millisecond), firstSend.Add(40*time.Millisecond), 2*time.Millisecond, time.Millisecond)
+	trace.packet(firstSend.Add(75*time.Millisecond), firstSend.Add(60*time.Millisecond), 40*time.Millisecond, 3*time.Millisecond)
+	if trace.packets != 3 || trace.firstPacket != 100*time.Millisecond {
+		t.Fatalf("packets and first send = (%d, %s), want (3, 100ms)", trace.packets, trace.firstPacket)
+	}
+	if trace.maxPacketGap != 55*time.Millisecond || trace.estimatedGap != 15*time.Millisecond {
+		t.Fatalf("maximum packet gap and estimated underrun = (%s, %s), want (55ms, 15ms)", trace.maxPacketGap, trace.estimatedGap)
+	}
+	if trace.maxSourceWait != 40*time.Millisecond || trace.maxSocketWrite != 3*time.Millisecond {
+		t.Fatalf("maximum source wait and socket write = (%s, %s), want (40ms, 3ms)", trace.maxSourceWait, trace.maxSocketWrite)
+	}
+}
 
 func TestDeviceTraceRedactsAndBoundsExecutionDetails(t *testing.T) {
 	trace := &deviceTurnTrace{}

@@ -2,7 +2,7 @@
 
 PersonaOS 提供 AI 角色交互的后台配置与网页 Demo。管理员可为设备型号应用角色、音色、知识库、工具和技能配置，随后在网页验证文字与语音对话、长期记忆和执行轨迹。
 
-项目后端使用 Go 1.27.4、Echo v5、Casbin、`samber/do`、Eino 和 [go-speech](go.mod)（提交 `ea5d70be76f4`）。前端在 `web/`，使用 Node.js 22+、Umi Max、React、Ant Design 和 ProComponents。
+项目后端使用 Go 1.27.4、Echo v5、Casbin、`samber/do`、Eino 和 [go-speech](go.mod)。前端在 `web/`，使用 Node.js 22+、Umi Max、React、Ant Design 和 ProComponents。
 
 首次部署或发布前验收请用 [Demo 部署与验收](docs/personaos-demo-release.md)。
 
@@ -43,6 +43,7 @@ PersonaOS 提供 AI 角色交互的后台配置与网页 Demo。管理员可为�
 - 角色资源（Character）定义可复用的角色人格，多个设备类型可引用同一个角色。
 - 设备类型（Device Type）声明产品型号的硬件能力，并独立选择音色、Tool、Skill 和知识库。
 - 保存能力草稿后点击「应用配置」生成运行快照。AI 对话 Demo 从已应用的快照读取配置。硬件声明和 Agent Tool 授权分别配置。
+- [设备 OTA 自动配对](docs/personaos-xiaozhi-protocol.md#demo-实机接入)启用后，板子首次用带配对码的地址启动时自动创建实例并绑定默认型号。
 
 [文字对话与角色知识](docs/personaos-demo-chat.md) · [语音链路](docs/personaos-demo-voice.md) · [长期记忆](docs/personaos-demo-memory.md)
 

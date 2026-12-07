@@ -55,7 +55,7 @@ func TestDeviceCaptureModes(t *testing.T) {
 func TestDeviceCaptureBuffersAudioDuringASRStartup(t *testing.T) {
 	const packetsDuringStartup = 26 // 1.56 seconds of hardware audio.
 	providerReady := make(chan struct{})
-	conn := captureTestConn(t, func(ctx context.Context, source agent.OpusPageSource, _ func()) (agent.SpeechRecognition, error) {
+	conn := captureTestConn(t, func(ctx context.Context, source agent.OpusPageSource, _ agent.RecognitionSignals) (agent.SpeechRecognition, error) {
 		select {
 		case <-providerReady:
 		case <-ctx.Done():
@@ -101,7 +101,7 @@ func TestDeviceCaptureBuffersAudioDuringASRStartup(t *testing.T) {
 	}
 }
 
-func simulateRecognition(ctx context.Context, source agent.OpusPageSource, final func()) (agent.SpeechRecognition, error) {
+func simulateRecognition(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
 	var header, packet, eos bool
 	err := source(ctx, func(data []byte) error {
 		switch {
@@ -109,8 +109,11 @@ func simulateRecognition(ctx context.Context, source agent.OpusPageSource, final
 			header = bytes.Contains(data, []byte("OpusTags"))
 		case bytes.HasSuffix(data, []byte{0x18, 1, 2}):
 			packet = true
-			if final != nil {
-				final()
+			if signals.Speech != nil {
+				signals.Speech()
+			}
+			if signals.Final != nil {
+				signals.Final()
 			}
 		case len(data) == 27 && data[5]&4 != 0:
 			eos = true
@@ -200,7 +203,7 @@ func TestCaptureSourceCancellation(t *testing.T) {
 func TestDeviceDisconnectCancelsActiveRecognition(t *testing.T) {
 	started := make(chan struct{})
 	stopped := make(chan error, 1)
-	conn, handler := connectedTestDevice(t, func(ctx context.Context, _ agent.OpusPageSource, _ func()) (agent.SpeechRecognition, error) {
+	conn, handler := connectedTestDevice(t, func(ctx context.Context, _ agent.OpusPageSource, _ agent.RecognitionSignals) (agent.SpeechRecognition, error) {
 		close(started)
 		<-ctx.Done()
 		stopped <- ctx.Err()

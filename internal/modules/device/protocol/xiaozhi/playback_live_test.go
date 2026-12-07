@@ -56,7 +56,7 @@ func probeDevicePlayback(t *testing.T, duplex tts.DuplexSynthesizer, voice strin
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
-	format := audio.Format{Encoding: audio.EncodingOpus, SampleRate: 48000, Channels: 1}
+	format := audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: xiaozhi.PlaybackRate, Channels: 1}
 	stream, err := duplex.OpenDuplex(ctx, tts.DuplexRequest{Voice: voice, Format: format})
 	if err != nil {
 		t.Fatal(err)
@@ -132,15 +132,7 @@ func receiveDeviceProbe(ctx context.Context, stream tts.DuplexStream, format aud
 		if chunk.Format != format {
 			return count, duration, errors.New("Seed output format changed")
 		}
-		if err := playback.Write(chunk.Data, func(packet []byte) error {
-			d, err := opus.PacketDuration(packet)
-			if err != nil {
-				return err
-			}
-			duration += d
-			count++
-			return nil
-		}); err != nil {
+		if err := playback.Write(chunk.Data, emit); err != nil {
 			return count, duration, err
 		}
 	}

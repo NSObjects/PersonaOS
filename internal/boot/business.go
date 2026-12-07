@@ -76,8 +76,10 @@ func deviceModule() Module {
 		Provide(newDeviceUsecase),
 		Provide(newDeviceHandler),
 		Provide(newDeviceSocket),
+		Provide(newDeviceOTA),
 		Route(devicehttp.Register),
 		Route(devicehttp.RegisterSocket),
+		Route(devicehttp.RegisterOTA),
 	)
 }
 
@@ -121,6 +123,30 @@ func newDeviceHandler(i do.Injector) (*devicehttp.Handler, error) {
 		return nil, err
 	}
 	return devicehttp.New(uc, oprec.New(audit)).WithDisconnect(socket.Disconnect).WithTraces(socket.RecentTraces), nil
+}
+
+func newDeviceOTA(i do.Injector) (*devicehttp.OTAHandler, error) {
+	cfg, err := do.Invoke[configs.Config](i)
+	if err != nil {
+		return nil, err
+	}
+	ota := cfg.DeviceOTA
+	if ota.DefaultDeviceTypeID == 0 {
+		return devicehttp.NewOTA(nil, "", "", false), nil
+	}
+	store, err := do.Invoke[*devicemysql.Store](i)
+	if err != nil {
+		return nil, err
+	}
+	active, err := do.Invoke[*catalogusecase.ActiveConfigUsecase](i)
+	if err != nil {
+		return nil, err
+	}
+	pairing := deviceusecase.NewPairing(store, func(ctx context.Context, id int64) error {
+		_, err := active.Get(ctx, id)
+		return err
+	}, ota.DefaultDeviceTypeID, ota.CredentialKey)
+	return devicehttp.NewOTA(pairing, ota.WebSocketURL, ota.PairingCode, ota.AllowLocalWithoutCode), nil
 }
 
 func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {

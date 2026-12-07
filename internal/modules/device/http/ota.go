@@ -1,0 +1,79 @@
+package devicehttp
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"net/http"
+	"net/netip"
+
+	"github.com/labstack/echo/v5"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/usecase"
+	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
+)
+
+// OTAHandler implements the firmware's configuration discovery response.
+type OTAHandler struct {
+	pairing               *usecase.Pairing
+	websocketURL          string
+	codeHash              [sha256.Size]byte
+	allowLocalWithoutCode bool
+}
+
+// NewOTA creates the firmware adapter. A nil pairing policy leaves OTA disabled.
+func NewOTA(pairing *usecase.Pairing, websocketURL, code string, allowLocalWithoutCode bool) *OTAHandler {
+	return &OTAHandler{
+		pairing: pairing, websocketURL: websocketURL, codeHash: sha256.Sum256([]byte(code)),
+		allowLocalWithoutCode: allowLocalWithoutCode,
+	}
+}
+
+// RegisterOTA mounts firmware configuration discovery.
+func RegisterOTA(group *echo.Group, h *OTAHandler) {
+	group.POST("/device/ota", h.configure)
+}
+
+type otaWebSocket struct {
+	URL     string `json:"url"`
+	Version int    `json:"version"`
+	Token   string `json:"token"`
+}
+
+func (h *OTAHandler) configure(c *echo.Context) error {
+	c.Response().Header().Set(echo.HeaderCacheControl, cacheControlNoStore)
+	if h.pairing == nil {
+		return apperr.NewNotFound("device OTA")
+	}
+	req := c.Request()
+	if !h.authorized(req, c.QueryParam("code")) {
+		return apperr.NewUnauthorized()
+	}
+	token, err := h.pairing.Enroll(req.Context(), req.Header.Get(xiaozhi.DeviceIDHeader), req.Header.Get(xiaozhi.ClientIDHeader))
+	if err != nil {
+		return err
+	}
+	// The firmware reads websocket at the JSON root without an API envelope.
+	return c.JSON(http.StatusOK, struct {
+		WebSocket otaWebSocket `json:"websocket"`
+	}{WebSocket: otaWebSocket{URL: h.websocketURL, Version: xiaozhi.Version, Token: token}})
+}
+
+func (h *OTAHandler) authorized(req *http.Request, code string) bool {
+	if !h.allowLocalWithoutCode {
+		digest := sha256.Sum256([]byte(code))
+		return code != "" && subtle.ConstantTimeCompare(h.codeHash[:], digest[:]) == 1
+	}
+	// Use the socket peer, never forwarded addressing. Reject browser
+	// origins and proxy headers on the code-free firmware endpoint.
+	if req.Header.Get("Origin") != "" || req.Header.Get("Forwarded") != "" ||
+		req.Header.Get("X-Forwarded-For") != "" || req.Header.Get("X-Real-IP") != "" {
+		return false
+	}
+	peer, err := netip.ParseAddrPort(req.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	addr := peer.Addr().Unmap()
+	return addr.IsPrivate() || addr.IsLoopback()
+}
