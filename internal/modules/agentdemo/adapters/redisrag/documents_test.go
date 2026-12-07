@@ -10,13 +10,19 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const (
+	testEpisodeID  = "episode-1"
+	testUntrusted  = "untrusted"
+	testDocumentID = "one"
+)
+
 func TestPrepareDocuments(t *testing.T) {
 	input := &schema.Document{
-		ID:      "episode-1",
+		ID:      testEpisodeID,
 		Content: "人物关系",
 		MetaData: map[string]any{
-			corpusField:  "untrusted",
-			contentField: "untrusted",
+			corpusField:  testUntrusted,
+			contentField: testUntrusted,
 			"entities":   []string{"甲", "乙"},
 		},
 	}
@@ -33,21 +39,21 @@ func TestPrepareDocuments(t *testing.T) {
 	if got.MetaData[metadataField] != `{"entities":["甲","乙"]}` {
 		t.Fatalf("unexpected metadata: %v", got.MetaData)
 	}
-	if input.ID != "episode-1" || input.MetaData[corpusField] != "untrusted" {
+	if input.ID != testEpisodeID || input.MetaData[corpusField] != testUntrusted {
 		t.Fatal("input modified")
 	}
 }
 
 func TestPrepareDocumentsRejectsInvalid(t *testing.T) {
-	valid := &schema.Document{ID: "one", Content: "正文"}
+	valid := &schema.Document{ID: testDocumentID, Content: "正文"}
 	for _, docs := range [][]*schema.Document{
 		nil,
 		{nil},
 		{{ID: "", Content: "正文"}},
-		{{ID: "one", Content: ""}},
+		{{ID: testDocumentID, Content: ""}},
 		{valid, valid},
-		{{ID: "one", Content: "正文", MetaData: map[string]any{"bad": make(chan int)}}},
-		{{ID: "one", Content: "正文", MetaData: map[string]any{"large": strings.Repeat("x", maxDocumentMetadataBytes)}}},
+		{{ID: testDocumentID, Content: "正文", MetaData: map[string]any{"bad": make(chan int)}}},
+		{{ID: testDocumentID, Content: "正文", MetaData: map[string]any{"large": strings.Repeat("x", maxDocumentMetadataBytes)}}},
 	} {
 		if _, err := prepareDocuments(strings.Repeat("a", 32), docs); err == nil {
 			t.Fatal("invalid document accepted")
@@ -76,7 +82,7 @@ func TestStructuredKnowledgeDocuments(t *testing.T) {
 		ID:      "episode-1:scene-1",
 		Content: "徽章是朋友赠送的。",
 		MetaData: map[string]any{
-			"source_id": "episode-1",
+			"source_id": testEpisodeID,
 			"type":      "relationship",
 			"entities":  []string{"甲", "乙"},
 		},
@@ -90,11 +96,38 @@ func TestStructuredKnowledgeDocuments(t *testing.T) {
 	}
 	got := docs[0]
 	if got.Content != input.Content || got.MetaData[documentIDField] != input.ID ||
-		got.MetaData["source_id"] != "episode-1" || got.MetaData["type"] != "relationship" {
+		got.MetaData["source_id"] != testEpisodeID || got.MetaData["type"] != "relationship" {
 		t.Fatalf("metadata missing: %+v", got)
 	}
 	entities, ok := got.MetaData["entities"].([]any)
 	if !ok || len(entities) != 2 || entities[0] != "甲" || entities[1] != "乙" {
 		t.Fatalf("entities missing: %v", got.MetaData)
+	}
+}
+
+func TestRetrieveLegacyKnowledgeHash(t *testing.T) {
+	ctx, store := compositeTestStore(t)
+	version := uuid.NewString()
+	generation := strings.ReplaceAll(uuid.NewString(), "-", "")
+	legacy, err := splitText(generation, "徽章旧资料")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Write the pre-upgrade format directly through the Eino indexer.
+	if _, err := store.indexer.Store(ctx, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.client.Set(ctx, manifestPrefix+version, generation, 0).Err(); err != nil {
+		t.Fatal(err)
+	}
+	docs, err := store.Retrieve(ctx, []string{version}, "徽章")
+	if err != nil || len(docs) != 1 {
+		t.Fatalf("legacy docs=%v err=%v", docs, err)
+	}
+	if docs[0].Content != legacy[0].Content || docs[0].MetaData[corpusField] != generation {
+		t.Fatalf("legacy result=%+v", docs[0])
+	}
+	if _, exists := docs[0].MetaData[documentIDField]; exists {
+		t.Fatal("legacy document ID metadata was invented")
 	}
 }
