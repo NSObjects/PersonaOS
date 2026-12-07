@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/redis/go-redis/v9"
 
@@ -17,15 +18,16 @@ func (s *Store) VersionChunkCount(ctx context.Context, version string) (int64, e
 	if !versionPattern.MatchString(version) {
 		return 0, fmt.Errorf("invalid knowledge version")
 	}
-	generation, err := s.client.Get(ctx, manifestPrefix+version).Result()
+	manifest, err := s.client.Get(ctx, manifestPrefix+version).Result()
 	if errors.Is(err, redis.Nil) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	if !generationPattern.MatchString(generation) {
-		return 0, fmt.Errorf("invalid knowledge manifest")
+	generations, err := decodeManifest(manifest)
+	if err != nil {
+		return 0, err
 	}
 	names, err := s.client.Do(ctx, "FT._LIST").StringSlice()
 	if err != nil {
@@ -34,7 +36,7 @@ func (s *Store) VersionChunkCount(ctx context.Context, version string) (int64, e
 	if !slices.Contains(names, indexName) {
 		return 0, nil
 	}
-	result, err := s.client.Do(ctx, "FT.SEARCH", indexName, "@"+corpusField+":{"+generation+"}",
+	result, err := s.client.Do(ctx, "FT.SEARCH", indexName, "@"+corpusField+":{"+strings.Join(generations, "|")+"}",
 		"LIMIT", 0, 0, "DIALECT", 2,
 	).Slice()
 	if err != nil {

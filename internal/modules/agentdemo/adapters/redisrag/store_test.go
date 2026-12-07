@@ -92,3 +92,88 @@ func TestRedisVectorKnowledge(t *testing.T) {
 		t.Fatal("immutable version overwritten")
 	}
 }
+
+func TestDecodeManifest(t *testing.T) {
+	first := strings.Repeat("a", 32)
+	second := strings.Repeat("b", 32)
+	for _, input := range []string{first, first + "," + second + "," + first} {
+		got, err := decodeManifest(input)
+		want := 1
+		if strings.Contains(input, ",") {
+			want = 2
+		}
+		if err != nil || len(got) != want || got[0] != first {
+			t.Fatalf("manifest=%v err=%v", got, err)
+		}
+	}
+	for _, invalid := range []string{"", first + ",", first + "|*", strings.Repeat(first+",", maxManifestGenerations)} {
+		if _, err := decodeManifest(invalid); err == nil {
+			t.Fatal("invalid manifest accepted")
+		}
+	}
+}
+
+func TestCompositeKnowledgeVersions(t *testing.T) {
+	addr := os.Getenv("PERSONAOS_TEST_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("requires Redis 8 Search service")
+	}
+	ctx := context.Background()
+	client := redis.NewClient(&redis.Options{Addr: addr, Protocol: 2})
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	store, err := New(ctx, client, fixtureEmbedder{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EnsureIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, second, denied := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, source := range []struct{ version, content string }{
+		{first, "徽章 第一集"},
+		{second, "徽章 第二集"},
+		{denied, "徽章 未授权"},
+	} {
+		if err := store.IngestText(ctx, source.version, source.content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	combined, nested := uuid.NewString(), uuid.NewString()
+	if err := store.ComposeVersion(ctx, combined, []string{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ComposeVersion(ctx, nested, []string{combined, first}); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{combined, nested} {
+		if count, err := store.VersionChunkCount(ctx, version); err != nil || count != 2 {
+			t.Fatalf("combined count=%d err=%v", count, err)
+		}
+		hits, err := store.PreviewVersion(ctx, version, "徽章")
+		if err != nil || len(hits) != 2 {
+			t.Fatalf("combined hits=%v err=%v", hits, err)
+		}
+		for _, hit := range hits {
+			if strings.Contains(hit.Content, "未授权") {
+				t.Fatal("unauthorized document retrieved")
+			}
+		}
+	}
+	if count, err := store.VersionChunkCount(ctx, first); err != nil || count != 1 {
+		t.Fatalf("old count=%d err=%v", count, err)
+	}
+	if err := store.ComposeVersion(ctx, combined, []string{denied}); err == nil {
+		t.Fatal("immutable manifest overwritten")
+	}
+	missing := uuid.NewString()
+	if err := store.ComposeVersion(ctx, missing, []string{first, "missing"}); err == nil {
+		t.Fatal("missing source accepted")
+	}
+	if count, err := store.VersionChunkCount(ctx, missing); err != nil || count != 0 {
+		t.Fatalf("failed composition published: count=%d err=%v", count, err)
+	}
+}
