@@ -17,6 +17,7 @@ import (
 //nolint:funlen // Integration test deliberately covers one complete MySQL resource lifecycle.
 func TestResourceStoreMySQLLifecycle(t *testing.T) {
 	t.Run("knowledge reference CAS", testKnowledgeReferenceCAS)
+	t.Run("knowledge processing archive", testKnowledgeProcessingArchive)
 	db := integrationDB(t)
 	ctx := context.Background()
 	store, err := catalogmysql.NewResourceStore(ctx, db)

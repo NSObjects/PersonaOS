@@ -2,27 +2,46 @@ package mysql
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
 type knowledgeSourceModel struct {
-	Version   string `gorm:"type:varchar(64);primaryKey"`
-	Filename  string `gorm:"type:varchar(255);not null"`
-	Content   string `gorm:"type:mediumtext;not null"`
-	CreatedAt time.Time
+	Version          string  `gorm:"type:varchar(64);primaryKey"`
+	Filename         string  `gorm:"type:varchar(255);not null"`
+	Content          string  `gorm:"type:mediumtext;not null"`
+	ProcessingConfig *string `gorm:"type:text"`
+	CreatedAt        time.Time
 }
 
 func (knowledgeSourceModel) TableName() string { return "knowledge_sources" }
 
 // SaveKnowledgeSource preserves original documents for immutable index versions.
 func (s *ResourceStore) SaveKnowledgeSource(ctx context.Context, version, filename, text string) error {
-	row := knowledgeSourceModel{Version: version, Filename: filename, Content: text}
+	return s.saveKnowledgeSource(ctx, knowledgeSourceModel{Version: version, Filename: filename, Content: text})
+}
+
+// SaveKnowledgeSourceWithProcessing archives input and its immutable processing settings together.
+func (s *ResourceStore) SaveKnowledgeSourceWithProcessing(ctx context.Context, version, filename, text string, profile knowledgeprocessing.Profile) error {
+	if err := profile.Validate(); err != nil {
+		return err
+	}
+	data, err := json.Marshal(profile)
+	if err != nil {
+		return err
+	}
+	config := string(data)
+	return s.saveKnowledgeSource(ctx, knowledgeSourceModel{Version: version, Filename: filename, Content: text, ProcessingConfig: &config})
+}
+
+func (s *ResourceStore) saveKnowledgeSource(ctx context.Context, row knowledgeSourceModel) error {
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return apperr.WrapDatabase(err, "archive knowledge document")
 	}
@@ -31,14 +50,38 @@ func (s *ResourceStore) SaveKnowledgeSource(ctx context.Context, version, filena
 
 // LoadKnowledgeSource reads an archived original by its immutable revision.
 func (s *ResourceStore) LoadKnowledgeSource(ctx context.Context, version string) (string, string, error) {
+	row, err := s.loadKnowledgeSource(ctx, version)
+	return row.Filename, row.Content, err
+}
+
+// LoadKnowledgeSourceWithProcessing reads archived settings; nil indicates a legacy row.
+func (s *ResourceStore) LoadKnowledgeSourceWithProcessing(ctx context.Context, version string) (string, string, *knowledgeprocessing.Profile, error) {
+	row, err := s.loadKnowledgeSource(ctx, version)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if row.ProcessingConfig == nil {
+		return row.Filename, row.Content, nil, nil
+	}
+	var profile knowledgeprocessing.Profile
+	if err := json.Unmarshal([]byte(*row.ProcessingConfig), &profile); err != nil {
+		return "", "", nil, err
+	}
+	if err := profile.Validate(); err != nil {
+		return "", "", nil, err
+	}
+	return row.Filename, row.Content, &profile, nil
+}
+
+func (s *ResourceStore) loadKnowledgeSource(ctx context.Context, version string) (knowledgeSourceModel, error) {
 	var row knowledgeSourceModel
 	if err := s.db.WithContext(ctx).First(&row, "version = ?", version).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", "", apperr.NewNotFound("knowledge source")
+			return knowledgeSourceModel{}, apperr.NewNotFound("knowledge source")
 		}
-		return "", "", apperr.WrapDatabase(err, "read knowledge source")
+		return knowledgeSourceModel{}, apperr.WrapDatabase(err, "read knowledge source")
 	}
-	return row.Filename, row.Content, nil
+	return row, nil
 }
 
 // UpdateKnowledgeReference changes only the version pointer, preserving all

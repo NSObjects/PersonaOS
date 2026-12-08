@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
@@ -36,9 +37,10 @@ func (u *ResourceUsecase) WithKnowledgeImport(sources KnowledgeSourceStore, inde
 }
 
 type knowledgeSource struct {
-	version  string
-	filename string
-	text     string
+	version    string
+	filename   string
+	text       string
+	processing *knowledgeprocessing.Profile
 }
 
 func (u *ResourceUsecase) prepareKnowledge(in ResourceInput, kind domain.ResourceKind) (ResourceInput, *knowledgeSource, error) {
@@ -67,7 +69,7 @@ func (u *ResourceUsecase) indexKnowledge(ctx context.Context, source *knowledgeS
 	}
 	// Archive first, so the original survives Redis loss or a failed build.
 	// The resource reference is not changed until the index is complete.
-	if err := u.sources.SaveKnowledgeSource(ctx, source.version, source.filename, source.text); err != nil {
+	if err := u.archiveKnowledgeSource(ctx, source); err != nil {
 		return fmt.Errorf("archive knowledge source: %w", err)
 	}
 	if err := u.indexer.EnsureIndex(ctx); err != nil {
