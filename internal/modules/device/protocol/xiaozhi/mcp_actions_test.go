@@ -144,3 +144,18 @@ func TestMCPActionsDrainMarksOutstandingUnknown(t *testing.T) {
 		t.Fatal("drained action remained pending")
 	}
 }
+
+func TestMCPActionsNeverSilentlyDiscardExpiredReceipt(t *testing.T) {
+	var actions MCPActions
+	var turns Turns
+	t.Cleanup(turns.Close)
+	turn := beginActionTurn(t, &turns)
+	now := time.Now()
+	first := trackTestAction(t, &actions, &turns, turn, now)
+	trackTestAction(t, &actions, &turns, turn, now.Add(actionAckTimeout))
+	// A new submission cannot silently consume the original timeout receipt.
+	expired := actions.Expire(now.Add(actionAckTimeout))
+	if len(expired) != 1 || expired[0].ID != first.ID || expired[0].Status != MCPActionUnknown {
+		t.Fatalf("missing timeout receipt: %v", expired)
+	}
+}
