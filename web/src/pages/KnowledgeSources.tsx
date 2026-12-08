@@ -5,12 +5,21 @@ import {
   appendKnowledgeSource, listKnowledgeSources, reindexKnowledgeSource, removeKnowledgeSource, replaceKnowledgeSource,
 } from '@/services/admin';
 
-const accepted = '.txt,.md,.markdown,.csv,.tsv';
+const accepted = '.txt,.md,.markdown,.csv,.tsv,.pdf';
 
-async function readDocument(file: File) {
-  if (file.size > 64 * 1024 || !/\.(txt|md|markdown|csv|tsv)$/i.test(file.name)) {
-    throw new Error('请选择不超过 64 KiB 的 TXT、Markdown、CSV 或 TSV 文件');
+function validateDocument(file: File) {
+  const pdf = /\.pdf$/i.test(file.name);
+  if (file.size <= 0) throw new Error('文档不能为空');
+  if (pdf && file.size > 4 * 1024 * 1024) {
+    throw new Error('PDF 文件不能超过 4 MiB');
   }
+  if (!pdf && (file.size > 64 * 1024 || !/\.(txt|md|markdown|csv|tsv)$/i.test(file.name))) {
+    throw new Error('请选择不超过 64 KiB 的 TXT、Markdown、CSV、TSV 或不超过 4 MiB 的 PDF 文件');
+  }
+}
+
+async function readDocument(file: File): Promise<{ file: File } | { filename: string; text: string }> {
+  if (/\.pdf$/i.test(file.name)) return { file };
   const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
   if (!text.trim()) throw new Error('文档不能为空');
   return { filename: file.name, text };
@@ -66,16 +75,18 @@ export default function KnowledgeSources({ resource, canUpdate, onChanged, onClo
   };
 
   const upload = async (file: File, sourceId?: string) => {
-    let data: Awaited<ReturnType<typeof readDocument>>;
     try {
-      data = await readDocument(file);
+      validateDocument(file);
     } catch (err) {
       message.error(err instanceof Error ? err.message : '文档读取失败');
       return;
     }
-    await mutate((version) => sourceId
-      ? replaceKnowledgeSource(resource.id, sourceId, version, data)
-      : appendKnowledgeSource(resource.id, data));
+    await mutate(async (version) => {
+      const data = await readDocument(file);
+      return sourceId
+        ? replaceKnowledgeSource(resource.id, sourceId, version, data)
+        : appendKnowledgeSource(resource.id, data);
+    });
   };
 
   const disabled = busy || loading || !snapshot;
@@ -93,6 +104,7 @@ export default function KnowledgeSources({ resource, canUpdate, onChanged, onClo
           </Upload>}
           {busy && <Typography.Text type="secondary">正在处理知识来源…</Typography.Text>}
         </Space>
+        <Typography.Text type="secondary">TXT / Markdown / CSV / TSV：UTF-8，最多 64 KiB。PDF：最多 4 MiB、128 页，仅支持可提取文本的文档。</Typography.Text>
         {error && <Alert type="error" showIcon message={error} />}
         <Typography.Text type="secondary" copyable={Boolean(snapshot)}>当前版本：{snapshot?.version ?? '—'}</Typography.Text>
         <Table<KnowledgeSource> rowKey="source_id" size="small" loading={loading}

@@ -215,3 +215,47 @@ describe('empty ASR result diagnostics', () => {
     expect(JSON.stringify(error)).not.toContain('private response');
   });
 });
+
+
+describe('knowledge source uploads', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('preserves the existing JSON text upload contract', async () => {
+    const { request } = await import('@umijs/max');
+    const { appendKnowledgeSource, replaceKnowledgeSource } = await import('./admin');
+    const data = { filename: 'guide.md', text: 'Guide' };
+    vi.mocked(request).mockResolvedValue({ data: { id: 9 } });
+    await appendKnowledgeSource(9, data);
+    expect(request).toHaveBeenLastCalledWith('/api/capability-resources/9/knowledge-sources', {
+      method: 'POST', data, timeout: 120000,
+    });
+    await replaceKnowledgeSource(9, 'source-1', 'kb-old', data);
+    expect(request).toHaveBeenLastCalledWith('/api/capability-resources/9/knowledge-sources/source-1', {
+      method: 'PATCH', data: { ...data, expected_version: 'kb-old' }, timeout: 120000,
+    });
+  });
+
+  it('uploads PDF bytes as a single multipart file and sends replacement version in query params', async () => {
+    const { request } = await import('@umijs/max');
+    const { appendKnowledgeSource, replaceKnowledgeSource } = await import('./admin');
+    const file = new File([new Uint8Array([37, 80, 68, 70, 45, 0, 255])], 'guide.pdf', { type: 'application/pdf' });
+    vi.mocked(request).mockResolvedValue({ data: { id: 9 } });
+    await appendKnowledgeSource(9, { file });
+    const appendOptions = vi.mocked(request).mock.calls.at(-1)?.[1];
+    expect(request).toHaveBeenLastCalledWith('/api/capability-resources/9/knowledge-sources', expect.objectContaining({
+      method: 'POST', data: expect.any(FormData),
+    }));
+    const body = appendOptions?.data as FormData;
+    expect(Array.from(body.keys())).toEqual(['file']);
+    expect(body.get('file')).toEqual(file);
+    await replaceKnowledgeSource(9, 'source-1', 'kb-old', { file });
+    expect(request).toHaveBeenLastCalledWith('/api/capability-resources/9/knowledge-sources/source-1', expect.objectContaining({
+      method: 'PATCH', params: { expected_version: 'kb-old' }, data: expect.any(FormData),
+    }));
+    const replaceBody = vi.mocked(request).mock.calls.at(-1)?.[1]?.data as FormData;
+    expect(Array.from(replaceBody.keys())).toEqual(['file']);
+    expect(replaceBody.get('file')).toEqual(file);
+  });
+});

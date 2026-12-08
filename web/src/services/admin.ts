@@ -1822,7 +1822,14 @@ export type KnowledgeSourcesResult = {
   sources: KnowledgeSource[];
 };
 
-type KnowledgeSourceUpload = { filename: string; text: string };
+type KnowledgeSourceUpload = { filename: string; text: string } | { file: File };
+
+function knowledgeUploadBody(data: KnowledgeSourceUpload): FormData | { filename: string; text: string } {
+  if (!('file' in data)) return data;
+  const body = new FormData();
+  body.append('file', data.file);
+  return body;
+}
 
 function knowledgeSourcePath(id: number, sourceId?: string): string {
   const base = `/api/capability-resources/${id}/knowledge-sources`;
@@ -1835,13 +1842,17 @@ export async function listKnowledgeSources(id: number, signal?: AbortSignal): Pr
 }
 
 export async function appendKnowledgeSource(id: number, data: KnowledgeSourceUpload): Promise<CapabilityResource> {
-  const response = await request<Envelope<CapabilityResource>>(knowledgeSourcePath(id), { method: 'POST', data, timeout: 120000 });
+  const response = await request<Envelope<CapabilityResource>>(knowledgeSourcePath(id), { method: 'POST', data: knowledgeUploadBody(data), timeout: 120000 });
   return response.data;
 }
 
 export async function replaceKnowledgeSource(id: number, sourceId: string, expectedVersion: string, data: KnowledgeSourceUpload): Promise<CapabilityResource> {
   const response = await request<Envelope<CapabilityResource>>(knowledgeSourcePath(id, sourceId), {
-    method: 'PATCH', data: { ...data, expected_version: expectedVersion }, timeout: 120000,
+    method: 'PATCH',
+    ...('file' in data
+      ? { data: knowledgeUploadBody(data), params: { expected_version: expectedVersion } }
+      : { data: { ...data, expected_version: expectedVersion } }),
+    timeout: 120000,
   });
   return response.data;
 }
