@@ -1,0 +1,146 @@
+package usecase
+
+import (
+	"context"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/NSObjects/go-speech/audio"
+	"github.com/NSObjects/go-speech/tts"
+	"github.com/cloudwego/eino/components/model"
+	"github.com/cloudwego/eino/schema"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/control"
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
+)
+
+const (
+	runtimeGestureRef = "action:wave"
+	runtimeWaveCode   = "wave"
+	runtimeWaveName   = "挥手"
+	duplicateRef      = "action:duplicate"
+	duplicateName     = "重复"
+)
+
+type deviceControlTestModel struct {
+	fakeChatModel
+	raw string
+}
+
+func (m *deviceControlTestModel) Stream(_ context.Context, messages []*schema.AgenticMessage, _ ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
+	m.last = messages
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{testAssistantMessage(m.raw, nil)}), nil
+}
+
+func TestDeviceControlReplyWithoutOrWithSpeech(t *testing.T) {
+	for _, expressive := range []bool{false, true} {
+		for _, silent := range []bool{false, true} {
+			testDeviceControlReply(t, expressive, silent)
+		}
+	}
+}
+
+func testDeviceControlReply(t *testing.T, expressive, silent bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var sent atomic.Int32
+	ctx = WithDeviceSkillResolver(ctx, func(active domain.PublishedDeviceConfig) DeviceSkillPlan {
+		if active.DeviceType.ID != 7 {
+			t.Errorf("unexpected snapshot: %v", active.DeviceType.ID)
+		}
+		return DeviceSkillPlan{
+			Skills: []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
+			Dispatch: func(ref string) error {
+				if ref != runtimeGestureRef {
+					t.Errorf("unexpected reference: %q", ref)
+				}
+				sent.Add(1)
+				return nil
+			},
+		}
+	})
+	provider := streamTestProvider
+	if expressive {
+		provider = expressiveTestProvider
+	}
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		DeviceType: domain.DeviceType{ID: 7},
+		Character:  domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice:      &domain.Resource{Provider: provider, Reference: streamTestVoice, Enabled: true},
+	}}
+	action := control.Event{Kind: control.Action, Value: runtimeWaveCode}
+	marker := control.FormatMarker(action)
+	raw, wantText, wantAudio := marker, "", ""
+	if !silent {
+		wantText, wantAudio = streamTestMessage, streamTestMessage
+		if expressive {
+			raw += control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveHappyCode})
+			wantAudio = "[happy]" + wantAudio
+		}
+		raw += wantText
+	}
+	m := &deviceControlTestModel{raw: raw}
+	opened := make(chan time.Time, 1)
+	client := &expressiveStubClient{duplexClientStub: duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}, deadline: opened}, inline: expressive}
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return client, nil
+	}, audio.Format{})
+	var spoken strings.Builder
+	out, err := voice.DeviceReplyRuntime(NewChatUsecase(config, m))(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
+		if sent.Load() != 1 {
+			t.Errorf("audio arrived before device submission")
+		}
+		spoken.Write(chunk.Data)
+		return nil
+	})
+	if err != nil || out.Reply != wantText || out.DeviceControls != 1 || sent.Load() != 1 || spoken.String() != wantAudio {
+		t.Fatalf("expressive=%t silent=%t out=%+v audio=%q sent=%d err=%v", expressive, silent, out, spoken.String(), sent.Load(), err)
+	}
+	if (len(opened) == 0) != silent || !strings.Contains(testMessageText(m.last[0]), marker) {
+		t.Fatalf("silent=%t opens=%d missing capability or unexpected TTS lifecycle", silent, len(opened))
+	}
+}
+
+func TestDeviceControlTurnRejectsUnavailableAndCanceledEvents(t *testing.T) {
+	var sent int
+	resolve := func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+		return DeviceSkillPlan{
+			Skills: []DeviceSkill{
+				{Reference: runtimeGestureRef, Name: runtimeWaveName},
+				{Reference: duplicateRef, Name: duplicateName},
+				{Reference: duplicateRef, Name: duplicateName},
+				{Reference: "system:unknown", Name: "非法"},
+			},
+			Dispatch: func(string) error { sent++; return nil },
+		}
+	}
+	ctx := WithDeviceSkillResolver(t.Context(), resolve)
+	if newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{}) != nil {
+		t.Fatal("web context exposed hardware controls")
+	}
+	ctx = WithDeviceReplyProgress(ctx, nil)
+	turn := newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{})
+	if turn == nil || len(turn.capabilities.Entries()) != 1 {
+		t.Fatalf("unexpected capabilities: %+v", turn)
+	}
+	if err := turn.submit(ctx, control.Event{Kind: control.Action, Value: "duplicate"}); err == nil || sent != 0 {
+		t.Fatalf("ambiguous reference submitted: %d %v", sent, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	event := control.Event{Kind: control.Action, Value: runtimeWaveCode}
+	if err := turn.submit(canceled, event); err == nil || sent != 0 {
+		t.Fatalf("canceled event submitted: %d %v", sent, err)
+	}
+	for range maxDeviceControlsPerTurn {
+		if err := turn.submit(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := turn.submit(ctx, event); err == nil || sent != maxDeviceControlsPerTurn {
+		t.Fatalf("turn limit not enforced: %d %v", sent, err)
+	}
+}

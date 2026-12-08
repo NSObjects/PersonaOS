@@ -89,3 +89,14 @@ func (t *deviceControlTurn) submit(ctx context.Context, event control.Event) err
 	stage.finish("sent", nil)
 	return reportDeviceReplyProgress(ctx)
 }
+
+func replyControlInstruction(ctx context.Context, in ChatInput) string {
+	var instruction string
+	if in.controlReply != nil {
+		instruction = in.controlReply.capabilities.Instruction()
+	}
+	if IsDeviceReply(ctx) && in.deviceControls == nil {
+		instruction += "\n当前设备没有可执行的动作或表情能力，不要声称已经执行设备动作。"
+	}
+	return instruction
+}

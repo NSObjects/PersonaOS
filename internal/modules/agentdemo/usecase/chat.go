@@ -44,6 +44,7 @@ type ChatInput struct {
 	SessionID    string             `json:"session_id"`
 	Remember     bool               `json:"remember"`
 	Perception   []SpeechPerception `json:"perception,omitempty"`
+
 	spoken         bool
 	expressive     bool
 	controlReply   *controlReplyOutput
@@ -56,7 +57,7 @@ type ChatOutput struct {
 	CharacterName  string `json:"character_name"`
 	Reply          string `json:"reply"`
 	MemoryQueued   bool   `json:"memory_queued"`
-	DeviceControls int   `json:"device_controls,omitempty"`
+	DeviceControls int    `json:"device_controls,omitempty"`
 }
 
 // ChatUsecase uses Eino ADK, not an application-specific orchestration framework.
@@ -123,9 +124,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		return "", scope, err
 	}
 	instruction := chatInstruction(active.Character, in.spoken)
-	if in.controlReply != nil {
-		instruction += in.controlReply.capabilities.Instruction()
-	}
+	instruction += replyControlInstruction(ctx, in)
 	instruction += recalled
 	instruction += perceptionInstruction(in.Perception)
 	tools, err := u.toolRegistry.Resolve(ctx, active.Tools)
