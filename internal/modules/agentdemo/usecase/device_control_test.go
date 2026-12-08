@@ -99,17 +99,25 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown bool) {
 		spoken.Write(chunk.Data)
 		return nil
 	})
+	assertDeviceControlReply(t, unknown, silent, out, err, sent.Load(), len(opened), spoken.String(), wantText, wantAudio)
+	if !strings.Contains(testMessageText(m.last[0]), marker) {
+		t.Fatal("missing authorized capability")
+	}
+}
+
+func assertDeviceControlReply(t *testing.T, unknown, silent bool, out ChatOutput, err error, sent int32, opens int, spoken, wantText, wantAudio string) {
+	t.Helper()
 	if unknown {
-		if err == nil || sent.Load() != 0 || len(opened) != 0 || spoken.Len() != 0 {
-			t.Fatalf("unknown control: out=%+v audio=%q sent=%d opens=%d err=%v", out, spoken.String(), sent.Load(), len(opened), err)
+		if err == nil || sent != 0 || opens != 0 || spoken != "" {
+			t.Fatalf("unknown control: out=%+v audio=%q sent=%d opens=%d err=%v", out, spoken, sent, opens, err)
 		}
 		return
 	}
-	if err != nil || out.Reply != wantText || out.DeviceControls != 1 || sent.Load() != 1 || spoken.String() != wantAudio {
-		t.Fatalf("expressive=%t silent=%t out=%+v audio=%q sent=%d err=%v", expressive, silent, out, spoken.String(), sent.Load(), err)
+	if err != nil || out.Reply != wantText || out.DeviceControls != 1 || sent != 1 || spoken != wantAudio {
+		t.Fatalf("silent=%t out=%+v audio=%q sent=%d err=%v", silent, out, spoken, sent, err)
 	}
-	if (len(opened) == 0) != silent || !strings.Contains(testMessageText(m.last[0]), marker) {
-		t.Fatalf("silent=%t opens=%d missing capability or unexpected TTS lifecycle", silent, len(opened))
+	if (opens == 0) != silent {
+		t.Fatalf("silent=%t opens=%d unexpected TTS lifecycle", silent, opens)
 	}
 }
 
