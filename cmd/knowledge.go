@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/adapters/redisrag"
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 	"github.com/NSObjects/PersonaOS/internal/modules/providerconfig"
 	"github.com/NSObjects/PersonaOS/internal/platform/configs"
 	mysqlinfra "github.com/NSObjects/PersonaOS/internal/platform/infrastructure/mysql"
@@ -58,7 +60,11 @@ func runKnowledgeIndex(cmd *cobra.Command, args []string) error {
 			cmd.PrintErrln(closeErr)
 		}
 	}()
-	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+	data, err := io.ReadAll(io.LimitReader(file, knowledgeprocessing.MaxInputBytes+1))
+	if err != nil {
+		return err
+	}
+	docs, err := knowledgeprocessing.ProcessText(ctx, args[0], filepath.Base(args[1]), string(data), knowledgeprocessing.DefaultConfig())
 	if err != nil {
 		return err
 	}
@@ -66,7 +72,7 @@ func runKnowledgeIndex(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	start := time.Now()
-	if err := store.IngestText(ctx, args[0], string(data)); err != nil {
+	if err := store.IngestDocuments(ctx, args[0], docs); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "indexed %s in %s\n", args[0], time.Since(start))
