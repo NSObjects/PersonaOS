@@ -10,6 +10,7 @@ const (
 	waveCode  = "wave"
 	happyCode = "happy"
 	waveTag   = "@{action:wave}"
+	plainEnds = "前后"
 )
 
 func decode(chunks ...string) ([]Event, []Issue) {
@@ -69,11 +70,11 @@ func TestRejectedMarkerRecovery(t *testing.T) {
 		issue  Issue
 		remain string
 	}{
-		{name: "old numeric", raw: "前@{08}后", issue: MalformedMarker, remain: "前后"},
-		{name: "unknown namespace", raw: "前@{light:on}后", issue: UnknownNamespace, remain: "前后"},
-		{name: "invalid code", raw: "前@{action:-wave}后", issue: MalformedMarker, remain: "前后"},
-		{name: "nested introducer", raw: "前@{bad@{action:wave}后", issue: MalformedMarker, remain: "前后"},
-		{name: "oversized", raw: "前@{expression:" + strings.Repeat("a", maxCodeBytes+1) + "}后", issue: MalformedMarker, remain: "前后"},
+		{name: "old numeric", raw: "前@{08}后", issue: MalformedMarker, remain: plainEnds},
+		{name: "unknown namespace", raw: "前@{light:on}后", issue: UnknownNamespace, remain: plainEnds},
+		{name: "invalid code", raw: "前@{action:-wave}后", issue: MalformedMarker, remain: plainEnds},
+		{name: "nested introducer", raw: "前@{bad@{action:wave}后", issue: MalformedMarker, remain: plainEnds},
+		{name: "oversized", raw: "前@{expression:" + strings.Repeat("a", maxCodeBytes+1) + "}后", issue: MalformedMarker, remain: plainEnds},
 		{name: "incomplete", raw: "前@{action:wa", issue: IncompleteMarker, remain: "前"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
