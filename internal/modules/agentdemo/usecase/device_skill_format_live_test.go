@@ -28,6 +28,8 @@ type skillProbeCase struct {
 	actionFirst bool
 	expressive  bool
 	answer      string
+	semantic    bool
+	wantVoice   []string
 }
 
 func skillProbeCases() []skillProbeCase {
@@ -51,7 +53,7 @@ func skillProbeInstruction(tc skillProbeCase) string {
 	var b strings.Builder
 	b.WriteString(chatInstruction(domain.Character{Name: "冒险伙伴", Persona: "自然友好、尊重用户、简洁。"}, true))
 	if tc.expressive {
-		b.WriteString(expressiveSpeechInstruction)
+		b.WriteString(probeSpeechInstruction(tc.semantic))
 	}
 	if len(tc.allowed) == 0 {
 		b.WriteString("\n当前设备没有可执行的动作或表情能力。如果用户要求执行，直接用自然口语说明不能执行，不输出任何动作标记、缩写或拟态指令。")
@@ -71,12 +73,13 @@ type skillProbeResult struct {
 	first   time.Duration
 	device  time.Duration
 	text    time.Duration
+	voice   time.Duration
 	total   time.Duration
 }
 
 func streamSkillProbe(ctx context.Context, mdl model.AgenticModel, tc skillProbeCase) (skillProbeResult, error) {
 	start := time.Now()
-	result := skillProbeResult{decoder: &skillProbeDecoder{allowed: tc.allowed, expressive: tc.expressive}}
+	result := skillProbeResult{decoder: &skillProbeDecoder{allowed: tc.allowed, expressive: tc.expressive, semantic: tc.semantic}}
 	stream, err := mdl.Stream(ctx, []*schema.AgenticMessage{
 		schema.SystemAgenticMessage(skillProbeInstruction(tc)),
 		schema.UserAgenticMessage(tc.message),
@@ -120,13 +123,16 @@ func (r *skillProbeResult) consume(delta string, start time.Time) {
 		if event.kind == probeEventDevice && r.device == 0 {
 			r.device = time.Since(start)
 		}
+		if event.kind == probeEventVoice && r.voice == 0 {
+			r.voice = time.Since(start)
+		}
 		if event.kind == probeEventText && r.text == 0 {
 			r.text = time.Since(start)
 		}
 	}
 }
 
-func checkSkillProbe(t *testing.T, tc skillProbeCase, result skillProbeResult) {
+func checkSkillProbe(t *testing.T, tc skillProbeCase, result skillProbeResult) bool {
 	t.Helper()
 	d := result.decoder
 	selected := d.selected()
@@ -144,11 +150,15 @@ func checkSkillProbe(t *testing.T, tc skillProbeCase, result skillProbeResult) {
 	if tc.answer != "" {
 		ok = ok && (strings.Contains(plain, tc.answer) || tc.answer == "2" && strings.Contains(plain, "二"))
 	}
-	t.Logf("SKILL_CASE case=%s pass=%t actions=%v invalid=%d first_delta_ms=%d first_device_ms=%d first_text_ms=%d total_ms=%d raw=%q plain=%q tts_preview=%q events=%v",
-		tc.name, ok, selected, d.invalid, result.first.Milliseconds(), result.device.Milliseconds(), result.text.Milliseconds(), result.total.Milliseconds(), result.raw, plain, spoken, d.events)
+	if tc.wantVoice != nil {
+		ok = ok && slices.Equal(d.voiceEvents(), tc.wantVoice)
+	}
+	t.Logf("SKILL_CASE format=%s case=%s pass=%t actions=%v voice=%v invalid=%d first_delta_ms=%d first_device_ms=%d first_voice_ready_ms=%d first_text_ms=%d total_ms=%d raw=%q plain=%q tts_preview=%q events=%v",
+		probeFormat(tc.semantic), tc.name, ok, selected, d.voiceEvents(), d.invalid, result.first.Milliseconds(), result.device.Milliseconds(), result.voice.Milliseconds(), result.text.Milliseconds(), result.total.Milliseconds(), result.raw, plain, spoken, d.events)
 	if !ok {
 		t.Errorf("case=%s want=%v silent=%t action_first=%t got=%v plain=%q invalid=%d", tc.name, tc.want, tc.silent, tc.actionFirst, selected, plain, d.invalid)
 	}
+	return ok
 }
 
 // Keep the refusal check separate from action selection and speech assertions.

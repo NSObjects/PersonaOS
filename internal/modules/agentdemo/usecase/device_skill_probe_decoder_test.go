@@ -31,6 +31,7 @@ type skillProbeEvent struct {
 type skillProbeDecoder struct {
 	allowed    []string
 	expressive bool
+	semantic   bool
 	voice      speechprotocol.Decoder
 	prefix     string
 	discard    bool
@@ -67,9 +68,11 @@ func (d *skillProbeDecoder) marker(code string) {
 		d.events = append(d.events, skillProbeEvent{kind: probeEventDevice, value: code})
 		return
 	}
-	if d.expressive && len(code) == 2 && code[0] >= '0' && code[0] <= '9' && code[1] >= '0' && code[1] <= '9' {
-		d.text("@{" + code + "}")
-		return
+	if d.expressive {
+		if numeric, ok := probeSpeechCode(code, d.semantic); ok {
+			d.text("@{" + numeric + "}")
+			return
+		}
 	}
 	d.invalid++
 }
