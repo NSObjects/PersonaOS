@@ -204,3 +204,31 @@ func TestMCPRecentActionsBoundAndTerminalOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPRecentActionsRetainUnknownOnTimeoutAndWriteFailure(t *testing.T) {
+	var actions MCPActions
+	var turns Turns
+	t.Cleanup(turns.Close)
+	now := time.Now()
+	turn := beginActionTurn(t, &turns)
+	first := trackTestAction(t, &actions, &turns, turn, now)
+	_, err := actions.Dispatch(&turns, turn, mcpTestSession, actionTrackerRef, mcpTestActionTool,
+		json.RawMessage(`{}`), now, func(MCPRequest) error {
+			return errors.New("ambiguous write")
+		})
+	if err == nil {
+		t.Fatal("expected write error")
+	}
+	if expired := actions.Expire(now.Add(actionAckTimeout)); len(expired) != 1 || expired[0].ID != first.ID {
+		t.Fatalf("unexpected expiry: %v", expired)
+	}
+	got := actions.RecentBefore(turn.Number() + 1)
+	if len(got) != 2 {
+		t.Fatalf("missing observed outcomes: %v", got)
+	}
+	for _, receipt := range got {
+		if receipt.Status != MCPActionUnknown {
+			t.Fatalf("ambiguous outcome became success: %v", receipt)
+		}
+	}
+}
