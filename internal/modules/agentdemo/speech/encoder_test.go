@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	happy   = "happy"
-	laughs  = "laughs"
-	line    = "你好"
+	happy  = "happy"
+	laughs = "laughs"
+	line   = "你好"
 )
 
 func TestEncoderPreservesDirectionAndIndependentSounds(t *testing.T) {
@@ -72,23 +72,51 @@ func TestEncoderRetainsFirstDirectionAndBoundsPending(t *testing.T) {
 }
 
 func TestEncoderMapsAllSpeechVocabulary(t *testing.T) {
+	// Independent frozen native tag fixtures from the previously validated
+	// numeric protocol; do not derive expected tags from semantic spelling.
+	wantDirections := strings.Fields("angry crying desperate disgusted excited fearful frustrated happy muttering nervous panicked sad sarcastic shouting stammering surprised tired trembling whispering")
+	wantSounds := strings.Split("chuckles|clears throat|coughs|exhales sharply|gasps|giggles|groans|inhales deeply|laughs|pants|scoffs|sighs|sneezes|sniffs|sobs|wheezing|yawns", "|")
 	entries := SeedCapabilities().Entries()
-	if len(entries) != 37 {
-		t.Fatalf("Seed mapping has %d entries, want 37", len(entries))
+	if len(entries) != len(wantDirections)+len(wantSounds)+1 {
+		t.Fatalf("unexpected Seed mapping count: %d", len(entries))
 	}
+	gotTags := map[control.Kind][]string{}
 	for _, entry := range entries {
 		var e Encoder
 		event := control.Event{Kind: entry.Kind, Value: entry.Code}
 		first, firstIssue := e.Write(event)
 		text, textIssue := e.Write(control.Event{Kind: control.Text, Value: line})
 		last, lastIssue := e.FinishMessage()
-		want := line
-		if entry.Code != naturalCode {
-			want = "[" + strings.ReplaceAll(entry.Code, "_", " ") + "]" + want
+		combined := first + text + last
+		tag, ok := strings.CutSuffix(combined, line)
+		if !ok || firstIssue != "" || textIssue != "" || lastIssue != "" {
+			t.Fatalf("entry=%v got=%q issues=%v", entry, combined, []Issue{firstIssue, textIssue, lastIssue})
 		}
-		if got := first + text + last; got != want || firstIssue != "" || textIssue != "" || lastIssue != "" {
-			t.Fatalf("entry=%v got=%q want=%q issues=%v", entry, got, want, []Issue{firstIssue, textIssue, lastIssue})
+		if entry.Kind == control.Voice && entry.Code == naturalCode {
+			if tag != "" {
+				t.Fatalf("initial natural emitted native tag: %q", tag)
+			}
+			continue
 		}
+		if tag != "["+strings.ReplaceAll(entry.Code, "_", " ")+"]" {
+			t.Fatalf("wrong association for %v: %q", entry, tag)
+		}
+		gotTags[entry.Kind] = append(gotTags[entry.Kind], tag)
+	}
+	assertNativeTags(t, gotTags[control.Voice], wantDirections)
+	assertNativeTags(t, gotTags[control.Sound], wantSounds)
+}
+
+func assertNativeTags(t *testing.T, got, names []string) {
+	t.Helper()
+	want := make([]string, 0, len(names))
+	for _, name := range names {
+		want = append(want, "["+name+"]")
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("native tags got=%v want=%v", got, want)
 	}
 }
 

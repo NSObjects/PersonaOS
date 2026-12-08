@@ -50,4 +50,3 @@ func appendSpeechExamples(b *strings.Builder, c Capabilities) {
 		b.WriteString("演绎示例（不是固定台词）：" + FormatMarker(example.first) + FormatMarker(example.second) + example.text + "\n")
 	}
 }
-
