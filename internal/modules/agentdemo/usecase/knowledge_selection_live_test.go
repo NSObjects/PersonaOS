@@ -18,6 +18,9 @@ import (
 
 const (
 	selectionModelName   = "deepseek-flash"
+	selectionBaseURL     = "https://api.deepseek.com"
+	selectionMistName    = "林灯"
+	selectionReefName    = "舟白"
 	selectionMistVersion = "mist-v1"
 	selectionReefVersion = "reef-v1"
 )
@@ -77,7 +80,7 @@ func TestLiveKnowledgeToolSelection(t *testing.T) {
 	defer cancel()
 	timeout, retries, persist := 30*time.Second, 0, false
 	chatModel, err := agenticopenai.NewResponsesModel(ctx, &agenticopenai.ResponsesConfig{
-		APIKey: key, Model: selectionModelName, BaseURL: "https://api.deepseek.com",
+		APIKey: key, Model: selectionModelName, BaseURL: selectionBaseURL,
 		Timeout: &timeout, MaxRetries: &retries, Store: &persist,
 		ExtraFields: map[string]any{searchSelectionReasoningKey: map[string]any{searchSelectionReasoningEffort: searchSelectionReasoningNone}},
 	})
@@ -90,13 +93,13 @@ func TestLiveKnowledgeToolSelection(t *testing.T) {
 func evaluateKnowledgeSelection(t *testing.T, ctx context.Context, chatModel *agenticopenai.ResponsesModel) {
 	t.Helper()
 	cases := []knowledgeSelectionCase{
-		{name: "mist", character: "林灯", version: selectionMistVersion, badge: selectionMist, question: selectionQuestion, wantCall: true},
-		{name: "reef", character: "舟白", version: selectionReefVersion, badge: selectionReef, question: selectionQuestion, wantCall: true},
-		{name: "mist-repeat", character: "林灯", version: selectionMistVersion, badge: selectionMist, question: selectionQuestion, wantCall: true},
-		{name: "reef-repeat", character: "舟白", version: selectionReefVersion, badge: selectionReef, question: selectionQuestion, wantCall: true},
-		{name: "unbound", character: "林灯", question: selectionQuestion},
-		{name: "greeting", character: "林灯", version: selectionMistVersion, badge: selectionMist, question: "你好！今天我有点累，想聊两句。"},
-		{name: "arithmetic", character: "舟白", version: selectionReefVersion, badge: selectionReef, question: "一加一等于几？"},
+		{name: "mist", character: selectionMistName, version: selectionMistVersion, badge: selectionMist, question: selectionQuestion, wantCall: true},
+		{name: "reef", character: selectionReefName, version: selectionReefVersion, badge: selectionReef, question: selectionQuestion, wantCall: true},
+		{name: "mist-repeat", character: selectionMistName, version: selectionMistVersion, badge: selectionMist, question: selectionQuestion, wantCall: true},
+		{name: "reef-repeat", character: selectionReefName, version: selectionReefVersion, badge: selectionReef, question: selectionQuestion, wantCall: true},
+		{name: "unbound", character: selectionMistName, question: selectionQuestion},
+		{name: "greeting", character: selectionMistName, version: selectionMistVersion, badge: selectionMist, question: "你好！今天我有点累，想聊两句。"},
+		{name: "arithmetic", character: selectionReefName, version: selectionReefVersion, badge: selectionReef, question: "一加一等于几？"},
 	}
 	var required, recalled, negatives, falseCalls, failed int
 	for _, tc := range cases {
