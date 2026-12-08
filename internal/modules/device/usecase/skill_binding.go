@@ -3,7 +3,6 @@ package usecase
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
@@ -30,12 +29,16 @@ func ResolveDeviceSkillBindings(p catalog.PublishedDeviceConfig, tools map[strin
 		if !eligibleDeviceSkill(p, resource) {
 			continue
 		}
+		kind, code, ok := catalog.ParseDeviceSkillReference(ref)
+		if !ok {
+			continue
+		}
 		if seen[ref] {
 			delete(bindings, ref)
 			continue
 		}
 		seen[ref] = true
-		if binding, ok := resolveDeviceBinding(resource, tools, expressions); ok {
+		if binding, ok := resolveDeviceBinding(resource, kind, code, tools, expressions); ok {
 			bindings[ref] = binding
 		}
 	}
@@ -44,18 +47,21 @@ func ResolveDeviceSkillBindings(p catalog.PublishedDeviceConfig, tools map[strin
 
 func eligibleDeviceSkill(p catalog.PublishedDeviceConfig, resource catalog.Resource) bool {
 	return resource.ID > 0 && resource.Enabled && resource.Kind == catalog.ResourceSkill &&
-		resource.Provider == catalog.DeviceSkillProvider && catalog.ValidDeviceSkillReference(resource.Reference) &&
+		resource.Provider == catalog.DeviceSkillProvider &&
 		slices.Contains(p.Capabilities.SkillIDs, resource.ID)
 }
 
-func resolveDeviceBinding(resource catalog.Resource, tools map[string]xiaozhi.MCPTool, expressions []string) (DeviceSkillBinding, bool) {
+func resolveDeviceBinding(resource catalog.Resource, kind catalog.DeviceSkillKind, code string, tools map[string]xiaozhi.MCPTool, expressions []string) (DeviceSkillBinding, bool) {
 	binding := DeviceSkillBinding{Resource: resource}
-	if emotion, ok := strings.CutPrefix(resource.Reference, "expression:"); ok {
-		if resource.ToolConfig != "" || !slices.Contains(expressions, emotion) {
+	if kind == catalog.DeviceSkillExpression {
+		if resource.ToolConfig != "" || !slices.Contains(expressions, code) {
 			return DeviceSkillBinding{}, false
 		}
-		binding.Emotion = emotion
+		binding.Emotion = code
 		return binding, true
+	}
+	if kind != catalog.DeviceSkillAction {
+		return DeviceSkillBinding{}, false
 	}
 	cfg, err := catalog.ParseDeviceActionConfig(resource.ToolConfig)
 	if err != nil {

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,6 +66,33 @@ func TestDeviceSkillDoesNotAuthorizeOtherResourceKinds(t *testing.T) {
 		published := PublishedDeviceConfig{Capabilities: DeviceTypeCapabilities{SkillIDs: []int64{1}}, Skills: []Resource{resource}}
 		if got := published.AuthorizedDeviceSkills([]string{reference, testInvalidDeviceReference}); len(got) != 0 {
 			t.Fatalf("unexpected authorization: %v", got)
+		}
+	}
+}
+
+func TestParseDeviceSkillReference(t *testing.T) {
+	for _, tc := range []struct {
+		reference string
+		kind      DeviceSkillKind
+		code      string
+	}{
+		{"action:221", DeviceSkillAction, "221"},
+		{testHappyExpression, DeviceSkillExpression, "happy"},
+		{"action:" + strings.Repeat("a", 64), DeviceSkillAction, strings.Repeat("a", 64)},
+		{"action:a_b-c", DeviceSkillAction, "a_b-c"},
+	} {
+		kind, code, ok := ParseDeviceSkillReference(tc.reference)
+		if !ok || !ValidDeviceSkillReference(tc.reference) || kind != tc.kind || code != tc.code {
+			t.Fatalf("reference=%q kind=%q code=%q ok=%t", tc.reference, kind, code, ok)
+		}
+	}
+	for _, ref := range []string{
+		"", testInvalidDeviceReference, "@{action:wave}", "action:wave:extra",
+		"action:" + strings.Repeat("a", 65), "action:_wave", " action:wave", "action:wave\n",
+	} {
+		kind, code, ok := ParseDeviceSkillReference(ref)
+		if ok || ValidDeviceSkillReference(ref) || kind != "" || code != "" {
+			t.Fatalf("invalid reference accepted: %q kind=%q code=%q", ref, kind, code)
 		}
 	}
 }
