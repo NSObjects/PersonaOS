@@ -144,7 +144,7 @@ func TestSilentDeviceActionCompletesAndNextTurnSpeaks(t *testing.T) {
 	first <- struct{}{}
 	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
 		if len(in.History) != 0 {
-			return agent.ChatOutput{}, errors.New("silent action polluted dialogue history")
+			return agent.ChatOutput{}, errors.New("silent action polluted dialog history")
 		}
 		select {
 		case <-first:
