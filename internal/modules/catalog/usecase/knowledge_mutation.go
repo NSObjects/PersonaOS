@@ -92,7 +92,8 @@ func (u *ResourceUsecase) replaceSource(ctx context.Context, mutation sourceMuta
 		return mutation.current, nil
 	}
 	for i, other := range mutation.members {
-		if i != mutation.position && other.ContentSHA256 == hash {
+		if i != mutation.position && other.ContentSHA256 == hash &&
+			knowledgeprocessing.FormatKey(other.Name) == knowledgeprocessing.FormatKey(source.filename) {
 			return domain.Resource{}, apperr.NewConflict("duplicate knowledge source content")
 		}
 	}

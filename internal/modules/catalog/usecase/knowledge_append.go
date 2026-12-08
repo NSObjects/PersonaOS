@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
@@ -73,7 +74,7 @@ func (u *ResourceUsecase) appendSource(ctx context.Context, current domain.Resou
 	}
 	hash := knowledgeContentHash(source.text)
 	for _, member := range members {
-		if member.ContentSHA256 == hash {
+		if member.ContentSHA256 == hash && knowledgeprocessing.FormatKey(member.Name) == knowledgeprocessing.FormatKey(source.filename) {
 			return current, nil
 		}
 	}
