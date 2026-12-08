@@ -6,7 +6,10 @@ import (
 	"testing"
 )
 
-const changedCode = "changed"
+const (
+	changedCode     = "changed"
+	waveDescription = "挥手"
+)
 
 func TestSpeechVocabulary(t *testing.T) {
 	catalog := SpeechVocabulary()
@@ -30,7 +33,7 @@ func TestCapabilitiesSnapshotAndPrompt(t *testing.T) {
 	selected := []Capability{
 		{Kind: Expression, Code: happyCode, Description: "开心表情"},
 		{Kind: Voice, Code: happyCode, Description: "override"},
-		{Kind: Action, Code: waveCode, Description: "挥手"},
+		{Kind: Action, Code: waveCode, Description: waveDescription},
 		{Kind: Sound, Code: "clears_throat"},
 	}
 	c := NewCapabilities(selected)
@@ -40,7 +43,7 @@ func TestCapabilitiesSnapshotAndPrompt(t *testing.T) {
 			t.Fatalf("entry absent from authorization or prompt: %v", entry)
 		}
 	}
-	if strings.Contains(prompt, "override") || strings.Contains(prompt, "@{voice:sad}") || strings.Contains(prompt, "@{action:forward}") {
+	if strings.Contains(prompt, "override") || strings.Contains(prompt, FormatMarker(Event{Kind: Voice, Value: "sad"})) || strings.Contains(prompt, FormatMarker(Event{Kind: Action, Value: "forward"})) {
 		t.Fatalf("unexpected prompt: %s", prompt)
 	}
 	slices.Reverse(selected)
@@ -57,7 +60,7 @@ func TestCapabilitiesSnapshotAndPrompt(t *testing.T) {
 
 func TestCapabilitiesRejectAmbiguousOrUnknown(t *testing.T) {
 	c := NewCapabilities([]Capability{
-		{Kind: Action, Code: waveCode, Description: "挥手"},
+		{Kind: Action, Code: waveCode, Description: waveDescription},
 		{Kind: Action, Code: waveCode, Description: "another binding"},
 		{Kind: Action, Code: "-bad", Description: "invalid"},
 		{Kind: Expression, Code: happyCode},

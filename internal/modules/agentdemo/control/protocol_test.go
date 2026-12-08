@@ -8,7 +8,7 @@ import (
 
 func TestMarkerRoundTrip(t *testing.T) {
 	entries := append(SpeechVocabulary(),
-		Capability{Kind: Action, Code: waveCode, Description: "挥手"},
+		Capability{Kind: Action, Code: waveCode, Description: waveDescription},
 		Capability{Kind: Expression, Code: happyCode, Description: "开心"},
 	)
 	for _, entry := range entries {
@@ -72,4 +72,22 @@ func TestPromptAdvertisesExactlyAuthorizedMarkers(t *testing.T) {
 	if !slices.Equal(declared, want) {
 		t.Fatalf("declared=%v want=%v", declared, want)
 	}
+}
+
+func FuzzEscapeTextRoundTrip(f *testing.F) {
+	for _, seed := range []string{"", waveTag, "@@", "普通文字 demo@example.com", "@{bad@{action:wave}"} {
+		f.Add(seed, uint16(3))
+	}
+	f.Fuzz(func(t *testing.T, raw string, split uint16) {
+		escaped := EscapeText(raw)
+		i := int(split) % (len(escaped) + 1)
+		got, issues := decode(escaped[:i], escaped[i:])
+		var want []Event
+		if raw != "" {
+			want = []Event{{Kind: Text, Value: raw}}
+		}
+		if !slices.Equal(got, want) || len(issues) != 0 {
+			t.Fatalf("raw=%q split=%d got=%v issues=%v want=%v", raw, i, got, issues, want)
+		}
+	})
 }

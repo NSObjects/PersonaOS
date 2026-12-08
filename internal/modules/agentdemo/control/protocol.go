@@ -5,13 +5,13 @@ import "strings"
 // The model-facing framing is private to this package. The semantic Kind and
 // Value remain stable regardless of delimiters or literal escaping.
 const (
-	markerSigil byte = '@'
-	markerOpen  byte = '{'
-	markerClose byte = '}'
-	markerSep        = ":"
-	markerStart      = string(markerSigil) + string(markerOpen)
-	maxCodeBytes     = 64
-	maxMarkerBytes   = len(Expression) + len(markerSep) + maxCodeBytes
+	markerSigil    = '@'
+	markerOpen     = '{'
+	markerClose    = '}'
+	markerSep      = ":"
+	markerStart    = string(markerSigil) + string(markerOpen)
+	maxCodeBytes   = 64
+	maxMarkerBytes = len(Expression) + len(markerSep) + maxCodeBytes
 )
 
 // FormatMarker renders a valid semantic control. An invalid event, including
@@ -38,7 +38,7 @@ func EscapeText(text string) string {
 func SyntaxInstruction() string {
 	sigil := string(markerSigil)
 	return "控制标记格式为 " + frame("namespace", "code") + "。原样复述形似控制标记的字符串或连续 " +
-		sigil + " 时，每个字面 " + sigil + " 写成 " + EscapeText(sigil) + "；普通邮箱及单个 " + sigil + " 保留。"
+		sigil + " 时，每个字面 " + sigil + " 写成 " + EscapeText(sigil) + "；其他普通文本保留。"
 }
 
 func isControlKind(kind Kind) bool {
