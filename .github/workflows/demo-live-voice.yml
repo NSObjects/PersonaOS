@@ -88,6 +88,7 @@ jobs:
         timeout-minutes: 4
         run: |
           python3 -m py_compile tests/e2e/voice_live.py tests/e2e/character_knowledge_live.py
+          (cd tests/e2e && python3 -m unittest -v test_knowledge_assertions)
           # Avoid slow and inconsistent Ubuntu package mirrors. Use the
           # version-pinned static releases and verify both published digests.
           set -euo pipefail
@@ -163,8 +164,15 @@ jobs:
             --data '{"username":"ciadmin","display_name":"CI Admin","password":"ci-administrator-only","site_name":"PersonaOS Voice CI"}' \
             http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
           python3 -u tests/e2e/voice_live.py --configure | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -u tests/e2e/character_knowledge_live.py | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY"
+          knowledge_status=0
+          python3 -u tests/e2e/character_knowledge_live.py | tee -a "$GITHUB_STEP_SUMMARY" || knowledge_status=$?
+          voice_status=0
+          python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY" || voice_status=$?
+          echo "Character knowledge exit: $knowledge_status (0=pass, 2=review required)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Web voice exit: $voice_status (0=pass)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$knowledge_status" != 0 ] || [ "$voice_status" != 0 ]; then
+            exit 1
+          fi
       - name: Report server voice timing
         if: always()
         run: |
