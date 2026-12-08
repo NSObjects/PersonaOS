@@ -2,6 +2,12 @@ name: Model tool selection evaluation (paid)
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Tool selection evaluation target
+        type: choice
+        options: [general, knowledge]
+        default: general
 
 permissions:
   contents: read
@@ -17,7 +23,14 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Evaluate general search selection with real model
+        if: inputs.target != 'knowledge'
         env:
           PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
           PERSONAOS_TEST_SEARCH_SELECTION: "1"
         run: go test -count=1 -v -timeout=3m ./internal/modules/agentdemo/usecase -run '^TestLiveGeneralSearchFallback$'
+      - name: Evaluate knowledge tool selection with real model
+        if: inputs.target == 'knowledge'
+        env:
+          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          PERSONAOS_TEST_KNOWLEDGE_SELECTION: "1"
+        run: go test -count=1 -v -timeout=4m ./internal/modules/agentdemo/usecase -run '^TestLiveKnowledgeToolSelection$'
