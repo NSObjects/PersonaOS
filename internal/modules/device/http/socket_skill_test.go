@@ -70,27 +70,25 @@ func TestDeviceSkillDispatchBeforeVoiceWithoutACK(t *testing.T) {
 	sid := readFirmwareHelloWithMCP(t, conn)
 	initializeMCPTestDevice(t, conn, sid)
 	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer","minimum":-1,"maximum":1},"speed":{"type":"integer","minimum":100,"maximum":3000}},"required":["action","direction","speed"]}}]}}`)
-	{
-		sendTestUtterance(t, conn, sid)
-		assertReplyEvent(t, conn, sid, sttMessage, "")
-		request := readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20))
-		if request.Payload.Params.Name != socketMotionTool ||
-			string(request.Payload.Params.Arguments) != `{"action":"hands_up","direction":1,"speed":1000}` {
-			t.Fatalf("unexpected action request: %+v", request)
-		}
-		assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
-		assertTestPacket(t, conn)
-		assertTestPacket(t, conn)
-		assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
-		payload, err := json.Marshal(map[string]any{
-			"jsonrpc": "2.0", "id": request.Payload.ID,
-			"result": json.RawMessage(`{"content":[{"type":"text","text":"true"}],"isError":false}`),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeMCPTestResponse(t, conn, sid, string(payload))
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	request := readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20))
+	if request.Payload.Params.Name != socketMotionTool ||
+		string(request.Payload.Params.Arguments) != `{"action":"hands_up","direction":1,"speed":1000}` {
+		t.Fatalf("unexpected action request: %+v", request)
 	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	payload, err := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": request.Payload.ID,
+		"result": json.RawMessage(`{"content":[{"type":"text","text":"true"}],"isError":false}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeMCPTestResponse(t, conn, sid, string(payload))
 }
 
 func TestDeviceSkillResolverRejectsUnavailableAndStaleTurn(t *testing.T) {

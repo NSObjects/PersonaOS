@@ -24,7 +24,7 @@ type mcpDirectory struct {
 func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSkillResolver {
 	return func(active catalog.PublishedDeviceConfig) agent.DeviceSkillPlan {
 		directory := s.mcpDirectory.Load()
-		if directory == nil || active.DeviceType.ID != s.deviceTypeID || active.Version <= 0 || !s.turns.IsActive(turn) {
+		if directory == nil || active.DeviceType.ID != s.deviceTypeID || active.Version <= 0 || !s.turns.IsActive(turn) || !s.canOfferAction(turn) {
 			return agent.DeviceSkillPlan{}
 		}
 		bindings := device.ResolveDeviceSkillBindings(active, directory.tools, nil)
@@ -47,6 +47,12 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 			},
 		}
 	}
+}
+
+func (s *deviceCaptureSession) canOfferAction(turn *xiaozhi.Turn) bool {
+	s.actionMu.Lock()
+	defer s.actionMu.Unlock()
+	return s.actionWindow.allows(turn.Number(), time.Now())
 }
 
 func (s *deviceCaptureSession) dispatchAction(turn *xiaozhi.Turn, ref string, binding device.DeviceSkillBinding) error {
