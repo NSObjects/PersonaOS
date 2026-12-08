@@ -76,8 +76,8 @@ func TestControlledReplyDiscardsDeviceSuffixOnLateToolCall(t *testing.T) {
 		marker := control.FormatMarker(gateTestEvent())
 		call := schema.FunctionToolCall{CallID: "gate-tool", Name: weatherToolName, Arguments: httpFixtureCityArgs}
 		message := &adk.TypedMessageVariant[*schema.AgenticMessage]{
-			AgenticRole: schema.AgenticRoleTypeAssistant,
-			IsStreaming: true,
+			AgenticRole:   schema.AgenticRoleTypeAssistant,
+			IsStreaming:   true,
 			MessageStream: schema.StreamReaderFromArray([]*schema.AgenticMessage{
 				testAssistantMessage(gateTestPrefix+marker[:3], nil),
 				testAssistantMessage(marker[3:]+gateTestSuffix, nil),
@@ -106,8 +106,8 @@ func TestControlledReplyCommitsFinalDeviceSuffix(t *testing.T) {
 	var delivered []control.Event
 	output := gateTestOutput(&delivered)
 	message := &adk.TypedMessageVariant[*schema.AgenticMessage]{
-		AgenticRole: schema.AgenticRoleTypeAssistant,
-		IsStreaming: true,
+		AgenticRole:   schema.AgenticRoleTypeAssistant,
+		IsStreaming:   true,
 		MessageStream: schema.StreamReaderFromArray([]*schema.AgenticMessage{
 			testAssistantMessage(gateTestPrefix, nil),
 			testAssistantMessage(control.FormatMarker(gateTestEvent())+gateTestSuffix, nil),

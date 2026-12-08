@@ -147,9 +147,6 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if toolCallingAllowed {
 		iterations = 4
 	}
-	if in.controlReply != nil {
-		in.controlReply.deferDevice = toolCallingAllowed
-	}
 	agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
 		Name: "character_demo", Model: u.model, Instruction: instruction,
 		MaxIterations: iterations,
@@ -168,7 +165,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	}
 	emit = observeReplyText(runCtx, emit)
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil || in.controlReply != nil})
-	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, in.controlReply, toolSelectionOptions(toolCallingAllowed)...)
+	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, in.controlReply, toolCallingAllowed)
 	if err != nil {
 		return "", scope, err
 	}
@@ -251,7 +248,11 @@ func toolSelectionOptions(enabled bool) []adk.AgentRunOption {
 	})}
 }
 
-func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, controlled *controlReplyOutput, opts ...adk.AgentRunOption) (string, error) {
+func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, controlled *controlReplyOutput, toolCallingAllowed bool) (string, error) {
+	if controlled != nil {
+		controlled.deferDevice = toolCallingAllowed
+	}
+	opts := toolSelectionOptions(toolCallingAllowed)
 	observer := observerFrom(ctx)
 	var handler *executionCallbacks
 	if observer != nil {
