@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/NSObjects/go-speech/transport"
@@ -27,6 +28,7 @@ func (c *warmupClientStub) Warmup(ctx context.Context, voice string, count int) 
 }
 
 func TestWarmupTargetCapabilities(t *testing.T) {
+	const testVoice = "test-voice"
 	full := transport.PoolCapabilities{Supported: true, Enabled: true, Warmup: true, Duplex: true}
 	for _, tc := range []struct {
 		name   string
@@ -35,8 +37,8 @@ func TestWarmupTargetCapabilities(t *testing.T) {
 		want   string
 		ok     bool
 	}{
-		{name: "shared", voice: "test-voice", ok: true},
-		{name: "voice-specific", change: func(p *transport.PoolCapabilities) { p.VoiceSpecific = true }, voice: "test-voice", want: "test-voice", ok: true},
+		{name: "shared", voice: testVoice, ok: true},
+		{name: "voice-specific", change: func(p *transport.PoolCapabilities) { p.VoiceSpecific = true }, voice: testVoice, want: testVoice, ok: true},
 		{name: "missing voice", change: func(p *transport.PoolCapabilities) { p.VoiceSpecific = true }},
 		{name: "unsupported", change: func(p *transport.PoolCapabilities) { p.Supported = false }},
 		{name: "disabled", change: func(p *transport.PoolCapabilities) { p.Enabled = false }},
@@ -81,11 +83,13 @@ func TestTTSWarmupCancellationReleasesSnapshot(t *testing.T) {
 			Release: func() { close(released) },
 		}, nil
 	})
-	stop := voice.StartTTSWarmup(t.Context(), 7)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	stop := voice.StartTTSWarmup(ctx, 7)
 	defer stop()
 	select {
 	case <-started:
-	case <-t.Context().Done():
+	case <-ctx.Done():
 		t.Fatal("warmup did not start")
 	}
 	stop()
@@ -115,11 +119,13 @@ func TestTTSWarmupFailureDoesNotGateSpeech(t *testing.T) {
 		Voice: &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
 	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) { return client, nil }, audio.Format{})
-	turn, err := NewDeviceConversation("warmup", 7).BeginVoice(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	turn, err := NewDeviceConversation("warmup", 7).BeginVoice(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := turn.RunSpeech(t.Context(), SpeechTurn{
+	out, err := turn.RunSpeech(ctx, SpeechTurn{
 		Warmup: voice.StartTTSWarmup,
 		Recognize: func(ctx context.Context) (SpeechRecognition, error) {
 			select {

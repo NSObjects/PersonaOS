@@ -20,7 +20,7 @@ type ttsWarmer interface {
 // session. The caller must stop it before releasing its request snapshot.
 // Preparation is best effort and does not gate recognition or reply.
 func (u *VoiceUsecase) StartTTSWarmup(ctx context.Context, deviceTypeID int64) func() {
-	if u == nil || u.configs == nil || ctx.Err() != nil || deviceTypeID <= 0 {
+	if u == nil || u.configs == nil || ctx == nil || ctx.Err() != nil || deviceTypeID <= 0 {
 		return func() {}
 	}
 	runCtx, cancel := context.WithTimeout(ctx, ttsWarmupTimeout)

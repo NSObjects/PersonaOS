@@ -10,7 +10,7 @@ import (
 // SpeechTurn provides transport-specific capture and delivery to the shared
 // session runtime. ASR, reply, history and cancellation remain one turn.
 type SpeechTurn struct {
-	Warmup    func(context.Context, int64) func()
+	Warmup     func(context.Context, int64) func()
 	Recognize  func(context.Context) (SpeechRecognition, error)
 	Recognized func(SpeechRecognition) error
 	Reply      func(context.Context, ChatInput) (ChatOutput, error)
