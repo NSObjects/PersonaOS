@@ -121,6 +121,7 @@ type deviceCaptureSession struct {
 	deviceTypeID int64
 	recognize    deviceRecognizer
 	reply        deviceReply
+	warmup       func(context.Context, int64) func()
 	authorize    func(context.Context) error
 	traces       *deviceTraceStore
 	conversation *agent.DeviceConversation
@@ -295,7 +296,12 @@ func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, mode xiaozhi.List
 		s.failReply(turn, err)
 		return
 	}
+	warmup := s.warmup
+	if mode == xiaozhi.ModeRealtime {
+		warmup = nil // Already attempted on accepted speech, not silent capture.
+	}
 	_, err = conversation.RunSpeech(ctx, agent.SpeechTurn{
+		Warmup: warmup,
 		Recognize: func(ctx context.Context) (agent.SpeechRecognition, error) {
 			stage = "asr"
 			return recognize(ctx)

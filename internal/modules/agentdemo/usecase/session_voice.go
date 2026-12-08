@@ -10,6 +10,7 @@ import (
 // SpeechTurn provides transport-specific capture and delivery to the shared
 // session runtime. ASR, reply, history and cancellation remain one turn.
 type SpeechTurn struct {
+	Warmup    func(context.Context, int64) func()
 	Recognize  func(context.Context) (SpeechRecognition, error)
 	Recognized func(SpeechRecognition) error
 	Reply      func(context.Context, ChatInput) (ChatOutput, error)
@@ -31,6 +32,10 @@ func (t *ConversationTurn) RunSpeech(ctx context.Context, speech SpeechTurn) (Ch
 	return t.run(ctx, func(runCtx context.Context, in ChatInput) (ChatOutput, error) {
 		if speech.Recognize == nil || speech.Reply == nil {
 			return ChatOutput{}, apperr.NewBadRequest("invalid speech turn runtime")
+		}
+		if speech.Warmup != nil {
+			stop := speech.Warmup(runCtx, in.DeviceTypeID)
+			defer stop()
 		}
 		result, err := speech.Recognize(runCtx)
 		if err != nil {
