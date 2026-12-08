@@ -17,7 +17,6 @@ type knowledgeSourceModel struct {
 	Version          string  `gorm:"type:varchar(64);primaryKey"`
 	Filename         string  `gorm:"type:varchar(255);not null"`
 	Content          string  `gorm:"type:mediumtext;not null"`
-	RawContent       []byte  `gorm:"type:mediumblob"`
 	ProcessingConfig *string `gorm:"type:text"`
 	CreatedAt        time.Time
 }
@@ -52,13 +51,7 @@ func (s *ResourceStore) saveKnowledgeSource(ctx context.Context, row knowledgeSo
 // LoadKnowledgeSource reads an archived original by its immutable revision.
 func (s *ResourceStore) LoadKnowledgeSource(ctx context.Context, version string) (string, string, error) {
 	row, err := s.loadKnowledgeSource(ctx, version)
-	if err != nil {
-		return "", "", err
-	}
-	if row.RawContent != nil {
-		return "", "", apperr.NewBadRequest("knowledge source requires binary reader")
-	}
-	return row.Filename, row.Content, nil
+	return row.Filename, row.Content, err
 }
 
 // LoadKnowledgeSourceWithProcessing reads archived settings; nil indicates a legacy row.
@@ -67,25 +60,17 @@ func (s *ResourceStore) LoadKnowledgeSourceWithProcessing(ctx context.Context, v
 	if err != nil {
 		return "", "", nil, err
 	}
-	if row.RawContent != nil {
-		return "", "", nil, apperr.NewBadRequest("knowledge source requires binary reader")
-	}
-	profile, err := decodeKnowledgeProfile(row.ProcessingConfig)
-	return row.Filename, row.Content, profile, err
-}
-
-func decodeKnowledgeProfile(config *string) (*knowledgeprocessing.Profile, error) {
-	if config == nil {
-		return nil, nil
+	if row.ProcessingConfig == nil {
+		return row.Filename, row.Content, nil, nil
 	}
 	var profile knowledgeprocessing.Profile
-	if err := json.Unmarshal([]byte(*config), &profile); err != nil {
-		return nil, err
+	if err := json.Unmarshal([]byte(*row.ProcessingConfig), &profile); err != nil {
+		return "", "", nil, err
 	}
 	if err := profile.Validate(); err != nil {
-		return nil, err
+		return "", "", nil, err
 	}
-	return &profile, nil
+	return row.Filename, row.Content, &profile, nil
 }
 
 func (s *ResourceStore) loadKnowledgeSource(ctx context.Context, version string) (knowledgeSourceModel, error) {

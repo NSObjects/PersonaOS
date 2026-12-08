@@ -29,14 +29,6 @@ func (h *ResourceHandler) AppendKnowledgeSource(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if isKnowledgeMultipart(c.Request()) {
-		filename, data, readErr := readKnowledgePDF(c.Request())
-		if readErr != nil {
-			return readErr
-		}
-		value, appendErr := h.uc.AppendKnowledgePDF(c.Request().Context(), id, filename, data)
-		return h.sourceMutationResponse(c, id, "appended knowledge source", value, appendErr)
-	}
 	var in struct {
 		Filename string `json:"filename"`
 		Text     string `json:"text"`

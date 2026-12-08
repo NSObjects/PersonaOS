@@ -18,7 +18,6 @@ import (
 func TestResourceStoreMySQLLifecycle(t *testing.T) {
 	t.Run("knowledge reference CAS", testKnowledgeReferenceCAS)
 	t.Run("knowledge processing archive", testKnowledgeProcessingArchive)
-	t.Run("knowledge raw archive", testKnowledgeRawArchive)
 	db := integrationDB(t)
 	ctx := context.Background()
 	store, err := catalogmysql.NewResourceStore(ctx, db)
