@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	formatCSV       = ".csv"
+	formatTSV       = ".tsv"
 	maxTableRecords = 2048
 	maxTableColumns = 256
 	maxTableText    = 2 << 20
@@ -21,7 +23,7 @@ const (
 // SupportsTextFormat reports formats accepted by managed UTF-8 imports.
 func SupportsTextFormat(filename string) bool {
 	switch strings.ToLower(filepath.Ext(filename)) {
-	case ".txt", ".md", ".markdown", ".csv", ".tsv":
+	case ".txt", ".md", ".markdown", formatCSV, formatTSV:
 		return true
 	default:
 		return false
@@ -32,7 +34,7 @@ func SupportsTextFormat(filename string) bool {
 // Plain text and Markdown share the same parser; CSV and TSV do not.
 func FormatKey(filename string) string {
 	switch ext := strings.ToLower(filepath.Ext(filename)); ext {
-	case ".csv", ".tsv":
+	case formatCSV, formatTSV:
 		return ext
 	default:
 		return "text"

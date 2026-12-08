@@ -66,8 +66,8 @@ func parseText(ctx context.Context, revision, filename, text string, config Conf
 	uri := strings.TrimSuffix(filename, ext) + strings.ToLower(ext)
 	p, err := parser.NewExtParser(ctx, &parser.ExtParserConfig{
 		Parsers: map[string]parser.Parser{
-			".csv": tableParser{delimiter: ','},
-			".tsv": tableParser{delimiter: '\t'},
+			formatCSV: tableParser{delimiter: ','},
+			formatTSV: tableParser{delimiter: '\t'},
 		},
 	})
 	if err != nil {
