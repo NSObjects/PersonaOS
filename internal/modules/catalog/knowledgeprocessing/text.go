@@ -62,8 +62,19 @@ func ProcessText(ctx context.Context, revision, filename, text string, config Co
 }
 
 func parseText(ctx context.Context, revision, filename, text string, config Config) ([]*schema.Document, error) {
-	docs, err := (parser.TextParser{}).Parse(ctx, strings.NewReader(strings.ReplaceAll(text, "\r\n", "\n")),
-		parser.WithURI(filename),
+	ext := filepath.Ext(filename)
+	uri := strings.TrimSuffix(filename, ext) + strings.ToLower(ext)
+	p, err := parser.NewExtParser(ctx, &parser.ExtParserConfig{
+		Parsers: map[string]parser.Parser{
+			".csv": tableParser{delimiter: ','},
+			".tsv": tableParser{delimiter: '\t'},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	docs, err := p.Parse(ctx, strings.NewReader(strings.ReplaceAll(text, "\r\n", "\n")),
+		parser.WithURI(uri),
 		parser.WithExtraMeta(map[string]any{
 			"source_revision": revision,
 			"source_name":     filename,

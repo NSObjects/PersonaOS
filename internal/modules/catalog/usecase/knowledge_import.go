@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -48,11 +47,10 @@ func (u *ResourceUsecase) prepareKnowledge(in ResourceInput, kind domain.Resourc
 		return in, nil, nil
 	}
 	filename := strings.TrimSpace(in.KnowledgeFilename)
-	ext := strings.ToLower(filepath.Ext(filename))
 	if kind != domain.ResourceKnowledgeBase || len(filename) > 255 || strings.ContainsAny(filename, "/\\\r\n\x00") ||
-		(ext != ".txt" && ext != ".md" && ext != ".markdown") || len(in.KnowledgeText) > maxKnowledgeUploadBytes ||
+		!knowledgeprocessing.SupportsTextFormat(filename) || len(in.KnowledgeText) > maxKnowledgeUploadBytes ||
 		!utf8.ValidString(in.KnowledgeText) || strings.TrimSpace(in.KnowledgeText) == "" {
-		return in, nil, apperr.NewBadRequest("仅支持非空 UTF-8 TXT 或 Markdown 文档，大小不超过 64 KiB")
+		return in, nil, apperr.NewBadRequest("仅支持非空 UTF-8 TXT、Markdown、CSV 或 TSV 文档，大小不超过 64 KiB")
 	}
 	if u.sources == nil || u.indexer == nil {
 		return in, nil, apperr.New(apperr.ErrInternalServer, "知识库向量服务未配置")
