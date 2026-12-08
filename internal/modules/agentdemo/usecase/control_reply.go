@@ -20,43 +20,56 @@ type controlReplyOutput struct {
 	emit         func(control.Event) error
 	finish       func() error
 	bytes        int
+	deferDevice  bool
 }
 
 func readAssistantMessage(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, correcting bool) (string, error) {
-	if correcting && output.IsStreaming {
-		return readAgentStream(ctx, output, emit, true)
+	reply, _, err := readAssistantMessageStatus(ctx, output, emit, correcting)
+	return reply, err
+}
+
+func readAssistantMessageStatus(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, correcting bool) (string, bool, error) {
+	if output.IsStreaming {
+		return readAgentStreamStatus(ctx, output, emit, correcting)
 	}
-	return readAgentReply(ctx, output, emit)
+	// readAgentReply already suppresses a non-streaming tool-call message.
+	reply, err := readAgentReply(ctx, output, emit)
+	return reply, false, err
 }
 
 func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], observe func(string) error, correcting bool) (string, error) {
 	var decoder control.Decoder
 	var plain strings.Builder
 	var rejected, syntax int
+	gate := deviceCommitGate{enabled: o.deferDevice}
+	deliver := func(event control.Event) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if event.Kind == control.Text {
+			plain.WriteString(event.Value)
+			if observe != nil {
+				if err := observe(event.Value); err != nil {
+					return err
+				}
+			}
+		}
+		return o.emit(event)
+	}
 	consume := func(events []control.Event, issues []control.Issue) error {
 		syntax += len(issues)
 		for _, event := range events {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if event.Kind == control.Text {
-				plain.WriteString(event.Value)
-				if observe != nil {
-					if err := observe(event.Value); err != nil {
-						return err
-					}
-				}
-			} else if !o.capabilities.Allows(event) {
+			if event.Kind != control.Text && !o.capabilities.Allows(event) {
 				rejected++
 				continue
 			}
-			if err := o.emit(event); err != nil {
+			if err := gate.write(ctx, event, deliver); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	_, err := readAssistantMessage(ctx, output, func(delta string) error {
+	_, toolCalling, err := readAssistantMessageStatus(ctx, output, func(delta string) error {
 		if !IsDeviceReply(ctx) {
 			o.bytes += len(delta)
 			if o.bytes > maxVoiceText {
@@ -69,6 +82,9 @@ func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageV
 		return "", err
 	}
 	if err := consume(decoder.Finish()); err != nil {
+		return "", err
+	}
+	if err := gate.finish(ctx, toolCalling, deliver); err != nil {
 		return "", err
 	}
 	if syntax+rejected > 0 {

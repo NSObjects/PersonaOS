@@ -142,8 +142,9 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if err != nil {
 		return "", scope, err
 	}
+	toolCallingAllowed := len(tools) > 0 || len(handlers) > 0
 	iterations := 1
-	if len(tools) > 0 || len(handlers) > 0 {
+	if toolCallingAllowed {
 		iterations = 4
 	}
 	agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
@@ -164,7 +165,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	}
 	emit = observeReplyText(runCtx, emit)
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil || in.controlReply != nil})
-	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, in.controlReply, toolSelectionOptions(len(tools) > 0 || len(handlers) > 0)...)
+	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, in.controlReply, toolCallingAllowed)
 	if err != nil {
 		return "", scope, err
 	}
@@ -247,7 +248,11 @@ func toolSelectionOptions(enabled bool) []adk.AgentRunOption {
 	})}
 }
 
-func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, controlled *controlReplyOutput, opts ...adk.AgentRunOption) (string, error) {
+func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, controlled *controlReplyOutput, toolCallingAllowed bool) (string, error) {
+	if controlled != nil {
+		controlled.deferDevice = toolCallingAllowed
+	}
+	opts := toolSelectionOptions(toolCallingAllowed)
 	observer := observerFrom(ctx)
 	var handler *executionCallbacks
 	if observer != nil {
@@ -357,30 +362,36 @@ func readAgentReply(ctx context.Context, output *adk.TypedMessageVariant[*schema
 }
 
 func readAgentStream(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, bufferCorrection bool) (string, error) {
+	reply, _, err := readAgentStreamStatus(ctx, output, emit, bufferCorrection)
+	return reply, err
+}
+
+func readAgentStreamStatus(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, bufferCorrection bool) (string, bool, error) {
 	stream := output.MessageStream
 	defer stream.Close()
 	if output.AgenticRole != schema.AgenticRoleTypeAssistant {
-		return "", nil
+		return "", false, nil
 	}
 	var reply strings.Builder
 	toolCalling := false
 	for {
 		msg, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			return finishAgentStream(reply.String(), emit, bufferCorrection, toolCalling)
+			text, finishErr := finishAgentStream(reply.String(), emit, bufferCorrection, toolCalling)
+			return text, toolCalling, finishErr
 		}
 		if err != nil {
-			return "", fmt.Errorf("read eino agent stream: %w", err)
+			return "", toolCalling, fmt.Errorf("read eino agent stream: %w", err)
 		}
 		if msg == nil {
 			continue
 		}
 		if err := checkAgenticStatus(msg); err != nil {
-			return "", err
+			return "", toolCalling, err
 		}
 		if len(msg.ContentBlocks) > 0 {
 			if err := reportDeviceReplyProgress(ctx); err != nil {
-				return "", err
+				return "", toolCalling, err
 			}
 		}
 		// Ordinary turns stream immediately. A correction round is buffered until
@@ -396,7 +407,7 @@ func readAgentStream(ctx context.Context, output *adk.TypedMessageVariant[*schem
 		reply.WriteString(text)
 		if emit != nil && !bufferCorrection {
 			if err := emit(text); err != nil {
-				return "", err
+				return "", toolCalling, err
 			}
 		}
 	}
