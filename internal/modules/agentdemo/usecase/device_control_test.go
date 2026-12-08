@@ -37,12 +37,12 @@ func (m *deviceControlTestModel) Stream(_ context.Context, messages []*schema.Ag
 func TestDeviceControlReplyWithoutOrWithSpeech(t *testing.T) {
 	for _, expressive := range []bool{false, true} {
 		for _, silent := range []bool{false, true} {
-			testDeviceControlReply(t, expressive, silent)
+			testDeviceControlReply(t, expressive, silent, false)
 		}
 	}
 }
 
-func testDeviceControlReply(t *testing.T, expressive, silent bool) {
+func testDeviceControlReply(t *testing.T, expressive, silent, unknown bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -82,6 +82,9 @@ func testDeviceControlReply(t *testing.T, expressive, silent bool) {
 		}
 		raw += wantText
 	}
+	if unknown {
+		raw = control.FormatMarker(control.Event{Kind: control.Action, Value: "unknown_gesture"})
+	}
 	m := &deviceControlTestModel{raw: raw}
 	opened := make(chan time.Time, 1)
 	client := &expressiveStubClient{duplexClientStub: duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}, deadline: opened}, inline: expressive}
@@ -96,11 +99,23 @@ func testDeviceControlReply(t *testing.T, expressive, silent bool) {
 		spoken.Write(chunk.Data)
 		return nil
 	})
+	if unknown {
+		if err == nil || sent.Load() != 0 || len(opened) != 0 || spoken.Len() != 0 {
+			t.Fatalf("unknown control: out=%+v audio=%q sent=%d opens=%d err=%v", out, spoken.String(), sent.Load(), len(opened), err)
+		}
+		return
+	}
 	if err != nil || out.Reply != wantText || out.DeviceControls != 1 || sent.Load() != 1 || spoken.String() != wantAudio {
 		t.Fatalf("expressive=%t silent=%t out=%+v audio=%q sent=%d err=%v", expressive, silent, out, spoken.String(), sent.Load(), err)
 	}
 	if (len(opened) == 0) != silent || !strings.Contains(testMessageText(m.last[0]), marker) {
 		t.Fatalf("silent=%t opens=%d missing capability or unexpected TTS lifecycle", silent, len(opened))
+	}
+}
+
+func TestDeviceControlReplyRejectsUnknownOnly(t *testing.T) {
+	for _, expressive := range []bool{false, true} {
+		testDeviceControlReply(t, expressive, true, true)
 	}
 }
 
