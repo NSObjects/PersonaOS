@@ -62,3 +62,25 @@ func TestFirmwareCredentials(t *testing.T) {
 		t.Fatalf("missing token = %v", err)
 	}
 }
+
+func TestHelloExpressionCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		list string
+		want int
+	}{
+		{name: "supported", list: `["happy","neutral"]`, want: 2},
+		{name: "duplicate", list: `["happy","happy"]`},
+		{name: "invalid", list: `["Happy"]`},
+		{name: "empty", list: `[]`},
+		{name: "oversized", list: "[" + strings.Repeat(`"happy",`, 32) + `"neutral"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := strings.Replace(firmwareHello, `"features":`, `"expressions":`+tc.list+`,"features":`, 1)
+			msg, err := ParseHello([]byte(raw))
+			if err != nil || len(msg.Expressions) != tc.want || msg.Features == nil || !msg.Features.MCP {
+				t.Fatalf("expression hello=%+v err=%v", msg, err)
+			}
+		})
+	}
+}

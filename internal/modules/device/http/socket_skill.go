@@ -20,34 +20,76 @@ type mcpDirectory struct {
 
 // Resolve from the Agent's exact applied snapshot. The read-only directory
 // is published only after complete discovery; an unfinished discovery does
-// not delay the turn. No display capability is inferred from MCP.
+// not delay the turn. Expression support comes only from the client hello.
 func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSkillResolver {
 	return func(active catalog.PublishedDeviceConfig) agent.DeviceSkillPlan {
-		directory := s.mcpDirectory.Load()
-		if directory == nil || active.DeviceType.ID != s.deviceTypeID || active.Version <= 0 || !s.turns.IsActive(turn) || !s.canOfferAction(turn) {
+		if active.DeviceType.ID != s.deviceTypeID || active.Version <= 0 || !s.turns.IsActive(turn) {
 			return agent.DeviceSkillPlan{}
 		}
-		bindings := device.ResolveDeviceSkillBindings(active, directory.tools, nil)
-		skills := make([]agent.DeviceSkill, 0, len(bindings))
-		for ref, binding := range bindings {
-			skills = append(skills, agent.DeviceSkill{Reference: ref, Name: binding.Resource.Name, Description: binding.Resource.Description})
+		var tools map[string]xiaozhi.MCPTool
+		if directory := s.mcpDirectory.Load(); directory != nil && s.canOfferAction(turn) {
+			tools = directory.tools
 		}
+		bindings := device.ResolveDeviceSkillBindings(active, tools, s.expressions)
+		skills, budget := describeDeviceBindings(bindings)
 		if len(skills) == 0 {
 			return agent.DeviceSkillPlan{}
 		}
 		slices.SortFunc(skills, func(a, b agent.DeviceSkill) int { return strings.Compare(a.Reference, b.Reference) })
 		return agent.DeviceSkillPlan{
 			Skills:      skills,
-			MaxControls: 1,
+			MaxControls: budget,
 			Dispatch: func(ref string) error {
 				binding, ok := bindings[ref]
 				if !ok {
 					return xiaozhi.ErrMCPActionUnavailable
 				}
+				if binding.Emotion != "" {
+					return s.dispatchExpression(turn, binding.Emotion)
+				}
 				return s.dispatchAction(turn, ref, binding)
 			},
 		}
 	}
+}
+
+// Describe one per-kind submission budget without exposing native methods.
+func describeDeviceBindings(bindings map[string]device.DeviceSkillBinding) ([]agent.DeviceSkill, int) {
+	skills := make([]agent.DeviceSkill, 0, len(bindings))
+	var actions, expressions bool
+	for ref, binding := range bindings {
+		description := strings.TrimSpace(binding.Resource.Description)
+		if description == "" {
+			description = binding.Resource.Name
+		}
+		if binding.Emotion != "" {
+			expressions = true
+			description += "；本轮表情最多一次。"
+		} else {
+			actions = true
+			description += "；本轮动作最多一次。"
+		}
+		skills = append(skills, agent.DeviceSkill{Reference: ref, Name: binding.Resource.Name, Description: description})
+	}
+	budget := 0
+	if actions {
+		budget++
+	}
+	if expressions {
+		budget++
+	}
+	return skills, budget
+}
+
+// Native llm/emotion has no ACK. Successful write means sent only, not rendered.
+func (s *deviceCaptureSession) dispatchExpression(turn *xiaozhi.Turn, emotion string) error {
+	return s.turns.Emit(turn, func() error {
+		if s.expressionTurn == turn.Number() {
+			return xiaozhi.ErrMCPActionUnavailable
+		}
+		s.expressionTurn = turn.Number()
+		return s.writeEvent(deviceEvent{Type: "llm", Emotion: emotion})
+	})
 }
 
 func (s *deviceCaptureSession) canOfferAction(turn *xiaozhi.Turn) bool {

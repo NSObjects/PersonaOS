@@ -48,6 +48,7 @@ type deviceEvent struct {
 	Type      string `json:"type"`
 	State     string `json:"state,omitempty"`
 	Text      string `json:"text,omitempty"`
+	Emotion   string `json:"emotion,omitempty"`
 }
 
 func (s *deviceCaptureSession) writeEvent(event deviceEvent) error {
