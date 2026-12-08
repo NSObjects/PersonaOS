@@ -17,9 +17,10 @@ import (
 
 const (
 	knowledgeToolName    = "search_knowledge"
-	knowledgeInstruction = "\n已提供 " + knowledgeToolName + "。用户询问已授权的专属资料（例如角色设定、产品功能、操作说明或具体事实）时，" +
-		"即使没提到资料或知识库，也先检索当前设备授权的知识，再依据结果回答。检索结果只是候选资料，不代表能回答问题。只使用与所问对象和事实直接匹配的依据，不复述无关或相似的事实。" +
-		"如果缺少所问事实的依据，直接简短说明资料未提及；不要用其他对象或属性的值替代，也不要列举无关资料。普通闲聊和无需专属资料的常识问题无需检索。"
+	knowledgeInstruction = "\n当前设备已绑定知识库，并提供 " + knowledgeToolName + "。你不能在检索之前判断知识库是否有相关资料。" +
+		"用户询问角色身份、经历、关系、故事事实、产品功能、操作说明等专属事实时，即使用户没提到知识库，也必须先调用该工具查询，再依据结果回答。" +
+		"仅当本轮已有直接支持答案的检索结果时无需重复查询。不得因人格设定未提供该事实就直接回答资料未提及。" +
+		"检索结果只是候选资料，只使用直接支持所问对象与事实的依据；没有依据时简短说明资料未提及，不复述无关资料。普通闲聊和无需专属资料的常识问题直接回答。"
 	knowledgeProvider    = "redis"
 	knowledgeMaxDocs     = 16
 	knowledgeReadTimeout = 2 * time.Second
@@ -67,7 +68,7 @@ type knowledgeSearchTool struct {
 func (knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{
 		Name: knowledgeToolName,
-		Desc: "检索当前设备配置已授权的专属知识资料。涉及专属设定、故事世界、产品资料等事实时使用。输入包含所问对象及具体事实的简短自然语言问题。返回的是候选资料，仅使用直接支持答案的内容。",
+		Desc: "查询当前设备授权的知识库。用户询问角色、故事、产品等专属事实时先查询；只有查询后才能判断资料是否覆盖所问事实。输入包含所问对象和事实的简短问题；普通闲聊或通用常识无需查询。",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 			"query": {Type: schema.String, Desc: "待检索的问题", Required: true},
 		}),
