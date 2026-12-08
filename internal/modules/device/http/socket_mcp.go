@@ -15,16 +15,16 @@ func (s *deviceCaptureSession) startMCP() bool {
 		return false
 	}
 	s.mcp = d
-	return s.writeMCP(request)
+	return s.writeMCP(request) == nil
 }
 
-func (s *deviceCaptureSession) writeMCP(request xiaozhi.MCPRequest) bool {
+func (s *deviceCaptureSession) writeMCP(request xiaozhi.MCPRequest) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	if err := s.conn.SetWriteDeadline(time.Now().Add(deviceWriteTimeout)); err != nil {
-		return false
+		return err
 	}
-	return s.conn.WriteJSON(request) == nil
+	return s.conn.WriteJSON(request)
 }
 
 // MCP negotiation runs on the socket reader. It cannot block waiting for a
@@ -34,19 +34,23 @@ func (s *deviceCaptureSession) handleMCP(data []byte) bool {
 	if err != nil {
 		return false
 	}
+	if receipt, matched := s.mcpActions.Resolve(reply, time.Now()); matched {
+		s.logActionReceipt(receipt)
+		return true
+	}
 	requests, err := s.mcp.Advance(reply, time.Now())
 	if err != nil {
 		log.Debug().Err(err).Int64("device_id", s.deviceID).Msg("MCP discovery unavailable")
 		return true
 	}
 	for _, request := range requests {
-		if !s.writeMCP(request) {
+		if err := s.writeMCP(request); err != nil {
 			return false
 		}
 	}
-	if !s.mcpReady {
+	if s.mcpDirectory.Load() == nil {
 		if tools, ready := s.mcp.Tools(); ready {
-			s.mcpReady = true
+			s.mcpDirectory.Store(&mcpDirectory{tools: tools})
 			log.Info().Int64("device_id", s.deviceID).Int("tools", len(tools)).Msg("MCP directory discovered")
 		}
 	}
