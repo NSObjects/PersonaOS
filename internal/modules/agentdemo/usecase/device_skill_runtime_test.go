@@ -64,8 +64,8 @@ func checkDeviceSkillVoice(t *testing.T, parts []string, want string, commands b
 		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
 		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
-	model := &skillStreamModel{parts: parts}
-	chat := NewChatUsecase(cfg, model)
+	chatModel := &skillStreamModel{parts: parts}
+	chat := NewChatUsecase(cfg, chatModel)
 	opened := make(chan time.Time, 1)
 	voice := NewVoiceUsecase(cfg, nil, func(string) (tts.Client, error) {
 		return &duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}, deadline: opened}, nil
@@ -90,13 +90,13 @@ func checkDeviceSkillVoice(t *testing.T, parts []string, want string, commands b
 		spoken.Write(chunk.Data)
 		return nil
 	})
-	if (err != nil) != fail || out.Reply != want || spoken.String() != want || len(actions) != count || (len(opened) != 0) != open {
+	if (err != nil) != fail || out.Reply != want || out.DeviceActions != count || spoken.String() != want || len(actions) != count || (len(opened) != 0) != open {
 		t.Fatalf("out=%+v err=%v spoken=%q actions=%v open=%d", out, err, spoken.String(), actions, len(opened))
 	}
-	if model.calls != 1 || len(model.last) == 0 {
-		t.Fatalf("model calls=%d", model.calls)
+	if chatModel.calls != 1 || len(chatModel.last) == 0 {
+		t.Fatalf("model calls=%d", chatModel.calls)
 	}
-	prompt := testMessageText(model.last[0])
+	prompt := testMessageText(chatModel.last[0])
 	if strings.Contains(prompt, runtimeForwardMarker) != commands {
 		t.Fatal("prompt did not match current hardware capabilities")
 	}

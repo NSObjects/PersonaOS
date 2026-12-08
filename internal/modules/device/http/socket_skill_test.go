@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 
 	"github.com/NSObjects/go-speech/audio"
+	"github.com/gorilla/websocket"
 
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
@@ -63,9 +65,7 @@ func skillTestReply(ctx context.Context, in agent.ChatInput, emit func(audio.Chu
 // firmware emulator withholds its action ACK until speech has finished.
 func TestDeviceSkillDispatchBeforeVoiceWithoutACK(t *testing.T) {
 	conn := deviceTestConn(t, simulateRecognition, skillTestReply)
-	sid := readFirmwareHelloWithMCP(t, conn)
-	initializeMCPTestDevice(t, conn, sid)
-	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer","minimum":-1,"maximum":1}},"required":["action","direction"]}}]}}`)
+	sid := initializeMotionTestDevice(t, conn)
 	for turn := range 2 {
 		sendTestUtterance(t, conn, sid)
 		assertReplyEvent(t, conn, sid, sttMessage, "")
@@ -119,4 +119,44 @@ func TestDeviceSkillResolverRejectsUnavailableAndStaleTurn(t *testing.T) {
 	if plan := resolve(active); len(plan.Skills) != 0 {
 		t.Fatal("stale turn resolved a new plan")
 	}
+}
+
+func initializeMotionTestDevice(t *testing.T, conn *websocket.Conn) string {
+	t.Helper()
+	sid := readFirmwareHelloWithMCP(t, conn)
+	initializeMCPTestDevice(t, conn, sid)
+	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer","minimum":-1,"maximum":1}},"required":["action","direction"]}}]}}`)
+	return sid
+}
+
+func TestDeviceSilentSkillCompletesWithoutAudioAndKeepsNextTurn(t *testing.T) {
+	var calls atomic.Int32
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		if calls.Add(1) != 1 {
+			if len(in.History) != 0 {
+				return agent.ChatOutput{}, errors.New("silent turn polluted dialog history")
+			}
+			return testReply(ctx, in, emit)
+		}
+		plan := agent.ResolveDeviceSkills(ctx, socketSkillConfig(in.DeviceTypeID))
+		if len(plan.Skills) != 1 || plan.Dispatch == nil {
+			return agent.ChatOutput{}, errors.New("missing motion plan")
+		}
+		if err := plan.Dispatch(socketMotionRef); err != nil {
+			return agent.ChatOutput{}, err
+		}
+		return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, DeviceActions: 1}, nil
+	})
+	sid := initializeMotionTestDevice(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	readMCPTestRequest(t, conn, sid, "tools/call", 1<<20)
+	// No tts/start or binary packet may be sent for the silent turn.
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 }
