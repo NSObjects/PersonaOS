@@ -6,6 +6,7 @@ require (
 	github.com/NSObjects/go-speech v0.0.0-20261204011312-b3a75374bf9b
 	github.com/casbin/casbin/v3 v3.11.0
 	github.com/cloudwego/eino v0.9.23
+	github.com/cloudwego/eino-ext/components/document/parser/pdf v0.0.0-20260331062610-b960420b3322
 	github.com/cloudwego/eino-ext/components/document/transformer/splitter/recursive v0.0.0-20250828061307-a19adf5c9b50
 	github.com/cloudwego/eino-ext/components/embedding/ark v0.1.2
 	github.com/cloudwego/eino-ext/components/indexer/redis v0.0.0-20260311025316-4c50dabf6b51
@@ -73,6 +74,7 @@ require (
 	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.0 // indirect
 	github.com/leodido/go-urn v1.5.0 // indirect
+	github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

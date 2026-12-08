@@ -39,6 +39,7 @@ type knowledgeSource struct {
 	version    string
 	filename   string
 	text       string
+	raw        []byte
 	processing *knowledgeprocessing.Profile
 }
 

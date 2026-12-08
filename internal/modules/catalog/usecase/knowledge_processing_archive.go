@@ -17,14 +17,10 @@ type knowledgeProcessingArchiveReader interface {
 
 func (u *ResourceUsecase) archiveKnowledgeSource(ctx context.Context, source *knowledgeSource) error {
 	if _, native := u.indexer.(KnowledgeDocumentIndexer); !native {
-		if source.processing != nil {
+		if source.processing != nil || source.raw != nil {
 			return apperr.NewConflict("knowledge document indexer is unavailable")
 		}
 		return u.sources.SaveKnowledgeSource(ctx, source.version, source.filename, source.text)
-	}
-	writer, ok := u.sources.(knowledgeProcessingArchiveWriter)
-	if !ok {
-		return apperr.New(apperr.ErrInternalServer, "knowledge processing archive is not configured")
 	}
 	if source.processing == nil {
 		profile := knowledgeprocessing.DefaultProfile()
@@ -32,6 +28,17 @@ func (u *ResourceUsecase) archiveKnowledgeSource(ctx context.Context, source *kn
 	}
 	if err := source.processing.Validate(); err != nil {
 		return err
+	}
+	if source.raw != nil {
+		writer, ok := u.sources.(knowledgeRawArchiveWriter)
+		if !ok {
+			return apperr.New(apperr.ErrInternalServer, "knowledge binary archive is not configured")
+		}
+		return writer.SaveKnowledgeSourceBytes(ctx, source.version, source.filename, source.raw, *source.processing)
+	}
+	writer, ok := u.sources.(knowledgeProcessingArchiveWriter)
+	if !ok {
+		return apperr.New(apperr.ErrInternalServer, "knowledge processing archive is not configured")
 	}
 	return writer.SaveKnowledgeSourceWithProcessing(ctx, source.version, source.filename, source.text, *source.processing)
 }
