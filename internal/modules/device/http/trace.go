@@ -40,10 +40,14 @@ type deviceTurnTrace struct {
 }
 
 func newDeviceTurnTrace(s *deviceCaptureSession, turn *xiaozhi.Turn, mode xiaozhi.ListeningMode) *deviceTurnTrace {
-	return &deviceTurnTrace{
+	trace := &deviceTurnTrace{
 		start: time.Now(), sessionID: s.sessionID, deviceID: s.deviceID,
 		deviceTypeID: s.deviceTypeID, number: turn.Number(), mode: mode, store: s.traces,
 	}
+	if trace.store != nil {
+		trace.store.beginActions(deviceTraceKey{deviceID: trace.deviceID, sessionID: trace.sessionID, turn: trace.number})
+	}
+	return trace
 }
 
 func (t *deviceTurnTrace) record(event agent.ExecutionEvent) {

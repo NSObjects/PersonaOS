@@ -34,17 +34,22 @@ type DeviceTrace struct {
 	DroppedEvents       int                     `json:"dropped_events"`
 	Events              []agent.ExecutionEvent  `json:"events"`
 	Failure             *agent.ExecutionFailure `json:"failure,omitempty"`
+	Actions             []DeviceActionTrace     `json:"actions,omitempty"`
 }
 
 type deviceTraceStore struct {
 	mu     sync.Mutex
 	recent []DeviceTrace
+	active map[deviceTraceKey][]DeviceActionTrace
 }
 
 // add takes ownership of an immutable completed trace.
 func (s *deviceTraceStore) add(trace DeviceTrace) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	key := deviceTraceKey{deviceID: trace.DeviceID, sessionID: trace.SessionID, turn: trace.Turn}
+	trace.Actions = s.active[key]
+	delete(s.active, key)
 	s.recent = append(s.recent, trace)
 	count := 0
 	for i := len(s.recent) - 1; i >= 0; i-- {
@@ -67,7 +72,9 @@ func (s *deviceTraceStore) list(id int64) []DeviceTrace {
 	out := make([]DeviceTrace, 0, maxTracesPerDevice)
 	for i := len(s.recent) - 1; i >= 0; i-- {
 		if s.recent[i].DeviceID == id {
-			out = append(out, s.recent[i])
+			trace := s.recent[i]
+			trace.Actions = slices.Clone(trace.Actions)
+			out = append(out, trace)
 		}
 	}
 	return out

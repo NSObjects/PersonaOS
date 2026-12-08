@@ -88,8 +88,8 @@ func (a *MCPActions) reserve(turn uint64, session, reference, tool string, args 
 	if a.pending == nil {
 		a.pending = make(map[uint32]pendingMCPAction)
 	}
-	// Keep memory bounded even when the caller has not swept recently.
-	a.expire(now)
+	// The caller sweeps with Expire and publishes the returned receipts.
+	// Never silently discard an expired action here; capacity remains bounded.
 	if len(a.pending) >= maxActionPending || a.lastID == math.MaxUint32 {
 		return MCPRequest{}, MCPActionReceipt{}, ErrMCPActionUnavailable
 	}
