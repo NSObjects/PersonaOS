@@ -1,0 +1,34 @@
+package control
+
+import (
+	"strconv"
+	"strings"
+)
+
+// Instruction renders only the selected controls. This is model guidance;
+// transport authorization, cancellation and safe physical limits are separate.
+// A channel with no controls requires no protocol instructions.
+func (c Capabilities) Instruction() string {
+	if len(c.entries) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n角色交互控制是正文规则的许可例外。只使用本轮明确列出的控制标记，不自造、不解释、不放入工具参数。没有依据时自然表达，不强制使用控制。")
+	b.WriteString(SyntaxInstruction())
+	b.WriteString("用户明确要求朗读原文时不得擅自加入控制。")
+	b.WriteString("不支持的能力用自然语言说明，不能用其他动作代替；需要查询时遵守工具规则，不编造结果。")
+	if c.HasKind(Voice) {
+		b.WriteString("语音演绎作用于后续正文，同一意群最多一个方向，只有表达变化才切换。省略控制不保证恢复自然；不自造重置，方向后必须有台词。")
+	}
+	if c.HasKind(Sound) {
+		b.WriteString("人声事件独立发生在当前位置，不保证重置语气，不重复拟声文字。")
+	}
+	if c.HasKind(Action) || c.HasKind(Expression) {
+		b.WriteString("设备控制只使用列出的场景和约束，按要求顺序输出。仅要求设备操作且不需要台词时，只输出对应标记；不要声称设备已完成操作。位移动作仅在用户明确要求时选择。")
+	}
+	b.WriteString("\n本轮许可控制：\n")
+	for _, entry := range c.entries {
+		b.WriteString(FormatMarker(Event{Kind: entry.Kind, Value: entry.Code}) + "：" + strconv.Quote(EscapeText(entry.Description)) + "\n")
+	}
+	return b.String()
+}
