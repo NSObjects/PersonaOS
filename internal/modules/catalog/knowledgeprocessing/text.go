@@ -12,6 +12,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// Default processing limits and strategy version.
 const (
 	DefaultChunkRunes   = 600
 	DefaultOverlapRunes = 80
@@ -26,10 +27,12 @@ type Config struct {
 	OverlapRunes int
 }
 
+// DefaultConfig returns the default recursive splitting parameters.
 func DefaultConfig() Config {
 	return Config{ChunkRunes: DefaultChunkRunes, OverlapRunes: DefaultOverlapRunes}
 }
 
+// Validate checks supported chunk and overlap bounds.
 func (c Config) Validate() error {
 	if c.ChunkRunes < 64 || c.ChunkRunes > 4096 ||
 		c.OverlapRunes < 0 || c.OverlapRunes >= c.ChunkRunes {
