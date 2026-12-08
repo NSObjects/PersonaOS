@@ -12,6 +12,7 @@ import {
 } from '@/services/admin';
 
 import KnowledgeInspection from './KnowledgeInspection';
+import KnowledgeSources from './KnowledgeSources';
 
 const kindLabels: Record<CapabilityResourceKind, string> = {
   voice: '音色', tool: 'Tool', skill: 'Skill', knowledge_base: '知识库',
@@ -43,6 +44,7 @@ const CapabilityResources: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [knowledgeFile, setKnowledgeFile] = useState<File>();
   const [inspecting, setInspecting] = useState<CapabilityResource>();
+  const [managingSources, setManagingSources] = useState<CapabilityResource>();
   const [form] = Form.useForm<CapabilityResourceInput>();
   const [runtimeOptions, setRuntimeOptions] = useState<RuntimeResourceOptions>();
   const [optionsFailed, setOptionsFailed] = useState(false);
@@ -71,6 +73,7 @@ const CapabilityResources: React.FC = () => {
       title: '操作', valueType: 'option',
       render: (_, item) => [
         ...(item.kind === 'knowledge_base' && item.provider === 'redis' ? [
+          <Button key="sources" type="link" size="small" onClick={() => setManagingSources(item)}>知识来源</Button>,
           <Button key="inspect" type="link" size="small" onClick={() => setInspecting(item)}>索引与检索</Button>,
         ] : []),
         ...(access.canCapabilityResourceUpdate ? [
@@ -108,6 +111,8 @@ const CapabilityResources: React.FC = () => {
           ] : []),
         ]}
       />
+      {managingSources && <KnowledgeSources key={managingSources.id} resource={managingSources} canUpdate={access.canCapabilityResourceUpdate}
+        onChanged={() => { void actionRef.current?.reload(); }} onClose={() => setManagingSources(undefined)} />}
       {inspecting && <KnowledgeInspection key={inspecting.id} resource={inspecting} onClose={() => setInspecting(undefined)} />}
       <ModalForm<CapabilityResourceInput> key={editing?.id ?? 'create'} open={open}
         form={form} title={editing ? '编辑能力资源' : '新增能力资源'}
@@ -202,11 +207,11 @@ const CapabilityResources: React.FC = () => {
             }
             const isKnowledge = type === 'knowledge_base';
             return <>
-              {isKnowledge && <Form.Item label="知识文档" extra="TXT / Markdown，UTF-8，最多 64 KiB。上传后构建新版本；设备类型需重新应用配置。">
-                <Upload accept=".txt,.md,.markdown" maxCount={1}
+              {isKnowledge && !editing && <Form.Item label="知识文档" extra="TXT / Markdown / CSV / TSV，UTF-8，最多 64 KiB。后续资料请通过知识来源管理增量导入。">
+                <Upload accept=".txt,.md,.markdown,.csv,.tsv" maxCount={1}
                   beforeUpload={(file) => {
-                    if (file.size > 64 * 1024 || !/\.(txt|md|markdown)$/i.test(file.name)) {
-                      message.error('仅支持不超过 64 KiB 的 TXT 或 Markdown 文件');
+                    if (file.size > 64 * 1024 || !/\.(txt|md|markdown|csv|tsv)$/i.test(file.name)) {
+                      message.error('仅支持不超过 64 KiB 的 TXT、Markdown、CSV 或 TSV 文件');
                       return Upload.LIST_IGNORE;
                     }
                     setKnowledgeFile(file);
@@ -218,8 +223,8 @@ const CapabilityResources: React.FC = () => {
                 </Upload>
               </Form.Item>}
               <ProFormText name="reference" label="知识版本"
-                fieldProps={{ maxLength: 512, disabled: isKnowledge && Boolean(knowledgeFile) }}
-                tooltip={isKnowledge ? '上传文档时自动生成新版本；也可引用已索引版本' : '仅填写已登记的引用标识，禁止存放密钥、Token、密码或脚本'}
+                fieldProps={{ maxLength: 512, disabled: isKnowledge && (Boolean(knowledgeFile) || Boolean(editing)) }}
+                tooltip={isKnowledge ? '上传文档时自动生成版本；修改知识内容请使用知识来源管理' : '仅填写已登记的引用标识，禁止存放密钥、Token、密码或脚本'}
                 rules={[{ required: !(isKnowledge && knowledgeFile), message: '请输入知识版本' }]} />
             </>;
           }}
