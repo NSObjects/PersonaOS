@@ -23,8 +23,8 @@ const (
 // Config controls the recursive transformer independently of source format.
 // OverlapRunes is an upper bound, not a guarantee across section boundaries.
 type Config struct {
-	ChunkRunes   int
-	OverlapRunes int
+	ChunkRunes   int `json:"chunk_runes"`
+	OverlapRunes int `json:"overlap_runes"`
 }
 
 // DefaultConfig returns the default recursive splitting parameters.

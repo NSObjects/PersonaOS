@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
@@ -56,7 +57,7 @@ func (u *ResourceUsecase) ReplaceKnowledgeSource(ctx context.Context, id int64, 
 	if err != nil {
 		return domain.Resource{}, err
 	}
-	return u.replaceSource(ctx, mutation, filename, text, false)
+	return u.replaceSource(ctx, mutation, filename, text, nil, false)
 }
 
 // ReindexKnowledgeSource rebuilds one source from its verified archived input.
@@ -65,22 +66,18 @@ func (u *ResourceUsecase) ReindexKnowledgeSource(ctx context.Context, id int64, 
 	if err != nil {
 		return domain.Resource{}, err
 	}
-	archive, ok := u.sources.(knowledgeArchiveReader)
-	if !ok {
-		return domain.Resource{}, apperr.NewConflict("knowledge source archive is unavailable")
-	}
 	member := mutation.members[mutation.position]
-	filename, text, err := archive.LoadKnowledgeSource(ctx, member.Revision)
+	filename, text, profile, err := u.loadReindexSource(ctx, member.Revision)
 	if err != nil {
 		return domain.Resource{}, err
 	}
 	if knowledgeContentHash(text) != member.ContentSHA256 {
 		return domain.Resource{}, apperr.NewConflict("knowledge source archive hash mismatch")
 	}
-	return u.replaceSource(ctx, mutation, filename, text, true)
+	return u.replaceSource(ctx, mutation, filename, text, profile, true)
 }
 
-func (u *ResourceUsecase) replaceSource(ctx context.Context, mutation sourceMutation, filename, text string, force bool) (domain.Resource, error) {
+func (u *ResourceUsecase) replaceSource(ctx context.Context, mutation sourceMutation, filename, text string, profile *knowledgeprocessing.Profile, force bool) (domain.Resource, error) {
 	_, source, err := u.prepareKnowledge(ResourceInput{KnowledgeFilename: filename, KnowledgeText: text}, mutation.current.Kind)
 	if err != nil {
 		return domain.Resource{}, err
@@ -88,6 +85,7 @@ func (u *ResourceUsecase) replaceSource(ctx context.Context, mutation sourceMuta
 	if source == nil {
 		return domain.Resource{}, apperr.NewBadRequest("knowledge source is required")
 	}
+	source.processing = profile
 	hash := knowledgeContentHash(source.text)
 	member := mutation.members[mutation.position]
 	if !force && member.ContentSHA256 == hash && member.Name == source.filename {

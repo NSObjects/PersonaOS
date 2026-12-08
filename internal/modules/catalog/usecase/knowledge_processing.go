@@ -27,5 +27,12 @@ func (u *ResourceUsecase) ingestKnowledgeDocuments(ctx context.Context, source *
 }
 
 func processKnowledgeText(ctx context.Context, source *knowledgeSource) ([]*schema.Document, error) {
-	return knowledgeprocessing.ProcessText(ctx, source.version, source.filename, source.text, knowledgeprocessing.DefaultConfig())
+	profile := knowledgeprocessing.DefaultProfile()
+	if source.processing != nil {
+		profile = *source.processing
+	}
+	if err := profile.Validate(); err != nil {
+		return nil, err
+	}
+	return knowledgeprocessing.ProcessText(ctx, source.version, source.filename, source.text, profile.Config)
 }
