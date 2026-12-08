@@ -13,7 +13,9 @@ import (
 	"github.com/NSObjects/go-speech/tts"
 	"github.com/rs/zerolog/log"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/control"
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/memory"
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/speech"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
@@ -289,12 +291,8 @@ func replyStreamError(sendErr, receiveErr error) error {
 
 func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, awaitStream func() (tts.DuplexStream, error), start time.Time, detail string) speechReply {
 	var pending string
-	var size int
-	var firstText time.Duration
 	timing := speechInputTiming{observeSpokenText: spokenTextObserverFrom(ctx)}
 	var stream tts.DuplexStream
-	filter := newSpeechTextFilter()
-	var expressive expressiveReplyEncoder
 	var submitted strings.Builder
 	stage := startExecutionStage(ctx, "audio", "TTS submitted text", detail)
 	send := func(text string, waiting bool) error {
@@ -328,33 +326,46 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		}
 		return nil
 	}
+	result := runSpeechReply(ctx, chat, in, active, send, start)
+	timing.modelDone = time.Since(start)
+	result.err = closeSpeechInput(ctx, stream, &timing, start, result.err)
+	stage.finish(submitted.String(), result.err)
+	result.input = timing
+	return result
+}
+
+func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, send func(string, bool) error, start time.Time) speechReply {
+	var size int
+	var firstText time.Duration
+	filter := newSpeechTextFilter()
+	markText := func(text string) {
+		if firstText == 0 && strings.TrimSpace(text) != "" {
+			firstText = time.Since(start)
+		}
+	}
+	if in.expressive {
+		in.controlReply = newExpressiveControlOutput(send, markText)
+	}
 	reply, scope, err := runChatWithToolFeedback(ctx, chat, in, active, func(text string) error {
 		if in.expressive {
-			text = safeInlineText(spokenText(text))
+			text = speech.LiteralText(spokenText(text))
 		}
 		return send(text, true)
 	}, func(delta string) error {
-		size += len(delta)
-		// Device replies have no fixed total duration: recitations run as long
-		// as they keep making progress under the transport idle timeout.
-		if !IsDeviceReply(ctx) && size > maxVoiceText {
-			return apperr.NewBadRequest("voice reply is too long")
+		// Device replies are bounded by progress/idle rather than total size.
+		if !IsDeviceReply(ctx) {
+			size += len(delta)
+			if size > maxVoiceText {
+				return apperr.NewBadRequest("voice reply is too long")
+			}
 		}
-		if firstText == 0 && strings.TrimSpace(delta) != "" {
-			firstText = time.Since(start)
-		}
-		if in.expressive {
-			return send(expressive.write(delta), false)
-		}
+		markText(delta)
 		return send(filter.Write(delta), false)
 	})
-	timing.modelDone = time.Since(start)
-	if err == nil {
-		reply, err = finishSpeechText(in.expressive, reply, &expressive, filter, send)
+	if err == nil && !in.expressive {
+		err = send(filter.Finish(), false)
 	}
-	err = closeSpeechInput(ctx, stream, &timing, start, err)
-	stage.finish(submitted.String(), err)
-	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: timing}
+	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText}
 }
 
 func closeSpeechInput(ctx context.Context, stream tts.DuplexStream, timing *speechInputTiming, start time.Time, err error) error {
@@ -369,21 +380,6 @@ func closeSpeechInput(ctx context.Context, stream tts.DuplexStream, timing *spee
 	}
 	timing.inputClosed = time.Since(start)
 	return reportDeviceReplyProgress(ctx)
-}
-
-func finishSpeechText(enabled bool, reply string, expressive *expressiveReplyEncoder, filter *speechTextFilter, send func(string, bool) error) (string, error) {
-	if !enabled {
-		return reply, send(filter.Finish(), false)
-	}
-	err := send(expressive.finish(), false)
-	reply = expressive.plain.String()
-	if expressive.issues > 0 {
-		log.Warn().Int("speech_protocol_issues", expressive.issues).Msg("demo speech protocol recovered")
-	}
-	if err == nil && strings.TrimSpace(reply) == "" {
-		err = apperr.NewBadRequest("voice reply contains no spoken text")
-	}
-	return reply, err
 }
 
 // flushWaitingText submits a short waiting phrase on providers that buffer
@@ -406,14 +402,33 @@ func flushWaitingText(ctx context.Context, stream tts.DuplexStream) error {
 func runChatWithToolFeedback(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, send, emit func(string) error) (string, memory.Scope, error) {
 	feedback := &voiceToolFeedback{ctx: ctx, send: send}
 	chatCtx := context.WithValue(ctx, toolFeedbackKey{}, feedback)
-	reply, scope, err := chat.runChat(chatCtx, in, active, func(delta string) error {
+	plainEmit := func(delta string) error {
 		return feedback.reply(ctx, strings.TrimSpace(delta), func() error { return emit(delta) })
-	})
+	}
+	if in.controlReply != nil {
+		// Control events and message-end flushes share the same serialization
+		// gate as waiting phrases. Preview sees only decoded text.
+		serializeControlReply(ctx, feedback, in.controlReply)
+		plainEmit = nil
+	}
+	reply, scope, err := chat.runChat(chatCtx, in, active, plainEmit)
 	feedbackErr := feedback.finish()
 	if err == nil {
 		err = feedbackErr
 	}
 	return reply, scope, err
+}
+
+func serializeControlReply(ctx context.Context, feedback *voiceToolFeedback, output *controlReplyOutput) {
+	emit, finish := output.emit, output.finish
+	output.emit = func(event control.Event) error {
+		var text string
+		if event.Kind == control.Text || event.Kind == control.Sound {
+			text = strings.TrimSpace(event.Value)
+		}
+		return feedback.reply(ctx, text, func() error { return emit(event) })
+	}
+	output.finish = func() error { return feedback.reply(ctx, "", finish) }
 }
 
 func receiveReplyAudio(ctx context.Context, stream tts.DuplexStream, format audio.Format, limit int, emit func(audio.Chunk) error) error {

@@ -15,6 +15,8 @@ import (
 	"github.com/cloudwego/eino-ext/components/model/agenticopenai"
 	"github.com/cloudwego/eino/components/model"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/control"
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/speech"
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/voiceconfig"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
@@ -162,19 +164,28 @@ func newSeedLiveClient(t *testing.T, provider string) *seedLiveClient {
 func runSeedPairs(t *testing.T, client *seedLiveClient, voiceID, dir string) {
 	t.Helper()
 	for _, pair := range []struct {
-		name string
-		raw  string
+		name   string
+		events []control.Event
 	}{
-		{"celebration", "@{16}什么？你真的过关了？@{28}@{05}太厉害了！这下终于能好好庆祝了！"},
-		{"story", "@{19}嘘，你听，门外好像有动静。@{24}@{16}原来是你呀！@{20}可把我吓了一跳。"},
+		{"celebration", []control.Event{
+			{Kind: control.Voice, Value: "surprised"},
+			{Kind: control.Text, Value: "什么？你真的过关了？"},
+			{Kind: control.Sound, Value: "laughs"},
+			{Kind: control.Voice, Value: "excited"},
+			{Kind: control.Text, Value: "太厉害了！这下终于能好好庆祝了！"},
+		}},
+		{"story", []control.Event{
+			{Kind: control.Voice, Value: "whispering"},
+			{Kind: control.Text, Value: "嘘，你听，门外好像有动静。"},
+			{Kind: control.Sound, Value: "gasps"},
+			{Kind: control.Voice, Value: "surprised"},
+			{Kind: control.Text, Value: "原来是你呀！"},
+			{Kind: control.Sound, Value: "chuckles"},
+			{Kind: control.Text, Value: "可把我吓了一跳。"},
+		}},
 	} {
 		t.Run(pair.name, func(t *testing.T) {
-			var encoder expressiveReplyEncoder
-			acted := encoder.write(pair.raw) + encoder.finish()
-			plain := encoder.plain.String()
-			if encoder.issues != 0 {
-				t.Fatal("invalid fixed listening fixture")
-			}
+			plain, acted := encodeSeedFixture(t, pair.events)
 			for _, mode := range []struct {
 				suffix string
 				text   string
@@ -190,6 +201,28 @@ func runSeedPairs(t *testing.T, client *seedLiveClient, voiceID, dir string) {
 			}
 		})
 	}
+}
+
+func encodeSeedFixture(t *testing.T, events []control.Event) (string, string) {
+	t.Helper()
+	var encoder speech.Encoder
+	var plain, acted strings.Builder
+	for _, event := range events {
+		if event.Kind == control.Text {
+			plain.WriteString(event.Value)
+		}
+		text, issue := encoder.Write(event)
+		if issue != "" {
+			t.Fatalf("invalid fixed listening fixture: %s", issue)
+		}
+		acted.WriteString(text)
+	}
+	text, issue := encoder.FinishMessage()
+	if issue != "" {
+		t.Fatalf("invalid fixed listening fixture: %s", issue)
+	}
+	acted.WriteString(text)
+	return plain.String(), acted.String()
 }
 
 func synthesizeSeedSample(t *testing.T, client *seedLiveClient, voiceID, text string, textFormat tts.TextFormat) seedLiveAudio {

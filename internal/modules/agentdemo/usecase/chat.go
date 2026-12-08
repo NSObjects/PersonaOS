@@ -46,6 +46,7 @@ type ChatInput struct {
 	Perception   []SpeechPerception `json:"perception,omitempty"`
 	spoken       bool
 	expressive   bool
+	controlReply *controlReplyOutput
 }
 
 // ChatOutput is one real LLM reply, not a prerecorded or simulated answer.
@@ -120,8 +121,8 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		return "", scope, err
 	}
 	instruction := chatInstruction(active.Character, in.spoken)
-	if in.expressive {
-		instruction += expressiveSpeechInstruction
+	if in.controlReply != nil {
+		instruction += in.controlReply.capabilities.Instruction()
 	}
 	instruction += recalled
 	instruction += perceptionInstruction(in.Perception)
@@ -162,8 +163,8 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		defer cancel()
 	}
 	emit = observeReplyText(runCtx, emit)
-	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil})
-	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, toolSelectionOptions(len(tools) > 0 || len(handlers) > 0)...)
+	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil || in.controlReply != nil})
+	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, in.controlReply, toolSelectionOptions(len(tools) > 0 || len(handlers) > 0)...)
 	if err != nil {
 		return "", scope, err
 	}
@@ -246,7 +247,7 @@ func toolSelectionOptions(enabled bool) []adk.AgentRunOption {
 	})}
 }
 
-func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, opts ...adk.AgentRunOption) (string, error) {
+func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, controlled *controlReplyOutput, opts ...adk.AgentRunOption) (string, error) {
 	observer := observerFrom(ctx)
 	var handler *executionCallbacks
 	if observer != nil {
@@ -278,16 +279,16 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 		}
 		var part string
 		var err error
-		if correctingArguments && output.IsStreaming {
-			part, err = readAgentStream(ctx, output, emit, true)
+		if controlled != nil {
+			part, err = controlled.read(ctx, output, emit, correctingArguments)
 		} else {
-			part, err = readAgentReply(ctx, output, emit)
+			part, err = readAssistantMessage(ctx, output, emit, correctingArguments)
 		}
 		correctingArguments = false
 		if err != nil {
 			return "", err
 		}
-		if strings.TrimSpace(part) != "" {
+		if controlled != nil || strings.TrimSpace(part) != "" {
 			reply.WriteString(part)
 		}
 	}
