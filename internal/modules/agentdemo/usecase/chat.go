@@ -44,17 +44,20 @@ type ChatInput struct {
 	SessionID    string             `json:"session_id"`
 	Remember     bool               `json:"remember"`
 	Perception   []SpeechPerception `json:"perception,omitempty"`
-	spoken       bool
-	expressive   bool
-	controlReply *controlReplyOutput
+
+	spoken         bool
+	expressive     bool
+	controlReply   *controlReplyOutput
+	deviceControls *deviceControlTurn
 }
 
 // ChatOutput is one real LLM reply, not a prerecorded or simulated answer.
 type ChatOutput struct {
-	DeviceTypeID  int64  `json:"device_type_id"`
-	CharacterName string `json:"character_name"`
-	Reply         string `json:"reply"`
-	MemoryQueued  bool   `json:"memory_queued"`
+	DeviceTypeID   int64  `json:"device_type_id"`
+	CharacterName  string `json:"character_name"`
+	Reply          string `json:"reply"`
+	MemoryQueued   bool   `json:"memory_queued"`
+	DeviceControls int    `json:"device_controls,omitempty"`
 }
 
 // ChatUsecase uses Eino ADK, not an application-specific orchestration framework.
@@ -121,9 +124,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		return "", scope, err
 	}
 	instruction := chatInstruction(active.Character, in.spoken)
-	if in.controlReply != nil {
-		instruction += in.controlReply.capabilities.Instruction()
-	}
+	instruction += replyControlInstruction(ctx, in)
 	instruction += recalled
 	instruction += deviceActionHistoryInstruction(ctx)
 	instruction += perceptionInstruction(in.Perception)
@@ -170,7 +171,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if err != nil {
 		return "", scope, err
 	}
-	if strings.TrimSpace(reply) == "" {
+	if strings.TrimSpace(reply) == "" && in.deviceControls.count() == 0 {
 		return "", scope, apperr.New(apperr.ErrInternalServer, "Demo model returned an empty answer")
 	}
 	return reply, scope, nil
@@ -213,7 +214,7 @@ func (u *ChatUsecase) recallMemory(ctx context.Context, enabled bool, characterI
 }
 
 func (u *ChatUsecase) rememberReply(in ChatInput, scope memory.Scope, reply string) bool {
-	if !in.Remember {
+	if !in.Remember || strings.TrimSpace(reply) == "" {
 		return false
 	}
 	turn := memory.Exchange{

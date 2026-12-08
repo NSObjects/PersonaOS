@@ -37,7 +37,8 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 		}
 		slices.SortFunc(skills, func(a, b agent.DeviceSkill) int { return strings.Compare(a.Reference, b.Reference) })
 		return agent.DeviceSkillPlan{
-			Skills: skills,
+			Skills:      skills,
+			MaxControls: 1,
 			Dispatch: func(ref string) error {
 				binding, ok := bindings[ref]
 				if !ok {
