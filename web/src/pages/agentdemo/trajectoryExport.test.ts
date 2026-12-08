@@ -1,6 +1,7 @@
+import type { DeviceTrace } from '@/services/admin';
 import { describe, expect, it } from 'vitest';
 import type { SessionMessage } from './sessionProjection';
-import { buildTurnExport } from './trajectoryExport';
+import { buildDeviceTraceExport, buildTurnExport } from './trajectoryExport';
 import type { ExecutionRecord } from './trajectoryModel';
 
 describe('turn trace export', () => {
@@ -32,5 +33,23 @@ describe('turn trace export', () => {
     const data = buildTurnExport([{ key: '3:1', turn: 3, kind: 'tool', name: 'search', end: 100 }], [], 3, true);
     expect(data.messages).toEqual([]);
     expect(data.records[0]).toMatchObject({ start_ms: null, end_ms: 100, duration_ms: null, first_output_latency_ms: null, finish_reason: null });
+  });
+});
+
+describe('device trace export', () => {
+  it('preserves actual asynchronous receipts without inventing completion', () => {
+    const trace: DeviceTrace = {
+      request_id: 'session:2', session_id: 'session', device_id: 7, device_type_id: 1,
+      turn: 2, mode: 'manual', stage: 'reply', started_at: '2026-12-08T00:00:00Z',
+      duration_ms: 500, first_downlink_ms: 0, downlink_packets: 0, dropped_events: 0, events: [],
+      actions: [
+        { rpc_id: 1048576, reference: 'action:wave', status: 'sent', first_observed_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:00Z' },
+        { rpc_id: 1048577, reference: 'action:wave', status: 'accepted', first_observed_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:02Z' },
+      ],
+    };
+    expect(buildDeviceTraceExport(trace)).toEqual({ schema_version: 1, ...trace });
+    const { actions, ...olderTrace } = trace;
+    expect(buildDeviceTraceExport(olderTrace)).not.toHaveProperty('actions');
+    expect(actions).toHaveLength(2);
   });
 });

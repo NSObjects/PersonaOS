@@ -67,6 +67,19 @@ def ask(device_id, name, question):
            and frame["event"]["kind"] == "rag"]
     assert not any(event.get("failure") or event.get("error") for event in rag), rag
     searched = any(event["phase"] == "end" for event in rag)
+    events = [frame["event"] for frame in frames if frame["type"] == "trace"]
+    model_start = [event for event in events if event["kind"] == "model" and event["phase"] == "start"]
+    model_end = [event for event in events if event["kind"] == "model" and event["phase"] == "end"]
+    advertised = any("search_knowledge" in event.get("input", "") for event in model_start)
+    requested = any("Tool: search_knowledge" in event.get("output", "") for event in model_end)
+    executed = [event for event in events if event["kind"] == "tool" and event["name"] == "search_knowledge"]
+    print(
+        f"KNOWLEDGE TRACE: model_starts={len(model_start)} model_ends={len(model_end)} "
+        f"advertised={advertised} requested={requested} tool_events={len(executed)} "
+        f"finish_reasons={[event.get('finish_reason', '') for event in model_end]} "
+        f"retrieved={searched}",
+        flush=True,
+    )
     print(f"{name} · {question} · retrieved={searched} · {reply['reply']}", flush=True)
     return reply["reply"], searched
 

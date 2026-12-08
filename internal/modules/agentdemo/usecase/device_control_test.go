@@ -47,12 +47,14 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var sent atomic.Int32
+	ctx = WithDeviceActionHistory(ctx, []DeviceActionFact{{Turn: 1, Reference: runtimeGestureRef, Status: "accepted"}})
 	ctx = WithDeviceSkillResolver(ctx, func(active domain.PublishedDeviceConfig) DeviceSkillPlan {
 		if active.DeviceType.ID != 7 {
 			t.Errorf("unexpected snapshot: %v", active.DeviceType.ID)
 		}
 		return DeviceSkillPlan{
-			Skills: []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
+			MaxControls: 1,
+			Skills:      []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
 			Dispatch: func(ref string) error {
 				if ref != runtimeGestureRef {
 					t.Errorf("unexpected reference: %q", ref)
@@ -100,9 +102,7 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown bool) {
 		return nil
 	})
 	assertDeviceControlReply(t, unknown, silent, out, err, sent.Load(), len(opened), spoken.String(), wantText, wantAudio)
-	if !strings.Contains(testMessageText(m.last[0]), marker) {
-		t.Fatal("missing authorized capability")
-	}
+	assertDeviceControlInstruction(t, testMessageText(m.last[0]), marker)
 }
 
 func assertDeviceControlReply(t *testing.T, unknown, silent bool, out ChatOutput, err error, sent int32, opens int, spoken, wantText, wantAudio string) {
@@ -131,6 +131,7 @@ func TestDeviceControlTurnRejectsUnavailableAndCanceledEvents(t *testing.T) {
 	var sent int
 	resolve := func(domain.PublishedDeviceConfig) DeviceSkillPlan {
 		return DeviceSkillPlan{
+			MaxControls: 2,
 			Skills: []DeviceSkill{
 				{Reference: runtimeGestureRef, Name: runtimeWaveName},
 				{Reference: duplicateRef, Name: duplicateName},
@@ -158,12 +159,34 @@ func TestDeviceControlTurnRejectsUnavailableAndCanceledEvents(t *testing.T) {
 	if err := turn.submit(canceled, event); err == nil || sent != 0 {
 		t.Fatalf("canceled event submitted: %d %v", sent, err)
 	}
-	for range maxDeviceControlsPerTurn {
+	for range turn.limit {
 		if err := turn.submit(ctx, event); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := turn.submit(ctx, event); err == nil || sent != maxDeviceControlsPerTurn {
+	if err := turn.submit(ctx, event); err == nil || sent != turn.limit {
 		t.Fatalf("turn limit not enforced: %d %v", sent, err)
+	}
+}
+
+func assertDeviceControlInstruction(t *testing.T, instruction, marker string) {
+	t.Helper()
+	for _, want := range []string{marker, "本轮设备控制最多 1 次", "设备轮次 1：" + runtimeGestureRef + "，状态 accepted"} {
+		if !strings.Contains(instruction, want) {
+			t.Fatalf("missing instruction %q", want)
+		}
+	}
+}
+
+func TestDeviceControlTurnRequiresPositiveBudget(t *testing.T) {
+	ctx := WithDeviceReplyProgress(t.Context(), nil)
+	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+		return DeviceSkillPlan{
+			Skills:   []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
+			Dispatch: func(string) error { t.Fatal("zero-budget dispatch"); return nil },
+		}
+	})
+	if newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{}) != nil {
+		t.Fatal("zero-budget device plan was enabled")
 	}
 }

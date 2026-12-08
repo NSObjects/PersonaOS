@@ -1787,6 +1787,14 @@ export async function reissueDeviceInstance(id: number, deviceTypeID: number): P
   return response.data;
 }
 
+export type DeviceActionReceipt = {
+  rpc_id: number;
+  reference: string;
+  status: 'sent' | 'accepted' | 'rejected' | 'unknown';
+  first_observed_at: string;
+  updated_at: string;
+};
+
 export type DeviceTrace = {
   request_id: string;
   session_id: string;
@@ -1801,6 +1809,7 @@ export type DeviceTrace = {
   downlink_packets: number;
   dropped_events: number;
   events: DemoExecutionEvent[];
+  actions?: DeviceActionReceipt[];
   failure?: DemoExecutionFailure;
 };
 

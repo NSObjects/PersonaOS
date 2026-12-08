@@ -130,6 +130,8 @@ type deviceCaptureSession struct {
 	mcp          *xiaozhi.MCPDiscovery
 	mcpDirectory atomic.Pointer[mcpDirectory]
 	mcpActions   xiaozhi.MCPActions
+	actionMu     sync.Mutex
+	actionWindow deviceActionWindow
 	// writeMu serializes all websocket writes so events, audio frames and
 	// close frames never interleave on the device socket.
 	writeMu sync.Mutex

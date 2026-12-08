@@ -1,3 +1,4 @@
+import type { DeviceTrace } from '@/services/admin';
 import type { SessionMessage } from './sessionProjection';
 import { duration, type ExecutionRecord, firstOutputLatency } from './trajectoryModel';
 
@@ -37,6 +38,12 @@ export function buildTurnExport(
 export function downloadTurnExport(records: ExecutionRecord[], messages: SessionMessage[], turn: number, incomplete: boolean) {
   const payload = buildTurnExport(records, messages, turn, incomplete);
   downloadTraceJSON(payload, `personaos-trace-turn-${turn}-${Date.now()}.json`);
+}
+
+// Device export preserves the actual observed receipt state, including pending
+// submissions and late ACKs. It does not infer physical completion or latency.
+export function buildDeviceTraceExport(trace: DeviceTrace) {
+  return { schema_version: 1, ...trace };
 }
 
 export function downloadTraceJSON(payload: unknown, filename: string) {
