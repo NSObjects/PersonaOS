@@ -153,7 +153,7 @@ def mentions_fixture_badge(text):
     normalized = unicodedata.normalize("NFKC", text).translate(
         str.maketrans("零〇一二三四五六七八九", "00123456789")
     )
-    return bool(re.search(r"(?<![A-Z0-9])H\s*T[\s–—-]*8\s*3\s*9\s*6(?![A-Z0-9])",
+    return bool(re.search(r"(?<![A-Z0-9])H\s*T\s*(?:[-–—]|杠|横杠|连字符|短横线)?\s*8\s*3\s*9\s*6(?![A-Z0-9])",
                           normalized, re.IGNORECASE | re.ASCII))
 
 

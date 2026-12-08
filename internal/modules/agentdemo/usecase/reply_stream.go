@@ -370,7 +370,6 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 }
 
 func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, send func(string, bool) error, start time.Time) speechReply {
-	var size int
 	var firstText time.Duration
 	filter := newSpeechTextFilter()
 	markText := func(text string) {
@@ -380,7 +379,8 @@ func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active
 	}
 	if in.expressive {
 		in.controlReply = newExpressiveControlOutput(send, markText)
-	} else if in.deviceControls != nil {
+	} else {
+		// Even a voice with no enabled controls must discard unsupported markers.
 		in.controlReply = &controlReplyOutput{
 			emit: func(event control.Event) error {
 				markText(event.Value)
@@ -389,25 +389,13 @@ func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active
 			finish: func() error { return nil },
 		}
 	}
-	if in.controlReply != nil {
-		in.deviceControls.attach(ctx, in.controlReply)
-	}
+	in.deviceControls.attach(ctx, in.controlReply)
 	reply, scope, err := runChatWithToolFeedback(ctx, chat, in, active, func(text string) error {
 		if in.expressive {
 			text = speech.LiteralText(spokenText(text))
 		}
 		return send(text, true)
-	}, func(delta string) error {
-		// Device replies are bounded by progress/idle rather than total size.
-		if !IsDeviceReply(ctx) {
-			size += len(delta)
-			if size > maxVoiceText {
-				return apperr.NewBadRequest("voice reply is too long")
-			}
-		}
-		markText(delta)
-		return send(filter.Write(delta), false)
-	})
+	}, nil)
 	modelDone := time.Since(start)
 	if err == nil && !in.expressive {
 		err = send(filter.Finish(), false)

@@ -190,3 +190,36 @@ func TestDeviceControlTurnRequiresPositiveBudget(t *testing.T) {
 		t.Fatal("zero-budget device plan was enabled")
 	}
 }
+
+func TestVoiceWithoutControlsDropsUnapprovedMarkers(t *testing.T) {
+	for _, device := range []bool{false, true} {
+		testVoiceWithoutControls(t, device)
+	}
+}
+
+func testVoiceWithoutControls(t *testing.T, device bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	marker := control.FormatMarker(control.Event{Kind: control.Action, Value: runtimeWaveCode})
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return &duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}}, nil
+	}, audio.Format{})
+	chat := NewChatUsecase(config, &deviceControlTestModel{raw: marker + streamTestMessage})
+	run := voice.ReplyRuntime(chat)
+	if device {
+		run = voice.DeviceReplyRuntime(chat)
+	}
+	var spoken strings.Builder
+	out, err := run(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
+		spoken.Write(chunk.Data)
+		return nil
+	})
+	if err != nil || out.Reply != streamTestMessage || spoken.String() != streamTestMessage || out.DeviceControls != 0 {
+		t.Fatalf("device=%t out=%+v spoken=%q err=%v", device, out, spoken.String(), err)
+	}
+}
