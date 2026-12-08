@@ -1808,3 +1808,54 @@ export async function listDeviceTraces(id: number): Promise<DeviceTrace[]> {
   const response = await request<Envelope<DeviceTrace[]>>('/api/device-instances/' + id + '/traces', { headers: { 'Cache-Control': 'no-cache' } });
   return response.data;
 }
+
+
+export type KnowledgeSource = {
+  source_id: string;
+  revision: string;
+  name: string;
+  content_sha256: string;
+};
+
+export type KnowledgeSourcesResult = {
+  version: string;
+  sources: KnowledgeSource[];
+};
+
+type KnowledgeSourceUpload = { filename: string; text: string };
+
+function knowledgeSourcePath(id: number, sourceId?: string): string {
+  const base = `/api/capability-resources/${id}/knowledge-sources`;
+  return sourceId === undefined ? base : `${base}/${encodeURIComponent(sourceId)}`;
+}
+
+export async function listKnowledgeSources(id: number, signal?: AbortSignal): Promise<KnowledgeSourcesResult> {
+  const response = await request<Envelope<KnowledgeSourcesResult>>(knowledgeSourcePath(id), { signal });
+  return response.data;
+}
+
+export async function appendKnowledgeSource(id: number, data: KnowledgeSourceUpload): Promise<CapabilityResource> {
+  const response = await request<Envelope<CapabilityResource>>(knowledgeSourcePath(id), { method: 'POST', data, timeout: 120000 });
+  return response.data;
+}
+
+export async function replaceKnowledgeSource(id: number, sourceId: string, expectedVersion: string, data: KnowledgeSourceUpload): Promise<CapabilityResource> {
+  const response = await request<Envelope<CapabilityResource>>(knowledgeSourcePath(id, sourceId), {
+    method: 'PATCH', data: { ...data, expected_version: expectedVersion }, timeout: 120000,
+  });
+  return response.data;
+}
+
+export async function removeKnowledgeSource(id: number, sourceId: string, expectedVersion: string): Promise<CapabilityResource> {
+  const response = await request<Envelope<CapabilityResource>>(knowledgeSourcePath(id, sourceId), {
+    method: 'DELETE', params: { expected_version: expectedVersion },
+  });
+  return response.data;
+}
+
+export async function reindexKnowledgeSource(id: number, sourceId: string, expectedVersion: string): Promise<CapabilityResource> {
+  const response = await request<Envelope<CapabilityResource>>(`${knowledgeSourcePath(id, sourceId)}/reindex`, {
+    method: 'POST', data: { expected_version: expectedVersion }, timeout: 120000,
+  });
+  return response.data;
+}

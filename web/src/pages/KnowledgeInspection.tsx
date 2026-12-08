@@ -74,7 +74,7 @@ export default function KnowledgeInspection({ resource, onClose }: { resource: C
           </Descriptions>}
         </Spin>
         <Button size="small" disabled={searching} onClick={() => setRevision((value) => value + 1)}>刷新索引状态</Button>
-        <Input.TextArea aria-label="检索问题" placeholder="输入想查询的角色知识…" rows={3} maxLength={600} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <Input.TextArea aria-label="检索问题" placeholder="输入想查询的知识内容…" rows={3} maxLength={600} value={query} onChange={(event) => setQuery(event.target.value)} />
         <Button type="primary" loading={searching} disabled={status?.state !== 'indexed' || !query.trim()} onClick={() => { void search(); }}>测试检索</Button>
         {error && <Alert type="error" showIcon message={error} />}
         {result && (
