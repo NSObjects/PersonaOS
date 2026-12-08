@@ -3,40 +3,6 @@ package control
 
 import "strings"
 
-// Kind identifies the destination of a decoded event.
-type Kind string
-
-// The protocol has four control namespaces and ordinary dialog text.
-const (
-	Text       Kind = "text"
-	Voice      Kind = "voice"
-	Sound      Kind = "sound"
-	Action     Kind = "action"
-	Expression Kind = "expression"
-)
-
-// Event contains literal text or a syntactically valid control code. A control
-// event is a candidate, not an authorization or an execution receipt.
-type Event struct {
-	Kind  Kind
-	Value string
-}
-
-// Issue describes rejected syntax without retaining model-supplied payloads.
-type Issue string
-
-// Protocol issues are diagnostic and are not part of dialog text.
-const (
-	MalformedMarker  Issue = "malformed_marker"
-	UnknownNamespace Issue = "unknown_namespace"
-	IncompleteMarker Issue = "incomplete_marker"
-)
-
-const (
-	maxCodeBytes   = 64
-	maxMarkerBytes = len("expression:") + maxCodeBytes
-)
-
 // Decoder is owned by one assistant message. Its zero value is ready to use.
 // Text fragments retain their input bytes, and control events are emitted only
 // after a complete marker. The caller must authorize every control separately.
@@ -59,7 +25,7 @@ func (d *Decoder) Write(delta string) ([]Event, []Issue) {
 	d.prefix = ""
 	for len(buf) > 0 {
 		if d.discard {
-			end := strings.IndexByte(buf, '}')
+			end := strings.IndexByte(buf, markerClose)
 			if end < 0 {
 				break
 			}
@@ -67,8 +33,8 @@ func (d *Decoder) Write(delta string) ([]Event, []Issue) {
 			buf = buf[end+1:]
 			continue
 		}
-		if buf[0] != '@' {
-			end := strings.IndexByte(buf, '@')
+		if buf[0] != markerSigil {
+			end := strings.IndexByte(buf, markerSigil)
 			if end < 0 {
 				end = len(buf)
 			}
@@ -83,20 +49,20 @@ func (d *Decoder) Write(delta string) ([]Event, []Issue) {
 
 func (d *Decoder) consumeAt(buf string, out *[]Event, issues *[]Issue) string {
 	if len(buf) == 1 {
-		d.prefix = "@"
+		d.prefix = string(markerSigil)
 		return ""
 	}
-	if buf[1] == '@' {
-		*out = append(*out, Event{Kind: Text, Value: "@"})
+	if buf[1] == markerSigil {
+		*out = append(*out, Event{Kind: Text, Value: string(markerSigil)})
 		return buf[2:]
 	}
-	if buf[1] != '{' {
-		*out = append(*out, Event{Kind: Text, Value: "@"})
+	if buf[1] != markerOpen {
+		*out = append(*out, Event{Kind: Text, Value: string(markerSigil)})
 		return buf[1:]
 	}
-	end := strings.IndexByte(buf, '}')
+	end := strings.IndexByte(buf, markerClose)
 	if end < 0 {
-		if len(buf)-2 > maxMarkerBytes {
+		if len(buf)-len(markerStart) > maxMarkerBytes {
 			*issues = append(*issues, MalformedMarker)
 			d.discard = true
 		} else {
@@ -105,44 +71,13 @@ func (d *Decoder) consumeAt(buf string, out *[]Event, issues *[]Issue) string {
 		}
 		return ""
 	}
-	event, issue := parseMarker(buf[2:end])
+	event, issue := parseMarker(buf[len(markerStart):end])
 	if issue != "" {
 		*issues = append(*issues, issue)
 	} else {
 		*out = append(*out, event)
 	}
 	return buf[end+1:]
-}
-
-func parseMarker(marker string) (Event, Issue) {
-	if len(marker) > maxMarkerBytes {
-		return Event{}, MalformedMarker
-	}
-	namespace, code, ok := strings.Cut(marker, ":")
-	if !ok || !validCode(namespace) || !validCode(code) {
-		return Event{}, MalformedMarker
-	}
-	kind := Kind(namespace)
-	switch kind {
-	case Voice, Sound, Action, Expression:
-		return Event{Kind: kind, Value: code}, ""
-	default:
-		return Event{}, UnknownNamespace
-	}
-}
-
-func validCode(code string) bool {
-	if len(code) == 0 || len(code) > maxCodeBytes {
-		return false
-	}
-	for i := range len(code) {
-		c := code[i]
-		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || i > 0 && (c == '_' || c == '-') {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 // Finish ends this message, preserving a trailing literal @ but rejecting an
@@ -157,8 +92,8 @@ func (d *Decoder) Finish() ([]Event, []Issue) {
 	d.prefix = ""
 	d.discard = false
 	switch prefix {
-	case "@":
-		return []Event{{Kind: Text, Value: "@"}}, nil
+	case string(markerSigil):
+		return []Event{{Kind: Text, Value: string(markerSigil)}}, nil
 	case "":
 		return nil, nil
 	default:
