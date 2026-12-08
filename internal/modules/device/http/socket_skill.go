@@ -1,6 +1,7 @@
 package devicehttp
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -23,13 +24,16 @@ type mcpDirectory struct {
 func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSkillResolver {
 	return func(active catalog.PublishedDeviceConfig) agent.DeviceSkillPlan {
 		directory := s.mcpDirectory.Load()
-		if directory == nil || active.DeviceType.ID != s.deviceTypeID || active.Version <= 0 || !s.turns.IsActive(turn) {
+		if directory == nil || active.DeviceType.ID != s.deviceTypeID || active.Version <= 0 || !s.turns.IsActive(turn) || !s.canOfferAction(turn) {
 			return agent.DeviceSkillPlan{}
 		}
 		bindings := device.ResolveDeviceSkillBindings(active, directory.tools, nil)
 		skills := make([]agent.DeviceSkill, 0, len(bindings))
 		for ref, binding := range bindings {
 			skills = append(skills, agent.DeviceSkill{Reference: ref, Name: binding.Resource.Name, Description: binding.Resource.Description})
+		}
+		if len(skills) == 0 {
+			return agent.DeviceSkillPlan{}
 		}
 		slices.SortFunc(skills, func(a, b agent.DeviceSkill) int { return strings.Compare(a.Reference, b.Reference) })
 		return agent.DeviceSkillPlan{
@@ -45,11 +49,26 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 	}
 }
 
+func (s *deviceCaptureSession) canOfferAction(turn *xiaozhi.Turn) bool {
+	s.actionMu.Lock()
+	defer s.actionMu.Unlock()
+	return s.actionWindow.allows(turn.Number(), time.Now())
+}
+
 func (s *deviceCaptureSession) dispatchAction(turn *xiaozhi.Turn, ref string, binding device.DeviceSkillBinding) error {
+	s.actionMu.Lock()
+	defer s.actionMu.Unlock()
+	if !s.turns.IsActive(turn) {
+		return context.Canceled
+	}
 	now := time.Now()
+	if !s.actionWindow.allows(turn.Number(), now) {
+		return xiaozhi.ErrMCPActionUnavailable
+	}
 	s.expireActions(now)
 	receipt, err := s.mcpActions.Dispatch(&s.turns, turn, s.sessionID, ref, binding.Tool, binding.Arguments, now, s.writeMCP)
 	if receipt.ID != 0 {
+		s.actionWindow.record(turn.Number(), time.Now())
 		s.logActionReceipt(receipt)
 	}
 	return err
