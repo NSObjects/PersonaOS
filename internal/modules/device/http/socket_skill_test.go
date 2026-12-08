@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/NSObjects/go-speech/audio"
 
@@ -15,7 +16,7 @@ import (
 )
 
 const (
-	socketMotionRef  = "action:forward"
+	socketMotionRef  = "action:raise_hand"
 	socketMotionTool = "self.otto.action"
 )
 
@@ -31,8 +32,8 @@ func socketSkillConfig(deviceTypeID int64) catalog.PublishedDeviceConfig {
 				Provider:   catalog.DeviceSkillProvider,
 				Enabled:    true,
 				Reference:  socketMotionRef,
-				Name:       "前进",
-				ToolConfig: `{"tool":"self.otto.action","arguments":{"action":"walk","direction":1}}`,
+				Name:       "举手",
+				ToolConfig: `{"tool":"self.otto.action","arguments":{"action":"hands_up","direction":1,"speed":1000}}`,
 			},
 			{
 				ID:        2,
@@ -56,6 +57,9 @@ func skillTestReply(ctx context.Context, in agent.ChatInput, emit func(audio.Chu
 	if err := plan.Dispatch(socketMotionRef); err != nil {
 		return agent.ChatOutput{}, err
 	}
+	if err := plan.Dispatch(socketMotionRef); !errors.Is(err, xiaozhi.ErrMCPActionUnavailable) {
+		return agent.ChatOutput{}, errors.New("same-turn duplicate action was not blocked")
+	}
 	return testReply(ctx, in, emit)
 }
 
@@ -65,13 +69,13 @@ func TestDeviceSkillDispatchBeforeVoiceWithoutACK(t *testing.T) {
 	conn := deviceTestConn(t, simulateRecognition, skillTestReply)
 	sid := readFirmwareHelloWithMCP(t, conn)
 	initializeMCPTestDevice(t, conn, sid)
-	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer","minimum":-1,"maximum":1}},"required":["action","direction"]}}]}}`)
-	for turn := range 2 {
+	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer","minimum":-1,"maximum":1},"speed":{"type":"integer","minimum":100,"maximum":3000}},"required":["action","direction","speed"]}}]}}`)
+	{
 		sendTestUtterance(t, conn, sid)
 		assertReplyEvent(t, conn, sid, sttMessage, "")
-		request := readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20+turn))
+		request := readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20))
 		if request.Payload.Params.Name != socketMotionTool ||
-			string(request.Payload.Params.Arguments) != `{"action":"walk","direction":1}` {
+			string(request.Payload.Params.Arguments) != `{"action":"hands_up","direction":1,"speed":1000}` {
 			t.Fatalf("unexpected action request: %+v", request)
 		}
 		assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
@@ -105,7 +109,7 @@ func TestDeviceSkillResolverRejectsUnavailableAndStaleTurn(t *testing.T) {
 	s.mcpDirectory.Store(&mcpDirectory{tools: map[string]xiaozhi.MCPTool{
 		socketMotionTool: {
 			Name:        socketMotionTool,
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer"}}}`),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer"},"speed":{"type":"integer"}}}`),
 		},
 	}})
 	plan := resolve(active)
@@ -118,5 +122,20 @@ func TestDeviceSkillResolverRejectsUnavailableAndStaleTurn(t *testing.T) {
 	}
 	if plan := resolve(active); len(plan.Skills) != 0 {
 		t.Fatal("stale turn resolved a new plan")
+	}
+}
+
+func TestDeviceActionWindowDoesNotTreatACKAsCompletion(t *testing.T) {
+	var window deviceActionWindow
+	now := time.Unix(100, 0)
+	if !window.allows(1, now) {
+		t.Fatal("first action blocked")
+	}
+	window.record(1, now)
+	if window.allows(1, now.Add(2*demoActionInterval)) || window.allows(2, now.Add(time.Millisecond)) {
+		t.Fatal("same-turn repeat or burst allowed")
+	}
+	if !window.allows(2, now.Add(demoActionInterval)) {
+		t.Fatal("later turn blocked")
 	}
 }

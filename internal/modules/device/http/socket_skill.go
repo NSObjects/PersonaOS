@@ -1,6 +1,7 @@
 package devicehttp
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +32,9 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 		for ref, binding := range bindings {
 			skills = append(skills, agent.DeviceSkill{Reference: ref, Name: binding.Resource.Name, Description: binding.Resource.Description})
 		}
+		if len(skills) == 0 {
+			return agent.DeviceSkillPlan{}
+		}
 		slices.SortFunc(skills, func(a, b agent.DeviceSkill) int { return strings.Compare(a.Reference, b.Reference) })
 		return agent.DeviceSkillPlan{
 			Skills: skills,
@@ -46,10 +50,19 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 }
 
 func (s *deviceCaptureSession) dispatchAction(turn *xiaozhi.Turn, ref string, binding device.DeviceSkillBinding) error {
+	s.actionMu.Lock()
+	defer s.actionMu.Unlock()
+	if !s.turns.IsActive(turn) {
+		return context.Canceled
+	}
 	now := time.Now()
+	if !s.actionWindow.allows(turn.Number(), now) {
+		return xiaozhi.ErrMCPActionUnavailable
+	}
 	s.expireActions(now)
 	receipt, err := s.mcpActions.Dispatch(&s.turns, turn, s.sessionID, ref, binding.Tool, binding.Arguments, now, s.writeMCP)
 	if receipt.ID != 0 {
+		s.actionWindow.record(turn.Number(), time.Now())
 		s.logActionReceipt(receipt)
 	}
 	return err
