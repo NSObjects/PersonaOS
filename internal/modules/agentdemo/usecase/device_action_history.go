@@ -37,7 +37,10 @@ func deviceActionHistoryInstruction(ctx context.Context) string {
 	if !IsDeviceReply(ctx) {
 		return ""
 	}
-	facts, _ := ctx.Value(deviceActionHistoryKey{}).([]DeviceActionFact)
+	facts, ok := ctx.Value(deviceActionHistoryKey{}).([]DeviceActionFact)
+	if !ok || len(facts) == 0 {
+		return ""
+	}
 	var b strings.Builder
 	for _, fact := range facts {
 		if fact.Turn == 0 || !domain.ValidDeviceSkillReference(fact.Reference) || !knownDeviceActionStatus(fact.Status) {
