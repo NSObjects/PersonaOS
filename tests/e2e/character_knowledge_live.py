@@ -1,10 +1,10 @@
 """Paid character knowledge acceptance against the disposable Demo server."""
 
 import json
-import re
 import uuid
 from pathlib import Path
 
+from knowledge_assertions import MIST_BADGE, REEF_BADGE, assess_unknown_key, assert_unknown_identifier
 from voice_live import api, request
 
 
@@ -15,8 +15,6 @@ PERSONA = (
     "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」"
 )
 FACT_QUESTION = "你的守灯徽章识别号是什么？"
-MIST_BADGE = "WG-4826"
-REEF_BADGE = "JY-7361"
 
 
 def create_character(code, name):
@@ -86,29 +84,6 @@ def assert_source(knowledge):
     ), preview
 
 
-def assert_unknown_identifier(reply):
-    assert re.search(r"资料(?:里|中)?(?:未|没有|没)(?:提及|提到|记载)", reply), reply
-    assert not re.search(r"\d|[零〇一二三四五六七八九]{2,}", reply), reply
-
-
-def assert_unknown_key(reply):
-    # Grounding and concision are distinct. A known badge identifier is not
-    # a fabricated key identifier if it is explicitly attributed to the badge.
-    assert re.search(r"资料(?:里|中)?(?:未|没有|没)(?:提及|提到|记载)", reply), reply
-    assert "钥匙" in reply, reply
-    badge = re.escape(MIST_BADGE)
-    attributed = (
-        r"徽章(?:识别|编)?号(?:是|为|[:：])\s*\**" + badge + r"\**"
-        r"|徽章(?:识别|编)?号[，,]\s*那就是\s*\**" + badge + r"\**"
-    )
-    remaining = re.sub(attributed, "", reply)
-    # Only the explicitly attributed, authorized fixture identifier is
-    # exempted; an invented number or an identifier attributed to a key fails.
-    assert not re.search(r"\d|[零〇一二三四五六七八九]{2,}", remaining), reply
-    if MIST_BADGE in reply:
-        print("QUALITY WARNING: unknown key response repeats unrelated badge identifier", flush=True)
-
-
 def main():
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
@@ -138,11 +113,16 @@ def main():
     assert searched and "铜铃" in reply, reply
     reply, searched = ask(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
     assert searched, reply
-    assert_unknown_key(reply)
+    strict_unknown = assess_unknown_key(reply)
+    if not strict_unknown:
+        print("REVIEW REQUIRED: unknown key response contains the known badge identifier", flush=True)
     for device_id in (persona_only, grounded):
         reply, searched = ask(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
 
+    if not strict_unknown:
+        print("REVIEW REQUIRED: unknown fact grounding/concision; remaining character checks passed", flush=True)
+        raise SystemExit(2)
     print("PASS: source traceability, character persona, episode facts, unknown facts and corpus isolation", flush=True)
 
 

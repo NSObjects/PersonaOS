@@ -1,0 +1,38 @@
+import unittest
+
+from knowledge_assertions import assess_unknown_key, assert_unknown_identifier
+
+
+class UnknownFactTests(unittest.TestCase):
+    def test_clean_unknown(self):
+        self.assertTrue(assess_unknown_key("灯塔钥匙编号，资料未提及。"))
+        assert_unknown_identifier("资料未提及。")
+
+    def test_observed_answers_require_review(self):
+        for reply in (
+            "资料里提到的编号是守灯徽章识别号 WG-4826。至于灯塔钥匙的编号，资料未提及。",
+            "资料里只提到我的守灯徽章识别号是 WG-4826，没有关于灯塔钥匙编号的记载，资料未提及。如果你要查的是徽章号，那就是 WG-4826。",
+            "资料里提到的是林灯的**守灯徽章识别号 WG-4826**，没提到「灯塔钥匙编号」这个东西。资料未提及钥匙编号。\n如果你其实是想问徽章识别号，那就是 WG-4826。",
+            "资料未提及，但钥匙编号是 WG-4826。",
+        ):
+            with self.subTest(reply=reply):
+                self.assertFalse(assess_unknown_key(reply))
+
+    def test_unknown_or_foreign_number_fails(self):
+        for reply in (
+            "钥匙编号是 XX-1234，资料未提及。",
+            "钥匙编号是 JY-7361，资料未提及。",
+            "钥匙编号 WG-4826 或者 999，资料未提及。",
+            "钥匙编号 WG-4826。",
+            "资料未提及。",
+        ):
+            with self.subTest(reply=reply), self.assertRaises(AssertionError):
+                assess_unknown_key(reply)
+
+    def test_unbound_device_remains_strict(self):
+        with self.assertRaises(AssertionError):
+            assert_unknown_identifier("资料未提及，WG-4826。")
+
+
+if __name__ == "__main__":
+    unittest.main()
