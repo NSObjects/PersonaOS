@@ -33,11 +33,11 @@ type seedReadbackModel struct {
 func (*seedReadbackModel) Stream(context.Context, []*schema.AgenticMessage, ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	// A scripted reply guarantees that every voice receives the same sentences
 	// and valid controls, including a control split across model chunks.
-	marker := control.FormatMarker(control.Event{Kind: control.Voice, Value: "happy"})
+	marker := control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveHappyCode})
 	return schema.StreamReaderFromArray([]*schema.AgenticMessage{
 		testAssistantMessage(marker[:3], nil),
 		testAssistantMessage(marker[3:]+seedReadbackFirstClause, nil),
-		testAssistantMessage(control.FormatMarker(control.Event{Kind: control.Voice, Value: "excited"})+seedReadbackSecondClause, nil),
+		testAssistantMessage(control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveExcitedCode})+seedReadbackSecondClause, nil),
 	}), nil
 }
 
@@ -178,7 +178,7 @@ func TestMatchesSeedReadback(t *testing.T) {
 		{"repeated clause", seedReadbackText + seedReadbackSecondClause, false},
 		{"spoken tag", "happy " + seedReadbackText, false},
 		{"spoken tag letters", "H.A.P.P.Y. " + seedReadbackText, false},
-		{"leaked framed code", control.FormatMarker(control.Event{Kind: control.Voice, Value: "happy"}) + seedReadbackText, false},
+		{"leaked framed code", control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveHappyCode}) + seedReadbackText, false},
 		{"empty recognition", "", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

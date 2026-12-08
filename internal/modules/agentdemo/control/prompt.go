@@ -31,5 +31,23 @@ func (c Capabilities) Instruction() string {
 	for _, entry := range c.entries {
 		b.WriteString(FormatMarker(Event{Kind: entry.Kind, Value: entry.Code}) + "：" + strconv.Quote(EscapeText(entry.Description)) + "\n")
 	}
+	appendSpeechExamples(&b, c)
 	return b.String()
 }
+
+func appendSpeechExamples(b *strings.Builder, c Capabilities) {
+	for _, example := range []struct {
+		first  Event
+		second Event
+		text   string
+	}{
+		{first: Event{Kind: Sound, Value: "laughs"}, second: Event{Kind: Voice, Value: "excited"}, text: "太好了！我们真的赶上了！"},
+		{first: Event{Kind: Voice, Value: "whispering"}, text: "别出声，他们就在门外。"},
+	} {
+		if !c.Allows(example.first) || example.second.Kind != "" && !c.Allows(example.second) {
+			continue
+		}
+		b.WriteString("演绎示例（不是固定台词）：" + FormatMarker(example.first) + FormatMarker(example.second) + example.text + "\n")
+	}
+}
+

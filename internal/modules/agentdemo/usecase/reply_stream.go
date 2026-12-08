@@ -327,7 +327,7 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		return nil
 	}
 	result := runSpeechReply(ctx, chat, in, active, send, start)
-	timing.modelDone = time.Since(start)
+	timing.modelDone = result.input.modelDone
 	result.err = closeSpeechInput(ctx, stream, &timing, start, result.err)
 	stage.finish(submitted.String(), result.err)
 	result.input = timing
@@ -362,10 +362,11 @@ func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active
 		markText(delta)
 		return send(filter.Write(delta), false)
 	})
+	modelDone := time.Since(start)
 	if err == nil && !in.expressive {
 		err = send(filter.Finish(), false)
 	}
-	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText}
+	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: speechInputTiming{modelDone: modelDone}}
 }
 
 func closeSpeechInput(ctx context.Context, stream tts.DuplexStream, timing *speechInputTiming, start time.Time, err error) error {

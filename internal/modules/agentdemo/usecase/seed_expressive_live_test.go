@@ -168,17 +168,17 @@ func runSeedPairs(t *testing.T, client *seedLiveClient, voiceID, dir string) {
 		events []control.Event
 	}{
 		{"celebration", []control.Event{
-			{Kind: control.Voice, Value: "surprised"},
+			{Kind: control.Voice, Value: expressiveSurprisedCode},
 			{Kind: control.Text, Value: "什么？你真的过关了？"},
-			{Kind: control.Sound, Value: "laughs"},
-			{Kind: control.Voice, Value: "excited"},
+			{Kind: control.Sound, Value: expressiveLaughsCode},
+			{Kind: control.Voice, Value: expressiveExcitedCode},
 			{Kind: control.Text, Value: "太厉害了！这下终于能好好庆祝了！"},
 		}},
 		{"story", []control.Event{
 			{Kind: control.Voice, Value: "whispering"},
 			{Kind: control.Text, Value: "嘘，你听，门外好像有动静。"},
 			{Kind: control.Sound, Value: "gasps"},
-			{Kind: control.Voice, Value: "surprised"},
+			{Kind: control.Voice, Value: expressiveSurprisedCode},
 			{Kind: control.Text, Value: "原来是你呀！"},
 			{Kind: control.Sound, Value: "chuckles"},
 			{Kind: control.Text, Value: "可把我吓了一跳。"},

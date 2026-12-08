@@ -43,6 +43,9 @@ type Encoder struct {
 // Write returns native Seed inline text ready for submission. It does not
 // buffer or reparse LLM markers; the caller owns the protocol Decoder.
 func (e *Encoder) Write(event control.Event) (string, Issue) {
+	if event.Kind != control.Text && !seedSupports(event) {
+		return "", UnsupportedEvent
+	}
 	switch event.Kind {
 	case control.Voice:
 		return e.direction(event)
@@ -56,7 +59,7 @@ func (e *Encoder) Write(event control.Event) (string, Issue) {
 }
 
 func (e *Encoder) direction(event control.Event) (string, Issue) {
-	if event.Value == "natural" {
+	if event.Value == naturalCode {
 		if e.active || len(e.pending) != 0 {
 			return "", UnsupportedReset
 		}

@@ -12,7 +12,6 @@ const (
 	happy   = "happy"
 	laughs  = "laughs"
 	line    = "你好"
-	natural = "natural"
 )
 
 func TestEncoderPreservesDirectionAndIndependentSounds(t *testing.T) {
@@ -32,7 +31,7 @@ func TestEncoderPreservesDirectionAndIndependentSounds(t *testing.T) {
 	if got, issue := e.FinishMessage(); got != "" || issue != "" {
 		t.Fatalf("finish got=%q issue=%s", got, issue)
 	}
-	if got, issue := e.Write(control.Event{Kind: control.Voice, Value: natural}); got != "" || issue != UnsupportedReset {
+	if got, issue := e.Write(control.Event{Kind: control.Voice, Value: naturalCode}); got != "" || issue != UnsupportedReset {
 		t.Fatalf("reset got=%q issue=%s", got, issue)
 	}
 }
@@ -73,14 +72,18 @@ func TestEncoderRetainsFirstDirectionAndBoundsPending(t *testing.T) {
 }
 
 func TestEncoderMapsAllSpeechVocabulary(t *testing.T) {
-	for _, entry := range control.SpeechVocabulary() {
+	entries := SeedCapabilities().Entries()
+	if len(entries) != 37 {
+		t.Fatalf("Seed mapping has %d entries, want 37", len(entries))
+	}
+	for _, entry := range entries {
 		var e Encoder
 		event := control.Event{Kind: entry.Kind, Value: entry.Code}
 		first, firstIssue := e.Write(event)
 		text, textIssue := e.Write(control.Event{Kind: control.Text, Value: line})
 		last, lastIssue := e.FinishMessage()
 		want := line
-		if entry.Code != natural {
+		if entry.Code != naturalCode {
 			want = "[" + strings.ReplaceAll(entry.Code, "_", " ") + "]" + want
 		}
 		if got := first + text + last; got != want || firstIssue != "" || textIssue != "" || lastIssue != "" {
@@ -96,7 +99,7 @@ func TestEncoderNeverReparsesLiteralControls(t *testing.T) {
 	if got != LiteralText(raw) || issue != "" {
 		t.Fatalf("got=%q issue=%s", got, issue)
 	}
-	for _, kind := range []control.Kind{control.Action, control.Expression} {
+	for _, kind := range []control.Kind{control.Action, control.Expression, control.Sound} {
 		got, issue := e.Write(control.Event{Kind: kind, Value: happy})
 		if got != "" || issue != UnsupportedEvent {
 			t.Fatalf("kind=%s got=%q issue=%s", kind, got, issue)
