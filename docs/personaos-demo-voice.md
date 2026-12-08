@@ -86,7 +86,7 @@ Missing credentials fail the live job explicitly; the regular CI remains indepen
 
 `VOLCENGINE_API_KEY` 和可选的 `VOLCENGINE_TTS_MODEL_ID` 用于两种音色的 Seed-TTS 3.0 合成。旧 2.0 音色需要更换为 3.0 音色。复刻当前支持后付费自定义 ID 和中文参考录音，不持久化原始录音。已有数据库执行 `make upgrade-access` 后重新登录。
 
-实时双工语音回复自动根据已生效音色的厂商和 SDK 的 `TextInlineTag` 能力启用 Seed 语音演绎，无需额外开关。未支持该格式的客户端继续使用普通文本合成。LLM 按角色表达选择必要的控制码，服务端将其转换成 Audio Tag 并从对话正文中移除；自然表达不强制添加标签。执行轨迹记录 `Expressive`、`Text format` 及实际提交的文本。SDK 接受标签不代表所有音色都能产生相同的听感，需实际试听。
+实时双工语音回复自动根据已生效音色的厂商和 SDK 的 `TextInlineTag` 能力启用 Seed 语音演绎，无需额外开关。未支持该格式的客户端继续使用普通文本合成。LLM 按角色表达选择必要的统一语义控制（如 `@{voice:happy}`、`@{sound:laughs}`），单条 Assistant 消息通过统一 Control Decoder 解析，能力快照同时约束 Prompt 和执行。Seed 语音编码器消费事件并转换为原生 Audio Tag；对话正文、网页预览与记忆不包含已解析控制标记。自然表达不强制添加标签。执行轨迹记录 `Expressive`、`Text format` 及实际提交的文本。SDK 接受标签不代表所有音色都能产生相同的听感，需实际试听。
 
 官方文档：https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-voice-cloning-register?lang=zh
 

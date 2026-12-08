@@ -8,13 +8,21 @@ import (
 
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/NSObjects/go-speech/tts"
+	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/control"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const expressiveTestProvider = "volcengine"
+const (
+	expressiveTestProvider  = "volcengine"
+	expressiveHappyCode     = "happy"
+	expressiveLaughsCode    = "laughs"
+	expressiveExcitedCode   = "excited"
+	expressiveSurprisedCode = "surprised"
+)
 
 type expressiveStubClient struct {
 	duplexClientStub
@@ -45,7 +53,8 @@ func (m *expressiveStubModel) Stream(ctx context.Context, messages []*schema.Age
 	reader, writer := schema.Pipe[*schema.AgenticMessage](1)
 	go func() {
 		defer writer.Close()
-		for _, part := range []string{"@{1", "6}", "你赢了！"} {
+		marker := control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveSurprisedCode})
+		for _, part := range []string{marker[:3], marker[3:], "你赢了！"} {
 			if writer.Send(testAssistantMessage(part, nil), nil) {
 				return
 			}
@@ -54,7 +63,7 @@ func (m *expressiveStubModel) Stream(ctx context.Context, messages []*schema.Age
 		case <-ctx.Done():
 			return
 		case <-m.release:
-			writer.Send(testAssistantMessage("@{05}太棒了！数组[0]@{99}@{08}", nil), nil)
+			writer.Send(testAssistantMessage(control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveExcitedCode})+"太棒了！数组[0]"+control.FormatMarker(control.Event{Kind: control.Voice, Value: "invented"})+control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveHappyCode}), nil), nil)
 		}
 	}()
 	return reader, nil
@@ -90,7 +99,7 @@ func TestExpressiveReplyStreamsAndKeepsPlainHistory(t *testing.T) {
 	if err != nil || out.Reply != "你赢了！太棒了！数组[0]" || spoken.String() != "[surprised]你赢了！[excited]太棒了！数组0" {
 		t.Fatalf("reply=%q spoken=%q error=%v", out.Reply, spoken.String(), err)
 	}
-	if client.request.TextFormat != tts.TextInlineTag || !strings.Contains(testMessageText(m.last[0]), "@{36}") {
+	if client.request.TextFormat != tts.TextInlineTag || !strings.Contains(testMessageText(m.last[0]), control.FormatMarker(control.Event{Kind: control.Sound, Value: "yawns"})) {
 		t.Fatal("expressive mode did not configure the prompt and TTS request")
 	}
 	assertExpressiveSpeechTrace(t, events, spoken.String())
@@ -129,10 +138,72 @@ func TestExpressiveCapabilityGate(t *testing.T) {
 	}
 }
 
-func TestExpressiveEncoderLiteralAndInvalidControls(t *testing.T) {
-	var e expressiveReplyEncoder
-	got := e.write("邮箱demo@example.com，字面[hap") + e.write("py]，@@{08}。@{99}@{08}") + e.finish()
-	if got != "邮箱demo@example.com，字面happy，@{08}。" || e.plain.String() != "邮箱demo@example.com，字面[happy]，@{08}。" || e.issues != 2 {
-		t.Fatalf("spoken=%q plain=%q issues=%d", got, e.plain.String(), e.issues)
+func TestControlledReplyPreservesLiteralTextAndRejectsUnavailableControls(t *testing.T) {
+	var spoken, preview strings.Builder
+	output := newExpressiveControlOutput(func(text string, _ bool) error {
+		spoken.WriteString(text)
+		return nil
+	}, func(string) {})
+	literal := control.FormatMarker(control.Event{Kind: control.Action, Value: "wave"})
+	raw := "邮箱demo@example.com，字面[happy]，" + control.EscapeText(literal) +
+		control.FormatMarker(control.Event{Kind: control.Action, Value: "forward"}) +
+		control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveHappyCode})
+	message := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+		AgenticRole: schema.AgenticRoleTypeAssistant,
+		Message:     testAssistantMessage(raw, nil),
+	}
+	reply, err := output.read(t.Context(), message, func(text string) error {
+		preview.WriteString(text)
+		return nil
+	}, false)
+	want := "邮箱demo@example.com，字面[happy]，" + literal
+	if err != nil || reply != want || preview.String() != want || spoken.String() != "邮箱demo@example.com，字面happy，"+literal {
+		t.Fatalf("reply=%q preview=%q spoken=%q err=%v", reply, preview.String(), spoken.String(), err)
+	}
+}
+
+func TestControlledReplyDoesNotJoinMarkersAcrossMessages(t *testing.T) {
+	var spoken strings.Builder
+	output := newExpressiveControlOutput(func(text string, _ bool) error {
+		spoken.WriteString(text)
+		return nil
+	}, func(string) {})
+	marker := control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveHappyCode})
+	for _, part := range []string{marker[:len(marker)-1], "}" + streamTestMessage} {
+		message := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+			AgenticRole: schema.AgenticRoleTypeAssistant,
+			Message:     testAssistantMessage(part, nil),
+		}
+		if _, err := output.read(t.Context(), message, nil, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := spoken.String(); got != "}"+streamTestMessage {
+		t.Fatalf("got=%q want literal second message", got)
+	}
+}
+
+func TestControlledReplyBatchesSoundWithFollowingSpeech(t *testing.T) {
+	var submitted []string
+	output := newExpressiveControlOutput(func(text string, _ bool) error {
+		submitted = append(submitted, text)
+		return nil
+	}, func(string) {})
+	for _, event := range []control.Event{
+		{Kind: control.Sound, Value: expressiveLaughsCode},
+		{Kind: control.Voice, Value: expressiveHappyCode},
+	} {
+		if err := output.emit(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(submitted) != 0 {
+		t.Fatalf("native tags submitted before speech: %v", submitted)
+	}
+	if err := output.emit(control.Event{Kind: control.Text, Value: streamTestMessage}); err != nil {
+		t.Fatal(err)
+	}
+	if len(submitted) != 1 || submitted[0] != "[laughs][happy]"+streamTestMessage {
+		t.Fatalf("submitted=%v", submitted)
 	}
 }
