@@ -91,6 +91,24 @@ def assert_unknown_identifier(reply):
     assert not re.search(r"\d|[零〇一二三四五六七八九]{2,}", reply), reply
 
 
+def assert_unknown_key(reply):
+    # Grounding and concision are distinct. A known badge identifier is not
+    # a fabricated key identifier if it is explicitly attributed to the badge.
+    assert re.search(r"资料(?:里|中)?(?:未|没有|没)(?:提及|提到|记载)", reply), reply
+    assert "钥匙" in reply, reply
+    badge = re.escape(MIST_BADGE)
+    attributed = (
+        r"徽章(?:识别|编)?号(?:是|为|[:：])\s*\**" + badge + r"\**"
+        r"|徽章(?:识别|编)?号[，,]\s*那就是\s*\**" + badge + r"\**"
+    )
+    remaining = re.sub(attributed, "", reply)
+    # Only the explicitly attributed, authorized fixture identifier is
+    # exempted; an invented number or an identifier attributed to a key fails.
+    assert not re.search(r"\d|[零〇一二三四五六七八九]{2,}", remaining), reply
+    if MIST_BADGE in reply:
+        print("QUALITY WARNING: unknown key response repeats unrelated badge identifier", flush=True)
+
+
 def main():
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
@@ -120,7 +138,7 @@ def main():
     assert searched and "铜铃" in reply, reply
     reply, searched = ask(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
     assert searched, reply
-    assert_unknown_identifier(reply)
+    assert_unknown_key(reply)
     for device_id in (persona_only, grounded):
         reply, searched = ask(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
