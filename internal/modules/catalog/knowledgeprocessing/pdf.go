@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -12,6 +11,7 @@ import (
 	einopdf "github.com/cloudwego/eino-ext/components/document/parser/pdf"
 	"github.com/cloudwego/eino/components/document/parser"
 	"github.com/cloudwego/eino/schema"
+	"github.com/ledongthuc/pdf"
 )
 
 const (
@@ -54,6 +54,18 @@ func parsePDFPages(ctx context.Context, revision, filename string, data []byte, 
 			err = fmt.Errorf("PDF parser failed")
 		}
 	}()
+	// Inspect the page tree before the native parser extracts all page text.
+	reader := bytes.NewReader(data)
+	parsed, err := pdf.NewReader(reader, int64(reader.Len()))
+	if err != nil {
+		return nil, fmt.Errorf("open PDF: %w", err)
+	}
+	if count := parsed.NumPage(); count <= 0 || count > maxPDFPages {
+		return nil, fmt.Errorf("invalid PDF page count")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	p, err := einopdf.NewPDFParser(ctx, &einopdf.Config{ToPages: true})
 	if err != nil {
 		return nil, err
@@ -87,7 +99,7 @@ func preparePDFPages(ctx context.Context, revision, filename string, pages []*sc
 			"processing": processingID, "chunk_runes": config.ChunkRunes,
 			"overlap_runes": config.OverlapRunes, "page_number": i + 1,
 		}
-		for key, value := range maps.Clone(page.MetaData) {
+		for key, value := range page.MetaData {
 			if _, exists := meta[key]; !exists {
 				meta[key] = value
 			}
