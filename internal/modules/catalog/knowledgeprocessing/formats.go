@@ -34,7 +34,7 @@ func SupportsTextFormat(filename string) bool {
 // Plain text and Markdown share the same parser; CSV and TSV do not.
 func FormatKey(filename string) string {
 	switch ext := strings.ToLower(filepath.Ext(filename)); ext {
-	case formatCSV, formatTSV, formatPDF:
+	case formatCSV, formatTSV:
 		return ext
 	default:
 		return "text"

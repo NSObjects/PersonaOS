@@ -67,9 +67,6 @@ func (u *ResourceUsecase) ReindexKnowledgeSource(ctx context.Context, id int64, 
 		return domain.Resource{}, err
 	}
 	member := mutation.members[mutation.position]
-	if knowledgeprocessing.IsPDF(member.Name) {
-		return u.reindexBinarySource(ctx, mutation, member)
-	}
 	filename, text, profile, err := u.loadReindexSource(ctx, member.Revision)
 	if err != nil {
 		return domain.Resource{}, err
@@ -89,11 +86,7 @@ func (u *ResourceUsecase) replaceSource(ctx context.Context, mutation sourceMuta
 		return domain.Resource{}, apperr.NewBadRequest("knowledge source is required")
 	}
 	source.processing = profile
-	return u.replacePreparedSource(ctx, mutation, source, force)
-}
-
-func (u *ResourceUsecase) replacePreparedSource(ctx context.Context, mutation sourceMutation, source *knowledgeSource, force bool) (domain.Resource, error) {
-	hash := source.contentHash()
+	hash := knowledgeContentHash(source.text)
 	member := mutation.members[mutation.position]
 	if !force && member.ContentSHA256 == hash && member.Name == source.filename {
 		return mutation.current, nil

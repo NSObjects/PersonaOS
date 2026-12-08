@@ -6,7 +6,6 @@ import (
 	"github.com/cloudwego/eino/schema"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
-	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
 // KnowledgeDocumentIndexer consumes native Eino documents. Existing adapters
@@ -18,9 +17,6 @@ type KnowledgeDocumentIndexer interface {
 func (u *ResourceUsecase) ingestKnowledgeDocuments(ctx context.Context, source *knowledgeSource) error {
 	indexer, ok := u.indexer.(KnowledgeDocumentIndexer)
 	if !ok {
-		if source.raw != nil {
-			return apperr.NewConflict("knowledge document indexer is unavailable")
-		}
 		return u.indexer.IngestText(ctx, source.version, source.text)
 	}
 	docs, err := processKnowledgeText(ctx, source)
@@ -37,9 +33,6 @@ func processKnowledgeText(ctx context.Context, source *knowledgeSource) ([]*sche
 	}
 	if err := profile.Validate(); err != nil {
 		return nil, err
-	}
-	if source.raw != nil {
-		return knowledgeprocessing.ProcessPDF(ctx, source.version, source.filename, source.raw, profile.Config)
 	}
 	return knowledgeprocessing.ProcessText(ctx, source.version, source.filename, source.text, profile.Config)
 }

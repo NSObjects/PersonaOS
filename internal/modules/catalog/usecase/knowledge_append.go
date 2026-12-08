@@ -72,7 +72,7 @@ func (u *ResourceUsecase) appendSource(ctx context.Context, current domain.Resou
 	if err != nil {
 		return domain.Resource{}, err
 	}
-	hash := source.contentHash()
+	hash := knowledgeContentHash(source.text)
 	for _, member := range members {
 		if member.ContentSHA256 == hash && knowledgeprocessing.FormatKey(member.Name) == knowledgeprocessing.FormatKey(source.filename) {
 			return current, nil
