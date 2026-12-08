@@ -125,6 +125,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		instruction += in.controlReply.capabilities.Instruction()
 	}
 	instruction += recalled
+	instruction += deviceActionHistoryInstruction(ctx)
 	instruction += perceptionInstruction(in.Perception)
 	tools, err := u.toolRegistry.Resolve(ctx, active.Tools)
 	if err != nil {

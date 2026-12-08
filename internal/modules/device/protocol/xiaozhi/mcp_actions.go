@@ -55,6 +55,7 @@ type MCPActions struct {
 	mu      sync.Mutex
 	lastID  uint32
 	pending map[uint32]pendingMCPAction
+	recent  []MCPActionReceipt
 }
 
 // Dispatch sends one already-authorized fixed binding under the existing turn
@@ -72,12 +73,12 @@ func (a *MCPActions) Dispatch(turns *Turns, turn *Turn, session, reference, tool
 			return err
 		}
 		receipt = record
-		if err := write(req); err != nil {
-			a.forget(record.ID)
+		writeErr := write(req)
+		if writeErr != nil {
 			receipt.Status = MCPActionUnknown
-			return err
 		}
-		return nil
+		a.completeSubmission(receipt, writeErr != nil)
+		return writeErr
 	})
 	return receipt, err
 }
@@ -104,10 +105,13 @@ func (a *MCPActions) reserve(turn uint64, session, reference, tool string, args 
 	return request, receipt, nil
 }
 
-func (a *MCPActions) forget(id uint32) {
+func (a *MCPActions) completeSubmission(receipt MCPActionReceipt, failed bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	delete(a.pending, id)
+	if failed {
+		delete(a.pending, receipt.ID)
+	}
+	a.rememberReceipt(receipt)
 }
 
 // Resolve consumes a matching response once. The caller must first validate
@@ -123,17 +127,15 @@ func (a *MCPActions) Resolve(reply MCPResponse, now time.Time) (MCPActionReceipt
 	delete(a.pending, reply.ID)
 	receipt := pending.receipt
 	receipt.Status = MCPActionUnknown
-	if !now.Before(pending.deadline) {
-		return receipt, true
+	if now.Before(pending.deadline) {
+		if accepted, err := reply.ActionAccepted(); err == nil {
+			receipt.Status = MCPActionRejected
+			if accepted {
+				receipt.Status = MCPActionAccepted
+			}
+		}
 	}
-	accepted, err := reply.ActionAccepted()
-	if err != nil {
-		return receipt, true
-	}
-	receipt.Status = MCPActionRejected
-	if accepted {
-		receipt.Status = MCPActionAccepted
-	}
+	a.rememberReceipt(receipt)
 	return receipt, true
 }
 
@@ -151,6 +153,7 @@ func (a *MCPActions) expire(now time.Time) []MCPActionReceipt {
 		if !now.Before(pending.deadline) {
 			receipt := pending.receipt
 			receipt.Status = MCPActionUnknown
+			a.rememberReceipt(receipt)
 			expired = append(expired, receipt)
 			delete(a.pending, id)
 		}
@@ -167,6 +170,7 @@ func (a *MCPActions) Drain() []MCPActionReceipt {
 	for _, pending := range a.pending {
 		receipt := pending.receipt
 		receipt.Status = MCPActionUnknown
+		a.rememberReceipt(receipt)
 		receipts = append(receipts, receipt)
 	}
 	clear(a.pending)
