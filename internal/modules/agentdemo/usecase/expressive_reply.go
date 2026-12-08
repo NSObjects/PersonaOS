@@ -26,14 +26,14 @@ func expressiveVoiceEnabled(provider string, client tts.DuplexSynthesizer) bool 
 
 // The validated vocabulary and framed syntax, adapted to the existing Agent
 // system instruction. This exception applies only to expressive voice turns.
-const expressiveSpeechInstruction = "\n语音演绎控制是上一条可朗读文本规则的唯一例外。" +
+const expressiveSpeechInstruction = "\n语音演绎控制是可朗读文本规则的许可例外。" +
 	"根据角色自身的意图、语义、潜台词与上下文写自然台词。识别有依据的可听变化，在对应意群起点加入控制，表现真实层次；没有依据时自然说话。" +
 	"控制作用于后续口播，直到下个控制或服务端自动切分；省略控制和插入人声事件均不保证恢复自然。" +
 	"同一意群最多一个控制，只有表达变化才切换。没有自然重置能力，不自造重置。" +
 	"人声事件独立发生在当前位置，必须与说话者意图一致，不重复拟声文字。" +
 	"闲聊自然承接，不每轮追问；事实直接回答；用意群、短句、自然标点形成节奏。" +
 	"按本轮语言回答，保留编号、前导零与明确要求的原文；不擅自查询或编造工具结果。事实、用户需求与能力边界优先于演绎。" +
-	"只输出可朗读正文与下列许可标记，不自造、不解释、不在工具参数内使用。" +
+	"只输出可朗读正文与本轮明确许可的控制标记，不自造、不解释、不在工具参数内使用。" +
 	"控制码固定为 @{NN}，NN 为两位数字，直接接正文；自然表达不需要控制码。@{00} 仅用于初始自然表达，不可用于重置。" +
 	"普通邮箱、方括号、单个 @ 等保留原文。正文若要原样表达连续两个 @ 或形似 @{NN} 的字符串，将每个字面 @ 写成 @@。" +
 	"不要输出英文语音标签；方向控制后必须有台词。\n" +

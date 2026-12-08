@@ -147,6 +147,7 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 	if IsDeviceReply(ctx) {
 		output = audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1}
 	}
+	in.deviceSkills = newDeviceSkillTurn(runCtx, active)
 	result, err := runDuplexReply(runCtx, cancel, chat, in, active, duplex, output, emit)
 	if err != nil {
 		return ChatOutput{}, err
@@ -174,58 +175,38 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 		request.TextFormat = tts.TextInlineTag
 	}
 	detail := speechRequestDetail(active.Voice.Provider, duplex, request, in.expressive)
-	ready := make(chan struct{})
-	var stream tts.DuplexStream
-	// Publish the opened stream exactly once. The LLM can start immediately
-	// and only its first text send waits for the provider handshake.
-	awaitStream := func() (tts.DuplexStream, error) {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-ready:
-			return stream, nil
-		}
+	if in.deviceSkills != nil {
+		in.deviceSkills.decoder.PreserveSpeech = in.expressive
 	}
-	done := make(chan speechReply, 1)
+	sender := newDuplexReplySender()
 	go func() {
-		result := sendReplyText(ctx, chat, in, active, awaitStream, start, detail)
-		done <- result
+		result := sendReplyText(ctx, chat, in, active, func() (tts.DuplexStream, error) {
+			return sender.await(ctx)
+		}, start, detail)
+		sender.done <- result
 		if result.err != nil {
 			cancel()
 		}
 	}()
-	openStage := startExecutionStage(ctx, "audio", "Open TTS", detail)
-	opened, err := duplex.OpenDuplex(ctx, request)
-	openStage.finish("", err)
+	// Preserve the eager handshake for ordinary speech-only turns. For a
+	// Skill-capable reply, wait for real TTS input or a silent result.
+	if in.deviceSkills.hasCommands() {
+		select {
+		case result := <-sender.done:
+			return result, result.err
+		case <-sender.needed:
+		}
+	}
+	opened, err := openReplyDuplex(ctx, duplex, request, detail)
 	if err != nil {
 		cancel()
-		result := <-done
+		result := <-sender.done
 		if errors.Is(err, context.Canceled) && result.err != nil && !errors.Is(result.err, context.Canceled) {
 			return speechReply{}, result.err
 		}
-		return speechReply{}, fmt.Errorf("open duplex TTS: %w", err)
+		return speechReply{}, err
 	}
-	stream = opened
-	openTime := time.Since(start)
-	close(ready)
-	defer func() {
-		if closeErr := stream.Close(); closeErr != nil {
-			log.Warn().Err(closeErr).Msg("close duplex TTS stream")
-		}
-	}()
-	// Device replies stream incrementally consumed PCM with no fixed total
-	// duration, so they take no byte budget; compressed web streams keep one.
-	limit := maxVoiceAudioBytes
-	if IsDeviceReply(ctx) {
-		limit = 0
-	}
-	firstAudio, receiveErr := receiveObservedReplyAudio(ctx, stream, format, limit, emit, start, detail)
-	if receiveErr != nil {
-		cancel()
-	}
-	result := <-done
-	logDuplexReplyTiming(result, openTime, firstAudio, time.Since(start))
-	return result, replyStreamError(result.err, receiveErr)
+	return receiveDuplexReply(ctx, cancel, sender, opened, format, emit, start, detail)
 }
 
 func logDuplexReplyTiming(result speechReply, openTime, firstAudio, total time.Duration) {
@@ -349,6 +330,10 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 		return send(filter.Write(delta), false)
 	})
 	timing.modelDone = time.Since(start)
+	if err == nil && stream == nil && in.deviceSkills.actionOnly(reply) {
+		stage.finish("", nil)
+		return speechReply{scope: scope, firstText: firstText, input: timing}
+	}
 	if err == nil {
 		reply, err = finishSpeechText(in.expressive, reply, &expressive, filter, send)
 	}

@@ -46,6 +46,7 @@ type ChatInput struct {
 	Perception   []SpeechPerception `json:"perception,omitempty"`
 	spoken       bool
 	expressive   bool
+	deviceSkills *deviceSkillTurn
 }
 
 // ChatOutput is one real LLM reply, not a prerecorded or simulated answer.
@@ -54,6 +55,7 @@ type ChatOutput struct {
 	CharacterName string `json:"character_name"`
 	Reply         string `json:"reply"`
 	MemoryQueued  bool   `json:"memory_queued"`
+	DeviceActions int    `json:"device_actions,omitempty"` // Submitted, not physical completion.
 }
 
 // ChatUsecase uses Eino ADK, not an application-specific orchestration framework.
@@ -123,6 +125,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if in.expressive {
 		instruction += expressiveSpeechInstruction
 	}
+	instruction += in.deviceSkills.instruction()
 	instruction += recalled
 	instruction += perceptionInstruction(in.Perception)
 	tools, err := u.toolRegistry.Resolve(ctx, active.Tools)
@@ -161,16 +164,14 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		runCtx, cancel = context.WithTimeout(ctx, demoModelTimeout)
 		defer cancel()
 	}
-	emit = observeReplyText(runCtx, emit)
+	emit = in.deviceSkills.wrap(runCtx, observeReplyText(runCtx, emit))
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil})
 	reply, err := collectAgentReply(runCtx, runner, buildMessages(in), emit, toolSelectionOptions(len(tools) > 0 || len(handlers) > 0)...)
 	if err != nil {
 		return "", scope, err
 	}
-	if strings.TrimSpace(reply) == "" {
-		return "", scope, apperr.New(apperr.ErrInternalServer, "Demo model returned an empty answer")
-	}
-	return reply, scope, nil
+	reply, err = finishDeviceChat(runCtx, in.deviceSkills, reply)
+	return reply, scope, err
 }
 
 // chatInstruction keeps tool selection prominent and voice output guidance short.
@@ -190,7 +191,7 @@ func chatInstruction(character domain.Character, spoken bool) string {
 func (u *ChatUsecase) completeChat(in ChatInput, active domain.PublishedDeviceConfig, scope memory.Scope, reply string) ChatOutput {
 	return ChatOutput{
 		DeviceTypeID: in.DeviceTypeID, CharacterName: active.Character.Name,
-		Reply: reply, MemoryQueued: u.rememberReply(in, scope, reply),
+		Reply: reply, MemoryQueued: u.rememberReply(in, scope, reply), DeviceActions: in.deviceSkills.count(),
 	}
 }
 
@@ -210,7 +211,7 @@ func (u *ChatUsecase) recallMemory(ctx context.Context, enabled bool, characterI
 }
 
 func (u *ChatUsecase) rememberReply(in ChatInput, scope memory.Scope, reply string) bool {
-	if !in.Remember {
+	if !in.Remember || strings.TrimSpace(reply) == "" {
 		return false
 	}
 	turn := memory.Exchange{
