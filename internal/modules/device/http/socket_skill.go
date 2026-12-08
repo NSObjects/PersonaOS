@@ -75,3 +75,15 @@ func (s *deviceCaptureSession) logActionReceipt(receipt xiaozhi.MCPActionReceipt
 		Uint64("turn", receipt.Turn).Uint32("rpc_id", receipt.ID).
 		Str("skill", receipt.Reference).Str("status", string(receipt.Status)).Msg("device skill action")
 }
+
+func (s *deviceCaptureSession) recentDeviceActions(turn *xiaozhi.Turn) []agent.DeviceActionFact {
+	s.expireActions(time.Now())
+	receipts := s.mcpActions.RecentBefore(turn.Number())
+	facts := make([]agent.DeviceActionFact, 0, len(receipts))
+	for _, receipt := range receipts {
+		facts = append(facts, agent.DeviceActionFact{
+			Turn: receipt.Turn, Reference: receipt.Reference, Status: string(receipt.Status),
+		})
+	}
+	return facts
+}
