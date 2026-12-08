@@ -166,7 +166,7 @@ func skillProbeUnavailableReply(plain string) bool {
 	if strings.Contains(plain, "@") {
 		return false
 	}
-	for _, phrase := range []string{"不能", "不支持", "不会", "做不了", "无法", "没有"} {
+	for _, phrase := range []string{"不能", "不支持", "不会", "做不了", "无法", "没有", "没法"} {
 		if strings.Contains(plain, phrase) {
 			return true
 		}

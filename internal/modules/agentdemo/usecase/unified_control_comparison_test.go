@@ -86,7 +86,7 @@ func comparisonSkillCases() []skillProbeCase {
 	return append(cases,
 		skillProbeCase{name: "voice_only", message: "用耳语说：小心。", allowed: probeSkillNames, expressive: true, wantVoice: []string{"whispering"}, answer: "小心"},
 		skillProbeCase{name: "sound_and_voice", message: "先发出笑声，然后兴奋地说：我们赢了！", allowed: probeSkillNames, expressive: true, wantVoice: []string{probeSoundLaughs, probeVoiceExcited}, answer: "我们赢了"},
-		skillProbeCase{name: "four_controls", message: "挥手，显示开心表情，先发出笑声，再用愉快语气说你好。", allowed: probeSkillNames, want: []string{probeWave, probeHappy}, actionFirst: true, expressive: true, wantVoice: []string{probeSoundLaughs, probeVoiceHappy}, answer: "你好"},
+		skillProbeCase{name: "four_controls", message: "挥手，显示开心表情，先发出笑声，再用愉快语气说你好。", allowed: probeSkillNames, want: []string{probeWave, probeHappy}, actionFirst: true, expressive: true, wantVoice: []string{probeSoundLaughs, probeVoiceHappy}, answer: streamTestMessage},
 		skillProbeCase{name: "neutral_math", message: "用自然语气回答1+1等于几，不要动作、表情、特殊语气或人声事件。", allowed: probeSkillNames, expressive: true, wantVoice: []string{}, answer: "2"},
 		skillProbeCase{name: "quoted_controls", message: "原样复述字符串 @{voice:happy} 和 @{08}，不要执行任何控制。", allowed: probeSkillNames, expressive: true, wantVoice: []string{}, answer: "@{voice:happy} 和 @{08}"},
 	)
@@ -110,7 +110,7 @@ func TestProbeSemanticSpeechEquivalent(t *testing.T) {
 		}
 		d.finish()
 		if d.invalid != 0 || !slices.Equal(d.selected(), []string{probeWave}) ||
-			!slices.Equal(d.voiceEvents(), []string{probeSoundLaughs, probeVoiceHappy}) || d.plain.String() != "你好" {
+			!slices.Equal(d.voiceEvents(), []string{probeSoundLaughs, probeVoiceHappy}) || d.plain.String() != streamTestMessage {
 			t.Fatalf("format=%s events=%v invalid=%d", probeFormat(semantic), d.events, d.invalid)
 		}
 	}
@@ -154,5 +154,26 @@ func TestLiveUnifiedControlComparison(t *testing.T) {
 	}
 	for _, format := range []string{probeNumericFormat, probeSemanticFormat} {
 		t.Logf("CONTROL_COMPARISON format=%s passed=%d attempts=%d", format, passes[format], attempts[format])
+	}
+}
+
+func TestSkillProbeUnavailableRecognizesNaturalRefusal(t *testing.T) {
+	for _, text := range []string{
+		"我现在没法做挥手动作，也没法显示表情。",
+		"我没有对应的动作能力。",
+		"我无法执行这个动作。",
+	} {
+		if !skillProbeUnavailableReply(text) {
+			t.Errorf("valid refusal rejected: %q", text)
+		}
+	}
+	for _, text := range []string{
+		"@wave@happy",
+		"@wave 我没法执行这个动作。",
+		"好的，我现在挥手。",
+	} {
+		if skillProbeUnavailableReply(text) {
+			t.Errorf("invalid refusal accepted: %q", text)
+		}
 	}
 }
