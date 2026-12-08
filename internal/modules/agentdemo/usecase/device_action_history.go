@@ -2,16 +2,17 @@ package usecase
 
 import (
 	"context"
-	"strconv"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const maxDeviceActionFacts = 16
-
-const deviceActionUnknown = "unknown"
+const (
+	maxDeviceActionFacts = 16
+	deviceActionUnknown  = "unknown"
+)
 
 type deviceActionHistoryKey struct{}
 
