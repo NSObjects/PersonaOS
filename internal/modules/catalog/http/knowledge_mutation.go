@@ -22,6 +22,14 @@ func (h *ResourceHandler) ReplaceKnowledgeSource(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if isKnowledgeMultipart(c.Request()) {
+		filename, data, readErr := readKnowledgePDF(c.Request())
+		if readErr != nil {
+			return readErr
+		}
+		value, replaceErr := h.uc.ReplaceKnowledgePDF(c.Request().Context(), id, c.Param("sourceId"), c.QueryParam("expected_version"), filename, data)
+		return h.sourceMutationResponse(c, id, "updated knowledge source", value, replaceErr)
+	}
 	var in knowledgeMutationInput
 	if err := httpreq.BindAndValidate(c, &in); err != nil {
 		return err
