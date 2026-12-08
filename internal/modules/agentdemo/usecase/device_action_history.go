@@ -2,7 +2,7 @@ package usecase
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 	"slices"
 	"strings"
 
@@ -10,6 +10,8 @@ import (
 )
 
 const maxDeviceActionFacts = 16
+
+const deviceActionUnknown = "unknown"
 
 type deviceActionHistoryKey struct{}
 
@@ -40,7 +42,7 @@ func deviceActionHistoryInstruction(ctx context.Context) string {
 		if fact.Turn == 0 || !domain.ValidDeviceSkillReference(fact.Reference) || !knownDeviceActionStatus(fact.Status) {
 			continue
 		}
-		fmt.Fprintf(&b, "设备轮次 %d：%s，状态 %s。\n", fact.Turn, fact.Reference, fact.Status)
+		b.WriteString("设备轮次 " + strconv.FormatUint(fact.Turn, 10) + "：" + fact.Reference + "，状态 " + fact.Status + "。\n")
 	}
 	if b.Len() == 0 {
 		return ""
@@ -51,7 +53,7 @@ func deviceActionHistoryInstruction(ctx context.Context) string {
 
 func knownDeviceActionStatus(status string) bool {
 	switch status {
-	case "sent", "accepted", "rejected", "unknown":
+	case "sent", "accepted", "rejected", deviceActionUnknown:
 		return true
 	default:
 		return false

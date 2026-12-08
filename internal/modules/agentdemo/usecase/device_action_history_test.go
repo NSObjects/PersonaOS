@@ -8,7 +8,7 @@ import (
 func TestDeviceActionHistoryIsTrustedLiteralContext(t *testing.T) {
 	facts := []DeviceActionFact{
 		{Turn: 2, Reference: "action:wave", Status: "accepted"},
-		{Turn: 3, Reference: "action:forward", Status: "unknown"},
+		{Turn: 3, Reference: "action:forward", Status: deviceActionUnknown},
 		{Turn: 3, Reference: "@{action:wave}", Status: "sent"},
 		{Turn: 3, Reference: "action:invalid", Status: "completed"},
 	}

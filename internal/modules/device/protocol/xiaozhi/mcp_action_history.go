@@ -33,7 +33,7 @@ func (a *MCPActions) rememberReceipt(receipt MCPActionReceipt) {
 }
 
 // RecentBefore returns a detached snapshot of submissions in the preceding
-// few transport turns, including those whose dialogue was interrupted.
+// few transport turns, including those whose dialog was interrupted.
 // The caller sweeps timeouts before taking the snapshot. Nothing is retried.
 func (a *MCPActions) RecentBefore(turn uint64) []MCPActionReceipt {
 	a.mu.Lock()
