@@ -68,6 +68,9 @@ func (s *deviceCaptureSession) closeActions() {
 }
 
 func (s *deviceCaptureSession) logActionReceipt(receipt xiaozhi.MCPActionReceipt) {
+	if s.traces != nil {
+		s.traces.recordAction(s.deviceID, s.sessionID, receipt, time.Now())
+	}
 	log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
 		Uint64("turn", receipt.Turn).Uint32("rpc_id", receipt.ID).
 		Str("skill", receipt.Reference).Str("status", string(receipt.Status)).Msg("device skill action")
