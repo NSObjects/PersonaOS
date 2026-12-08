@@ -84,10 +84,14 @@ type Hello struct {
 
 // ParseHello validates the pinned firmware's v1, mono 16kHz, 60ms uplink.
 func ParseHello(data []byte) (Hello, error) {
-	var msg Hello
-	if len(data) == 0 || len(data) > MaxHelloBytes || json.Unmarshal(data, &msg) != nil {
+	var wire struct {
+		Hello
+		Expressions json.RawMessage `json:"expressions"`
+	}
+	if len(data) == 0 || len(data) > MaxHelloBytes || json.Unmarshal(data, &wire) != nil {
 		return Hello{}, ErrInvalidHello
 	}
+	msg := wire.Hello
 	if msg.Version != Version {
 		return Hello{}, ErrUnsupportedVersion
 	}
@@ -96,7 +100,7 @@ func ParseHello(data []byte) (Hello, error) {
 		return Hello{}, ErrInvalidHello
 	}
 	// Invalid optional display metadata disables expressions, not voice.
-	if !validExpressions(msg.Expressions) {
+	if json.Unmarshal(wire.Expressions, &msg.Expressions) != nil || !validExpressions(msg.Expressions) {
 		msg.Expressions = nil
 	}
 	return msg, nil

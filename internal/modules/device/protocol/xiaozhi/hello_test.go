@@ -73,6 +73,8 @@ func TestHelloExpressionCapabilities(t *testing.T) {
 		{name: "duplicate", list: `["happy","happy"]`},
 		{name: "invalid", list: `["Happy"]`},
 		{name: "empty", list: `[]`},
+		{name: "wrong type", list: `"happy"`},
+		{name: "wrong element", list: `[123]`},
 		{name: "oversized", list: "[" + strings.Repeat(`"happy",`, 32) + `"neutral"]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

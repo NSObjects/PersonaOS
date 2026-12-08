@@ -61,3 +61,15 @@ func readExpressionHello(t *testing.T, conn *websocket.Conn) string {
 	}
 	return reply.SessionID
 }
+
+func TestExpressionCannotDispatchAfterAbort(t *testing.T) {
+	var session deviceCaptureSession
+	turn, err := session.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.turns.Abort()
+	if err := session.dispatchExpression(turn, expressionHappy); !errors.Is(err, context.Canceled) {
+		t.Fatalf("stale expression dispatch: %v", err)
+	}
+}
