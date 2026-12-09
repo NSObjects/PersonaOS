@@ -11,11 +11,12 @@ import (
 
 // MemorySnapshot is the current operator's recallable memory, not the archive.
 type MemorySnapshot struct {
-	CharacterID   int64  `json:"character_id"`
-	CharacterName string `json:"character_name"`
-	Extracting    bool   `json:"extracting"`
-	Stable        string `json:"stable,omitempty"`
-	Dynamic       string `json:"dynamic,omitempty"`
+	CharacterID   int64   `json:"character_id"`
+	CharacterName string  `json:"character_name"`
+	Extracting    bool    `json:"extracting"`
+	Stable        string  `json:"stable,omitempty"`
+	Dynamic       string  `json:"dynamic,omitempty"`
+	CoreVersion   *uint64 `json:"core_version,string,omitempty"`
 }
 
 func (s *MemoryService) reserveWriteWithLease(scope memory.Scope, lease *memoryTurnLease) (previous <-chan struct{}, done chan struct{}, ok bool) {
@@ -74,13 +75,13 @@ func (u *ChatUsecase) InspectMemory(ctx context.Context, deviceTypeID int64) (Me
 	}
 	readCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	core, err := u.memory.core.ReadCore(readCtx, scope)
+	core, version, err := u.memory.inspectCore(readCtx, scope)
 	if err != nil {
 		return MemorySnapshot{}, err
 	}
 	return MemorySnapshot{
 		CharacterID: scope.CharacterID, CharacterName: name,
-		Stable: core.Stable, Dynamic: core.Dynamic, Extracting: u.memory.extracting(scope),
+		Stable: core.Stable, Dynamic: core.Dynamic, CoreVersion: version, Extracting: u.memory.extracting(scope),
 	}, nil
 }
 

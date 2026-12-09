@@ -77,6 +77,7 @@ func TestMemoryStoreMySQL(t *testing.T) {
 	testClearMemoryMySQL(t, db, store, first, otherCharacter)
 	testLegacyMemoryMigrationMySQL(t, store, otherOwner)
 	testMemoryEntriesMySQL(t, store, memory.Scope{OwnerID: owner, CharacterID: owner + 10}, otherCharacter)
+	testReviewedEntryDeletionMySQL(t, store, memory.Scope{OwnerID: owner, CharacterID: owner + 11}, otherCharacter)
 }
 
 func TestDeleteMemoryFactMySQL(t *testing.T) {
