@@ -20,7 +20,6 @@ const (
 	probeLLMModelEnv      = "PERSONAOS_LLM_MODEL"
 	probeLLMBaseURLEnv    = "PERSONAOS_LLM_BASE_URL"
 	probeResponsesPath    = "/responses"
-
 	responseReasoningNone = "none"
 	responseReasoningOff  = `{"reasoning":{"effort":"none"}}`
 )
