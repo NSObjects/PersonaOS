@@ -22,7 +22,7 @@ const kinds = (Object.keys(kindLabels) as CapabilityResourceKind[]).filter((kind
 );
 
 const providerLabels: Record<string, string> = { aliyun: '阿里云', volcengine: '火山引擎', tencent: '腾讯云', builtin: '内置 Tool', http: 'HTTP Tool', device: '设备执行 Skill' };
-const referenceLabels: Record<string, string> = { get_current_time: '当前时间', get_weather: '天气查询', web_search: '网络搜索', storytelling: '故事讲述' };
+const referenceLabels: Record<string, string> = { get_current_time: '当前时间', get_weather: '天气查询', web_search: '网络搜索', recall_memory: '长期记忆召回', storytelling: '故事讲述' };
 
 function defaultProvider(kind: CapabilityResourceKind): string {
   if (kind === 'tool') return 'builtin';
