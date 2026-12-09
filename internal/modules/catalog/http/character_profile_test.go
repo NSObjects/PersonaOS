@@ -8,8 +8,8 @@ import (
 
 func TestStructuredCharacterHTTPRevisionGuard(t *testing.T) {
 	e := testEcho()
-	const path = "/api/characters/1"
-	r := call(e, http.MethodPost, "/api/characters", `{"code":"profile_role","name":"守护者","profile":{"schema_version":1,"identity":"灯塔管理员"}}`)
+	const path = charactersTestPath + "/1"
+	r := call(e, http.MethodPost, charactersTestPath, `{"code":"profile_role","name":"守护者","profile":{"schema_version":1,"identity":"灯塔管理员"}}`)
 	if r.Code != http.StatusCreated || !bytes.Contains(r.Body.Bytes(), []byte(`"revision":1`)) {
 		t.Fatalf("create status=%d body=%s", r.Code, r.Body.String())
 	}
@@ -38,7 +38,7 @@ func TestStructuredCharacterHTTPRevisionGuard(t *testing.T) {
 
 func TestCharacterHTTPRejectsUnknownProfileFields(t *testing.T) {
 	e := testEcho()
-	r := call(e, http.MethodPost, "/api/characters", `{"code":"invalid_role","name":"角色","profile":{"schema_version":1,"identity":"灯塔管理员","tools":["forged"]}}`)
+	r := call(e, http.MethodPost, charactersTestPath, `{"code":"invalid_role","name":"角色","profile":{"schema_version":1,"identity":"灯塔管理员","tools":["forged"]}}`)
 	if r.Code != http.StatusBadRequest {
 		t.Fatalf("unknown profile field status=%d body=%s", r.Code, r.Body.String())
 	}
