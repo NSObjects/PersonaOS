@@ -1,13 +1,15 @@
 import { Alert, Button, Card, Space, Spin, Tag, Typography } from 'antd';
 import React, { useEffect, useState } from 'react';
 
-import { type DemoMemoryEntryPage, listDemoMemoryEntries } from '@/services/admin';
+import { type DemoMemoryEntry, type DemoMemoryEntryPage, listDemoMemoryEntries } from '@/services/admin';
 
 const kindLabels: Record<string, string> = {
   preference: '偏好', experience: '经历', agreement: '约定', goal: '目标',
 };
 
-export default function MemoryEntries({ deviceId, disabled }: { deviceId: number; disabled: boolean }) {
+export default function MemoryEntries({ deviceId, disabled, onReviewDelete }: {
+  deviceId: number; disabled: boolean; onReviewDelete?: (entry: DemoMemoryEntry) => void;
+}) {
   const [cursor, setCursor] = useState('0');
   const [previous, setPrevious] = useState<string[]>([]);
   const [attempt, setAttempt] = useState(0);
@@ -46,7 +48,7 @@ export default function MemoryEntries({ deviceId, disabled }: { deviceId: number
   return (
     <Space orientation="vertical" size="small" style={{ width: '100%' }}>
       <Typography.Text strong>独立记忆条目</Typography.Text>
-      <Typography.Text type="secondary">从已完成的对话异步整理，可查看原文依据；暂不支持单条删除。</Typography.Text>
+      <Typography.Text type="secondary">从已完成的对话异步整理，可查看原文依据。删除单条记忆时需要复核核心摘要。</Typography.Text>
       {failed && <Alert type="error" showIcon message="独立记忆读取失败" action={<Button size="small" disabled={disabled} onClick={() => setAttempt((value) => value + 1)}>重试</Button>} />}
       {loading ? <Spin /> : page && (
         <>
@@ -57,6 +59,8 @@ export default function MemoryEntries({ deviceId, disabled }: { deviceId: number
                 <Space wrap>
                   <Tag>{kindLabels[entry.kind] ?? entry.kind}</Tag>
                   <Typography.Text type="secondary">{new Date(entry.source_at).toLocaleString()}</Typography.Text>
+                  {onReviewDelete && <Button danger type="link" size="small" disabled={disabled || loading}
+                    onClick={() => onReviewDelete(entry)}>复核并删除</Button>}
                 </Space>
                 <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>{entry.content}</Typography.Paragraph>
                 <Typography.Text type="secondary">原文依据</Typography.Text>

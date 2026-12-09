@@ -1187,6 +1187,7 @@ export type DemoMemorySnapshot = {
   extracting: boolean;
   stable?: string;
   dynamic?: string;
+  core_version?: string;
 };
 
 export async function getDemoMemory(deviceId: number, signal?: AbortSignal): Promise<DemoMemorySnapshot> {
@@ -1215,6 +1216,19 @@ export async function listDemoMemoryEntries(deviceId: number, after: string, sig
     params: { after_id: after }, signal,
   });
   return response.data;
+}
+
+export type DemoReviewedMemoryDeletion = {
+  entry_revision: string;
+  core_version: string;
+  stable: string;
+  dynamic: string;
+  reviewed: true;
+  discard_pending: true;
+};
+
+export async function deleteDemoMemoryEntry(deviceId: number, entryId: string, data: DemoReviewedMemoryDeletion): Promise<void> {
+  await request(`/api/demo/memory/${deviceId}/entries/${encodeURIComponent(entryId)}/delete`, { method: 'POST', data });
 }
 
 export async function clearDemoMemory(deviceId: number): Promise<void> {
