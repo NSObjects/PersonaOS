@@ -352,7 +352,8 @@ func (s *deviceCaptureSession) failReply(turn *xiaozhi.Turn, cause error) {
 	// End the turn with tts/stop instead of closing the socket: the firmware
 	// plays out already queued audio, returns to listening and keeps the
 	// connection, so the next wake word continues the same conversation.
-	// Only authorization failures tear down the connection via complete.
+	// Authorization failures close via complete; an unsuccessful terminal
+	// write also closes the unusable socket within the current turn fence.
 	// Release the turn under the same lock as its terminal event. A new
 	// listen/start received immediately after stop must not be discarded.
 	if err := s.finishReply(turn); err != nil {
