@@ -33,7 +33,7 @@ func TestExpressionWithoutMCPCompletesSilentTurn(t *testing.T) {
 func expressionTestReply(ctx context.Context, in agent.ChatInput, _ func(audio.Chunk) error) (agent.ChatOutput, error) {
 	plan := agent.ResolveDeviceSkills(ctx, socketSkillConfig(in.DeviceTypeID))
 	ref := "expression:" + expressionHappy
-	if len(plan.Skills) != 1 || plan.Skills[0].Reference != ref || plan.MaxControls != 1 || plan.Dispatch == nil {
+	if len(plan.Skills) != 1 || plan.Skills[0].Reference != ref || plan.Dispatch == nil {
 		return agent.ChatOutput{}, errors.New("unexpected expression plan")
 	}
 	if err := plan.Dispatch(ref); err != nil {
@@ -99,7 +99,7 @@ func TestCombinedActionExpressionAndVoiceWithoutACK(t *testing.T) {
 
 func combinedControlTestReply(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
 	plan := agent.ResolveDeviceSkills(ctx, socketSkillConfig(in.DeviceTypeID))
-	if plan.MaxControls != 2 || len(plan.Skills) != 2 || plan.Dispatch == nil {
+	if len(plan.Skills) != 2 || plan.Dispatch == nil {
 		return agent.ChatOutput{}, errors.New("missing combined device capabilities")
 	}
 	for _, ref := range []string{socketMotionRef, "expression:" + expressionHappy} {

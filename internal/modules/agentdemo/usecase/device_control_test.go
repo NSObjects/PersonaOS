@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -38,12 +39,13 @@ func (m *deviceControlTestModel) Stream(_ context.Context, messages []*schema.Ag
 func TestDeviceControlReplyWithoutOrWithSpeech(t *testing.T) {
 	for _, expressive := range []bool{false, true} {
 		for _, silent := range []bool{false, true} {
-			testDeviceControlReply(t, expressive, silent, false)
+			testDeviceControlReply(t, expressive, silent, false, false)
+			testDeviceControlReply(t, expressive, silent, false, true)
 		}
 	}
 }
 
-func testDeviceControlReply(t *testing.T, expressive, silent, unknown bool) {
+func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -54,7 +56,6 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown bool) {
 			t.Errorf("unexpected snapshot: %v", active.DeviceType.ID)
 		}
 		return DeviceSkillPlan{
-			MaxControls: 1,
 			Skills:      []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
 			Dispatch: func(ref string) error {
 				if ref != runtimeGestureRef {
@@ -77,6 +78,9 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown bool) {
 	action := control.Event{Kind: control.Action, Value: runtimeWaveCode}
 	marker := control.FormatMarker(action)
 	raw, wantText, wantAudio := marker, "", ""
+	if duplicate {
+		raw += marker
+	}
 	if !silent {
 		wantText, wantAudio = streamTestMessage, streamTestMessage
 		if expressive {
@@ -124,7 +128,7 @@ func assertDeviceControlReply(t *testing.T, unknown, silent bool, out ChatOutput
 
 func TestDeviceControlReplyRejectsUnknownOnly(t *testing.T) {
 	for _, expressive := range []bool{false, true} {
-		testDeviceControlReply(t, expressive, true, true)
+		testDeviceControlReply(t, expressive, true, true, false)
 	}
 }
 
@@ -132,7 +136,6 @@ func TestDeviceControlTurnRejectsUnavailableAndCanceledEvents(t *testing.T) {
 	var sent int
 	resolve := func(domain.PublishedDeviceConfig) DeviceSkillPlan {
 		return DeviceSkillPlan{
-			MaxControls: 2,
 			Skills: []DeviceSkill{
 				{Reference: runtimeGestureRef, Name: runtimeWaveName},
 				{Reference: duplicateRef, Name: duplicateName},
@@ -160,39 +163,39 @@ func TestDeviceControlTurnRejectsUnavailableAndCanceledEvents(t *testing.T) {
 	if err := turn.submit(canceled, event); err == nil || sent != 0 {
 		t.Fatalf("canceled event submitted: %d %v", sent, err)
 	}
-	for range turn.limit {
-		if err := turn.submit(ctx, event); err != nil {
-			t.Fatal(err)
-		}
+	if err := turn.submit(ctx, event); err != nil {
+		t.Fatal(err)
 	}
-	if err := turn.submit(ctx, event); err == nil || sent != turn.limit {
-		t.Fatalf("turn limit not enforced: %d %v", sent, err)
+	if err := turn.submit(ctx, event); err != nil || sent != 1 || turn.count() != 1 {
+		t.Fatalf("duplicate was not idempotent: %d %v", sent, err)
+	}
+	if err := turn.submit(canceled, event); err == nil || sent != 1 {
+		t.Fatalf("canceled duplicate was accepted: %d %v", sent, err)
 	}
 }
 
 func assertDeviceControlInstruction(t *testing.T, instruction, marker string) {
 	t.Helper()
-	for _, want := range []string{marker, "本轮设备控制最多 1 次", "设备轮次 1：" + runtimeGestureRef + "，状态 accepted"} {
+	for _, want := range []string{marker, "本轮动作最多一次", "设备轮次 1：" + runtimeGestureRef + "，状态 accepted"} {
 		if !strings.Contains(instruction, want) {
 			t.Fatalf("missing instruction %q", want)
 		}
 	}
 }
 
-func TestDeviceControlTurnRequiresPositiveBudget(t *testing.T) {
+func TestDeviceControlTurnRequiresDispatch(t *testing.T) {
 	ctx := WithDeviceReplyProgress(t.Context(), nil)
 	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
 		return DeviceSkillPlan{
-			Skills:   []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
-			Dispatch: func(string) error { t.Fatal("zero-budget dispatch"); return nil },
+			Skills: []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
 		}
 	})
 	if newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{}) != nil {
-		t.Fatal("zero-budget device plan was enabled")
+		t.Fatal("device plan without dispatcher was enabled")
 	}
 }
 
-func TestVoiceWithoutControlsDropsUnapprovedMarkers(t *testing.T) {
+func TestVoiceWithoutControlsRejectsUnapprovedHardwareMarkers(t *testing.T) {
 	for _, device := range []bool{false, true} {
 		testVoiceWithoutControls(t, device)
 	}
@@ -220,6 +223,12 @@ func testVoiceWithoutControls(t *testing.T, device bool) {
 		spoken.Write(chunk.Data)
 		return nil
 	})
+	if device {
+		if err == nil || spoken.Len() != 0 || out.DeviceControls != 0 {
+			t.Fatalf("unapproved device command leaked speech: out=%+v spoken=%q err=%v", out, spoken.String(), err)
+		}
+		return
+	}
 	if err != nil || out.Reply != streamTestMessage || spoken.String() != streamTestMessage || out.DeviceControls != 0 {
 		t.Fatalf("device=%t out=%+v spoken=%q err=%v", device, out, spoken.String(), err)
 	}
@@ -232,7 +241,6 @@ func TestCombinedCharacterControlsPreserveSpeechAndDispatchOrder(t *testing.T) {
 	var submitted []string
 	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
 		return DeviceSkillPlan{
-			MaxControls: 2,
 			Skills: []DeviceSkill{
 				{Reference: runtimeGestureRef, Name: runtimeWaveName},
 				{Reference: expressionRef, Name: expressiveHappyCode},
@@ -263,5 +271,60 @@ func TestCombinedCharacterControlsPreserveSpeechAndDispatchOrder(t *testing.T) {
 		spoken.String() != "[laughs][happy]"+streamTestMessage ||
 		!slices.Equal(submitted, []string{runtimeGestureRef, expressionRef}) {
 		t.Fatalf("out=%+v spoken=%q controls=%v err=%v", out, spoken.String(), submitted, err)
+	}
+}
+
+func TestDeviceControlPerKindAttempts(t *testing.T) {
+	var submitted []string
+	ctx := WithDeviceReplyProgress(t.Context(), nil)
+	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+		return DeviceSkillPlan{
+			Skills: []DeviceSkill{
+				{Reference: runtimeGestureRef, Name: runtimeWaveName},
+				{Reference: "action:lower_hand", Name: "放手"},
+				{Reference: "expression:happy", Name: "开心"},
+			},
+			Dispatch: func(ref string) error {
+				submitted = append(submitted, ref)
+				return nil
+			},
+		}
+	})
+	turn := newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{})
+	action := control.Event{Kind: control.Action, Value: runtimeWaveCode}
+	expression := control.Event{Kind: control.Expression, Value: "happy"}
+	for _, event := range []control.Event{action, action, expression, expression} {
+		if err := turn.submit(ctx, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := turn.submit(ctx, control.Event{Kind: control.Action, Value: "lower_hand"}); err == nil {
+		t.Fatal("conflicting action was allowed")
+	}
+	if !slices.Equal(submitted, []string{runtimeGestureRef, "expression:happy"}) || turn.count() != 2 {
+		t.Fatalf("submissions=%v count=%d", submitted, turn.count())
+	}
+}
+
+func TestDeviceControlAmbiguousWriteCannotRetry(t *testing.T) {
+	var attempts int
+	failure := errors.New("ambiguous transport write")
+	ctx := WithDeviceReplyProgress(t.Context(), nil)
+	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+		return DeviceSkillPlan{
+			Skills: []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
+			Dispatch: func(string) error {
+				attempts++
+				return failure
+			},
+		}
+	})
+	turn := newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{})
+	event := control.Event{Kind: control.Action, Value: runtimeWaveCode}
+	if err := turn.submit(ctx, event); !errors.Is(err, failure) {
+		t.Fatalf("transport failure lost: %v", err)
+	}
+	if err := turn.submit(ctx, event); err == nil || attempts != 1 || turn.count() != 0 {
+		t.Fatalf("ambiguous write retried: attempts=%d count=%d err=%v", attempts, turn.count(), err)
 	}
 }

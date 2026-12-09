@@ -149,7 +149,7 @@ func TestSilentDeviceActionCompletesAndNextTurnSpeaks(t *testing.T) {
 		select {
 		case <-first:
 			plan := agent.ResolveDeviceSkills(ctx, socketSkillConfig(in.DeviceTypeID))
-			if plan.MaxControls != 1 || plan.Dispatch == nil {
+			if len(plan.Skills) != 1 || plan.Dispatch == nil {
 				return agent.ChatOutput{}, errors.New("missing device action budget")
 			}
 			if err := plan.Dispatch(socketMotionRef); err != nil {

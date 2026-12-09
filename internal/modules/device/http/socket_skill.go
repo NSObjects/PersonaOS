@@ -31,14 +31,13 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 			tools = directory.tools
 		}
 		bindings := device.ResolveDeviceSkillBindings(active, tools, s.expressions)
-		skills, budget := describeDeviceBindings(bindings)
+		skills := describeDeviceBindings(bindings)
 		if len(skills) == 0 {
 			return agent.DeviceSkillPlan{}
 		}
 		slices.SortFunc(skills, func(a, b agent.DeviceSkill) int { return strings.Compare(a.Reference, b.Reference) })
 		return agent.DeviceSkillPlan{
-			Skills:      skills,
-			MaxControls: budget,
+			Skills: skills,
 			Dispatch: func(ref string) error {
 				binding, ok := bindings[ref]
 				if !ok {
@@ -53,32 +52,18 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 	}
 }
 
-// Describe one per-kind submission budget without exposing native methods.
-func describeDeviceBindings(bindings map[string]device.DeviceSkillBinding) ([]agent.DeviceSkill, int) {
+// Describe authorized references without exposing native methods or repeating
+// the Agent turn's per-kind budget in resource descriptions.
+func describeDeviceBindings(bindings map[string]device.DeviceSkillBinding) []agent.DeviceSkill {
 	skills := make([]agent.DeviceSkill, 0, len(bindings))
-	var actions, expressions bool
 	for ref, binding := range bindings {
 		description := strings.TrimSpace(binding.Resource.Description)
 		if description == "" {
 			description = binding.Resource.Name
 		}
-		if binding.Emotion != "" {
-			expressions = true
-			description += "；本轮表情最多一次。"
-		} else {
-			actions = true
-			description += "；本轮动作最多一次。"
-		}
 		skills = append(skills, agent.DeviceSkill{Reference: ref, Name: binding.Resource.Name, Description: description})
 	}
-	budget := 0
-	if actions {
-		budget++
-	}
-	if expressions {
-		budget++
-	}
-	return skills, budget
+	return skills
 }
 
 // Native llm/emotion has no ACK. Successful write means sent only, not rendered.
