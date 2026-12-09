@@ -129,4 +129,17 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	if err != nil || stored.Version != 2 || stored.Character.Persona != "New persona" {
 		t.Fatalf("reopened FindActive() = %+v, %v", stored, err)
 	}
+	profileDraft := stored.Character
+	profileDraft.Profile = &domain.CharacterProfile{
+		SchemaVersion: domain.CharacterProfileSchemaVersion, Identity: "Structured keeper",
+	}
+	if _, err := catalog.UpdateCharacter(ctx, profileDraft); err != nil {
+		t.Fatal(err)
+	}
+	_, err = active.Apply(ctx, device.ID, 99)
+	assertAppError(t, err, apperr.ErrBadRequest)
+	unchanged, err = active.FindActive(ctx, device.ID)
+	if err != nil || unchanged.Version != second.Version || unchanged.Character.Profile != nil {
+		t.Fatalf("staged profile replaced legacy active configuration: %+v, %v", unchanged, err)
+	}
 }

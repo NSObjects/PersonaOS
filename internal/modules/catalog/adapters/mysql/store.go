@@ -2,7 +2,9 @@
 package mysql
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -32,22 +34,75 @@ func NewStore(ctx context.Context, db *gorm.DB) (*Store, error) {
 }
 
 type characterModel struct {
-	ID          int64  `gorm:"primaryKey"`
-	Code        string `gorm:"type:varchar(64);uniqueIndex;not null"`
-	Name        string `gorm:"type:varchar(160);not null"`
-	Persona     string `gorm:"type:text;not null"`
-	Description string `gorm:"type:text"`
+	ID          int64   `gorm:"primaryKey"`
+	Code        string  `gorm:"type:varchar(64);uniqueIndex;not null"`
+	Name        string  `gorm:"type:varchar(160);not null"`
+	Persona     string  `gorm:"type:text;not null"`
+	Description string  `gorm:"type:text"`
+	Profile     *string `gorm:"type:json"`
+	Revision    int64   `gorm:"not null;default:1"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
 
 func (characterModel) TableName() string { return "characters" }
-func (m characterModel) domain() domain.Character {
-	return domain.Character{ID: m.ID, Code: m.Code, Name: m.Name, Persona: m.Persona, Description: m.Description, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
+func (m characterModel) domain() (domain.Character, error) {
+	c := domain.Character{
+		ID:          m.ID,
+		Code:        m.Code,
+		Name:        m.Name,
+		Persona:     m.Persona,
+		Description: m.Description,
+		Revision:    m.Revision,
+		CreatedAt:   m.CreatedAt,
+		UpdatedAt:   m.UpdatedAt,
+	}
+	if m.Profile != nil {
+		profile, err := decodeStoredProfile(*m.Profile)
+		if err != nil {
+			return domain.Character{}, apperr.WrapDatabase(err, "decode character profile")
+		}
+		c.Profile = &profile
+	}
+	return c, nil
 }
 
-func modelCharacter(c domain.Character) characterModel {
-	return characterModel{ID: c.ID, Code: c.Code, Name: c.Name, Persona: c.Persona, Description: c.Description, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+// MySQL JSON may add whitespace when returning a canonical representation.
+func decodeStoredProfile(raw string) (domain.CharacterProfile, error) {
+	if len(raw) > 2*domain.MaxCharacterProfileBytes {
+		return domain.CharacterProfile{}, domain.ErrInvalidCharacterProfile
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(raw)); err != nil {
+		return domain.CharacterProfile{}, err
+	}
+	return domain.ParseCharacterProfile(compact.String())
+}
+
+func modelCharacter(c domain.Character) (characterModel, error) {
+	c, err := c.Normalize()
+	if err != nil {
+		return characterModel{}, apperr.WrapBadRequest(err, "invalid character")
+	}
+	row := characterModel{
+		ID:          c.ID,
+		Code:        c.Code,
+		Name:        c.Name,
+		Persona:     c.Persona,
+		Description: c.Description,
+		Revision:    c.Revision,
+		CreatedAt:   c.CreatedAt,
+		UpdatedAt:   c.UpdatedAt,
+	}
+	if c.Profile != nil {
+		raw, err := json.Marshal(c.Profile)
+		if err != nil {
+			return characterModel{}, apperr.WrapBadRequest(err, "encode character profile")
+		}
+		value := string(raw)
+		row.Profile = &value
+	}
+	return row, nil
 }
 
 type deviceTypeModel struct {
@@ -103,7 +158,11 @@ func (s *Store) ListCharacters(ctx context.Context) ([]domain.Character, error) 
 	}
 	out := make([]domain.Character, 0, len(rows))
 	for _, v := range rows {
-		out = append(out, v.domain())
+		character, err := v.domain()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, character)
 	}
 	return out, nil
 }
@@ -117,7 +176,7 @@ func (s *Store) FindCharacter(ctx context.Context, id int64) (domain.Character, 
 	if err := s.db.WithContext(ctx).First(&row, "id = ?", id).Error; err != nil {
 		return domain.Character{}, inframysql.MapReadError(err, "character", "find character")
 	}
-	return row.domain(), nil
+	return row.domain()
 }
 
 // CreateCharacter saves a unique character.
@@ -125,11 +184,15 @@ func (s *Store) CreateCharacter(ctx context.Context, c domain.Character) (domain
 	if err := ctx.Err(); err != nil {
 		return domain.Character{}, err
 	}
-	row := modelCharacter(c)
+	row, err := modelCharacter(c)
+	if err != nil {
+		return domain.Character{}, err
+	}
+	row.Revision = 1
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return domain.Character{}, mapFK(err, "character code already exists")
 	}
-	return row.domain(), nil
+	return row.domain()
 }
 
 // UpdateCharacter updates mutable character fields without changing the code.
@@ -137,15 +200,38 @@ func (s *Store) UpdateCharacter(ctx context.Context, c domain.Character) (domain
 	if err := ctx.Err(); err != nil {
 		return domain.Character{}, err
 	}
-	result := s.db.WithContext(ctx).Model(&characterModel{}).Where("id = ?", c.ID).
-		Updates(map[string]any{nameColumn: c.Name, "persona": c.Persona, descriptionColumn: c.Description, updatedAtColumn: time.Now().UTC()})
-	if result.Error != nil {
-		return domain.Character{}, mapFK(result.Error, "character code already exists")
+	row, err := modelCharacter(c)
+	if err != nil {
+		return domain.Character{}, err
 	}
-	if result.RowsAffected == 0 {
-		return domain.Character{}, apperr.NewNotFound("character")
+	if row.Revision <= 0 {
+		return domain.Character{}, apperr.NewBadRequest("character revision is required")
 	}
-	return s.FindCharacter(ctx, c.ID)
+	var updated domain.Character
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		query := tx.Model(&characterModel{}).Where("id = ? AND revision = ?", row.ID, row.Revision)
+		if row.Profile == nil {
+			query = query.Where("profile IS NULL")
+		}
+		result := query.Updates(map[string]any{
+			nameColumn: row.Name, "persona": row.Persona, descriptionColumn: row.Description,
+			"profile": row.Profile, "revision": gorm.Expr("revision + 1"), updatedAtColumn: time.Now().UTC(),
+		})
+		if result.Error != nil {
+			return mapFK(result.Error, "character code already exists")
+		}
+		reader := &Store{db: tx}
+		current, err := reader.FindCharacter(ctx, row.ID)
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected != 1 {
+			return apperr.NewConflict("character revision or profile changed")
+		}
+		updated = current
+		return nil
+	})
+	return updated, err
 }
 
 // DeleteCharacter protects characters in use by device types.

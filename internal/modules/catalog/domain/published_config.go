@@ -86,8 +86,7 @@ func validatePublishIdentity(in PublishSnapshotInput) (DeviceType, Character, De
 	if err != nil {
 		return DeviceType{}, Character{}, DeviceTypeCapabilities{}, fmt.Errorf("%w: invalid device type", ErrInvalidPublishedConfig)
 	}
-	character, err := NewCharacter(in.Character.ID, in.Character.Code, in.Character.Name,
-		in.Character.Persona, in.Character.Description, in.Character.CreatedAt, in.Character.UpdatedAt)
+	character, err := in.Character.Normalize()
 	if err != nil {
 		return DeviceType{}, Character{}, DeviceTypeCapabilities{}, fmt.Errorf("%w: invalid character", ErrInvalidPublishedConfig)
 	}
@@ -162,6 +161,7 @@ func validatePublishResource(candidate Resource, kind ResourceKind) (Resource, e
 // Clone separates every mutable slice and optional pointer from the source
 // snapshot. Version history should return a clone to callers.
 func (p PublishedDeviceConfig) Clone() PublishedDeviceConfig {
+	p.Character = p.Character.Clone()
 	p.Capabilities = p.Capabilities.Clone()
 	if p.Voice != nil {
 		voice := *p.Voice

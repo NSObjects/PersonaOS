@@ -62,6 +62,10 @@ func (s *ActiveConfigStore) Apply(ctx context.Context, deviceTypeID, actorID int
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return apperr.WrapDatabase(err, "read current device configuration")
 		}
+		// The structured runtime is not enabled until the prompt compiler is wired.
+		if candidate.Character.Profile != nil {
+			return apperr.NewBadRequest("structured character runtime is not enabled")
+		}
 		candidate.Version = current.Revision + 1
 		candidate.PublishedBy = actorID
 		candidate.PublishedAt = time.Now().UTC()
@@ -101,6 +105,9 @@ func (s *ActiveConfigStore) FindActive(ctx context.Context, deviceTypeID int64) 
 	if err := json.Unmarshal(row.Snapshot, &snapshot); err != nil {
 		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(err, "decode active configuration")
 	}
+	if snapshot.Character.Profile != nil {
+		return domain.PublishedDeviceConfig{}, apperr.NewBadRequest("structured character runtime is not enabled")
+	}
 	return snapshot.Clone(), nil
 }
 
@@ -115,8 +122,12 @@ func loadActiveCandidate(tx *gorm.DB, deviceTypeID int64) (domain.PublishSnapsho
 		First(&character, "id = ?", device.CharacterID).Error; err != nil {
 		return domain.PublishSnapshotInput{}, inframysql.MapReadError(err, "character", "read character")
 	}
+	resolved, err := character.domain()
+	if err != nil {
+		return domain.PublishSnapshotInput{}, err
+	}
 	candidate := domain.PublishSnapshotInput{
-		DeviceType: device.domain(), Character: character.domain(),
+		DeviceType: device.domain(), Character: resolved,
 		Draft: domain.DeviceTypeCapabilities{DeviceTypeID: deviceTypeID},
 	}
 	if err := loadActiveResources(tx, &candidate); err != nil {

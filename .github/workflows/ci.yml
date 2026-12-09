@@ -247,7 +247,7 @@ jobs:
           # Run only affected database integrations; manual CI runs all.
           export PERSONAOS_TEST_MYSQL_DSN='ci_user:ci-test-only@tcp(127.0.0.1:3306)/personaos_ci?parseTime=true&charset=utf8mb4'
           if [ "${{ needs.changes.outputs.catalog }}" = true ]; then
-            go test -count=1 -v ./internal/modules/catalog/adapters/mysql -run '^TestCatalogMySQLCompleteLifecycle$'
+            go test -count=1 -v ./internal/modules/catalog/adapters/mysql -run '^(TestCatalogMySQLCompleteLifecycle|TestCharacterProfileMySQLStorage|TestActiveConfigDemoMySQL)$'
             go test -count=1 -v ./internal/modules/catalog/adapters/mysql -run '^TestResourceStoreMySQLLifecycle$'
             go test -count=1 -v ./internal/modules/catalog/adapters/mysql -run '^TestCapabilityDraftMySQLLifecycle$'
           fi

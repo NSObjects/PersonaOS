@@ -111,10 +111,14 @@ func (u *Usecase) UpdateCharacter(ctx context.Context, id int64, in CharacterInp
 	if err != nil {
 		return domain.Character{}, err
 	}
+	if existing.Profile != nil {
+		return domain.Character{}, apperr.NewConflict("structured character requires profile editing")
+	}
 	value, err := domain.NewCharacter(existing.ID, existing.Code, in.Name, in.Persona, in.Description, existing.CreatedAt, existing.UpdatedAt)
 	if err != nil {
 		return domain.Character{}, badDomain(err)
 	}
+	value.Revision = existing.Revision
 	updated, err := u.store.UpdateCharacter(ctx, value)
 	if err != nil {
 		return domain.Character{}, fmt.Errorf("update character: %w", err)
