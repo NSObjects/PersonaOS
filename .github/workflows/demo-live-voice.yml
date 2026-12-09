@@ -246,12 +246,13 @@ jobs:
           cache: true
       - name: Prepare minimal test client
         run: |
-          python3 -m py_compile tests/e2e/device_live.py
+          python3 -m py_compile tests/e2e/device_live.py tests/e2e/test_device_live.py
           python3 -m venv "$RUNNER_TEMP/device-client"
           "$RUNNER_TEMP/device-client/bin/pip" install --disable-pip-version-check websocket-client==1.8.0
           if ! ldconfig -p | grep 'libopus.so.0' >/dev/null; then
             sudo apt-get install -y libopus0
           fi
+          (cd tests/e2e && "$RUNNER_TEMP/device-client/bin/python" -m unittest -v test_device_live)
       - name: Build PersonaOS
         run: go build -o /tmp/personaos-device-live .
       - name: Verify the real device voice path
