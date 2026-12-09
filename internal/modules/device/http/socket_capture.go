@@ -132,6 +132,9 @@ type deviceCaptureSession struct {
 	mcpActions   xiaozhi.MCPActions
 	actionMu     sync.Mutex
 	actionWindow deviceActionWindow
+	// Immutable hello capabilities; expressionTurn is protected by Turns.Emit.
+	expressions    []string
+	expressionTurn uint64
 	// writeMu serializes all websocket writes so events, audio frames and
 	// close frames never interleave on the device socket.
 	writeMu sync.Mutex

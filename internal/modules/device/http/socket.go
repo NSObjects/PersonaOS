@@ -120,7 +120,7 @@ func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instanc
 }
 
 func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials) {
-	sessionID, supportsMCP := negotiate(conn)
+	sessionID, features := negotiate(conn)
 	if sessionID == "" {
 		return
 	}
@@ -136,8 +136,9 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 			return h.authorize(ctx, device, credentials)
 		},
 	}
-	session.mcpEnabled = supportsMCP
-	if supportsMCP {
+	session.expressions = features.Expressions
+	session.mcpEnabled = features.Features != nil && features.Features.MCP
+	if session.mcpEnabled {
 		conn.SetReadLimit(xiaozhi.MaxMCPBytes)
 	}
 	session.run(ctx)
@@ -160,31 +161,31 @@ func closeSocket(conn *websocket.Conn) {
 	}
 }
 
-func negotiate(conn *websocket.Conn) (string, bool) {
+func negotiate(conn *websocket.Conn) (string, xiaozhi.Hello) {
 	conn.SetReadLimit(xiaozhi.MaxHelloBytes)
 	if err := conn.SetReadDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return "", false
+		return "", xiaozhi.Hello{}
 	}
 	kind, data, err := conn.ReadMessage()
 	if err != nil {
-		return "", false
+		return "", xiaozhi.Hello{}
 	}
 	hello, err := xiaozhi.ParseHello(data)
 	if kind != websocket.TextMessage || err != nil {
 		closeDeviceSocket(conn, websocket.ClosePolicyViolation, "invalid device hello")
-		return "", false
+		return "", xiaozhi.Hello{}
 	}
 	reply, err := xiaozhi.ServerHello(uuid.NewString(), xiaozhi.PlaybackRate, xiaozhi.PlaybackFrameDuration)
 	if err != nil {
-		return "", false
+		return "", xiaozhi.Hello{}
 	}
 	if err := conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
-		return "", false
+		return "", xiaozhi.Hello{}
 	}
 	if err := conn.WriteJSON(reply); err != nil {
-		return "", false
+		return "", xiaozhi.Hello{}
 	}
-	return reply.SessionID, hello.Features != nil && hello.Features.MCP
+	return reply.SessionID, hello
 }
 
 func closeDeviceSocket(conn *websocket.Conn, code int, reason string) {
