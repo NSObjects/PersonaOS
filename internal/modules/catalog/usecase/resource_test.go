@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +109,9 @@ func TestResourceUsecaseRejectsUnsupportedDeviceAction(t *testing.T) {
 	}
 	_, err := uc.Create(t.Context(), in)
 	requireCode(t, err, apperr.ErrBadRequest)
+	if !strings.Contains(err.Error(), "outside the supported Demo policy") {
+		t.Fatalf("missing policy rejection reason: %v", err)
+	}
 	if len(store.rows) != 0 {
 		t.Fatal("unsupported action persisted")
 	}
