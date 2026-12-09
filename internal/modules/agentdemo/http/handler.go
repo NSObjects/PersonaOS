@@ -27,6 +27,7 @@ func New(chat *usecase.ChatUsecase, voice *usecase.VoiceUsecase, sessions *useca
 func Register(group *echo.Group, h *Handler) {
 	group.POST("/demo/chat", h.withVoice(func(next *Handler, c *echo.Context) error { return next.Chat(c) }))
 	group.GET("/demo/voice/live", h.withVoice(func(next *Handler, c *echo.Context) error { return next.LiveVoice(c) }))
+	group.POST("/demo/sessions/:id/initialize", h.InitializeSession)
 	group.GET("/demo/sessions/:id/events", h.SessionEvents)
 	group.POST("/demo/sessions/:id/interrupt", h.InterruptSession)
 	group.GET("/demo/resource-options", h.withVoice(func(next *Handler, c *echo.Context) error { return next.ResourceOptions(c) }))

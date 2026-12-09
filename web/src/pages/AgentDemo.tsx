@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 
 import {
   type ActiveDeviceConfig, type DeviceType, type DemoASRSession, type DemoSpeechPerception, type DemoExecutionEvent, type DemoRuntimeStatus,
-  getActiveDeviceConfig, getDemoRuntimeStatus, interruptDemoSession, listDeviceTypes,
+  getActiveDeviceConfig, getDemoRuntimeStatus, initializeDemoSession, interruptDemoSession, listDeviceTypes,
   openDemoASR, recognizeDemoSpeech, streamCharacterSpeech, synthesizeDemoSpeech,
 } from '@/services/admin';
 import { DemoExecutionError } from '@/services/executionFailure';
@@ -37,6 +37,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
   const [runtimeStatus, setRuntimeStatus] = useState<DemoRuntimeStatus>();
   const [statusError, setStatusError] = useState(false);
   const [history, setHistory] = useState<SessionMessage[]>([]);
+  const [greetingInitialized, setGreetingInitialized] = useState(false);
   const [records, setRecords] = useState<ExecutionRecord[]>([]);
   const [incomplete, setIncomplete] = useState(false);
   const [view, setView] = useState('chat');
@@ -133,6 +134,7 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
     setSending(false);
     setConfig(undefined);
     setHistory([]);
+    setGreetingInitialized(false);
     setRecords([]);
     setIncomplete(false);
     setValue('');
@@ -262,6 +264,18 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
         setSending(false);
       }
     }
+  };
+
+  const openGreeting = async () => {
+    if (!deviceTypeId || !config || greetingInitialized || history.length || recorder.current || captureRequest.current || listenerRequest.current) return;
+    await runBusy(async (controller) => {
+      const sessionID = conversationSession.current;
+      const result = await initializeDemoSession(sessionID, deviceTypeId, controller.signal);
+      if (controller.signal.aborted || conversationSession.current !== sessionID) return;
+      setGreetingInitialized(true);
+      if (result.greeting) setHistory((current) => upsertReply(current, 0, result.greeting));
+      else message.info('当前已生效角色未配置开场语');
+    });
   };
 
   const send = async (text: string) => {
@@ -567,6 +581,8 @@ const AgentChat: React.FC<{ initialDeviceId?: number }> = ({ initialDeviceId }) 
             }))} />
           {config && <Tag color="success">已应用 · {config.character.name} · V{config.version}</Tag>}
           <Button disabled={!config || sending || recording || playing} onClick={() => setSessionGeneration((current) => current + 1)}>新建会话</Button>
+          <Button disabled={!config || greetingInitialized || history.length > 0 || sending || recording || playing || handsFree !== 'off' || interrupting || awaitingInterruptAck}
+            onClick={() => { void openGreeting(); }}>角色开场</Button>
           {history.length > 0 && <Button href={`/agent-demo?observe=${encodeURIComponent(conversationSession.current)}`} target="_blank" rel="noopener noreferrer">打开观测窗口</Button>}
           <Space size="small">
             <Switch checked={remember} disabled={sending || recording || !config}

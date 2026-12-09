@@ -8,7 +8,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
+	"github.com/NSObjects/PersonaOS/internal/platform/server/httpreq"
 	"github.com/NSObjects/PersonaOS/internal/platform/server/httpresp"
 )
 
@@ -46,4 +48,17 @@ func (h *Handler) InterruptSession(c *echo.Context) error {
 		return err
 	}
 	return httpresp.OK(c, map[string]bool{"stopped": true})
+}
+
+// InitializeSession explicitly opens a conversation with its published greeting.
+func (h *Handler) InitializeSession(c *echo.Context) error {
+	var in usecase.GreetingInput
+	if err := httpreq.BindAndValidate(c, &in); err != nil {
+		return err
+	}
+	out, err := h.chat.InitializeGreeting(c.Request().Context(), h.sessions, c.Param("id"), in)
+	if err != nil {
+		return err
+	}
+	return httpresp.OK(c, out)
 }

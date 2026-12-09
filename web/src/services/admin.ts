@@ -1489,7 +1489,7 @@ export type DemoExecutionEvent = {
 export type DemoSessionEvent = {
   sequence: number;
   turn: number;
-  type: 'turn_start' | 'turn_input' | 'trace' | 'reply_preview' | 'turn_done' | 'turn_error';
+  type: 'greeting' | 'turn_start' | 'turn_input' | 'trace' | 'reply_preview' | 'turn_done' | 'turn_error';
   time_ms: number;
   message?: string;
   trace?: DemoExecutionEvent;
@@ -1516,6 +1516,14 @@ export async function readDemoSessionEvents(
     throw new Error('无效的会话事件响应');
   }
   return payload.data;
+}
+
+export async function initializeDemoSession(sessionId: string, deviceTypeId: number, signal: AbortSignal): Promise<{ greeting: string; character_name: string }> {
+  const response = await request<Envelope<{ greeting: string; character_name: string }>>(
+    `/api/demo/sessions/${encodeURIComponent(sessionId)}/initialize`,
+    { method: 'POST', data: { device_type_id: deviceTypeId }, signal },
+  );
+  return response.data;
 }
 
 export async function interruptDemoSession(sessionId: string, signal: AbortSignal): Promise<void> {

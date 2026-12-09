@@ -50,6 +50,9 @@ export function projectSessionEvents(
       activeTurn = undefined;
     }
     switch (event.type) {
+      case 'greeting':
+        if (event.message) messages = upsertReply(messages, 0, event.message);
+        break;
       case 'turn_start':
         activeTurn = event.turn;
         failedTurn = undefined;

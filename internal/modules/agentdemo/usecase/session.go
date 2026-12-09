@@ -23,6 +23,7 @@ const (
 	sessionTurnError        = "turn_error"
 	sessionTrace            = "trace"
 	sessionReplyPreview     = "reply_preview"
+	sessionGreeting         = "greeting"
 )
 
 // SessionEvent is a transport-independent event in a conversation. Sequence
@@ -63,6 +64,7 @@ type conversationSession struct {
 	done        chan struct{}
 	turn        uint64
 	sequence    uint64
+	greeting    *GreetingOutput
 	history     []Message
 	events      []SessionEvent
 	changed     chan struct{}
@@ -105,15 +107,24 @@ func (s *ConversationSessions) reserve(ctx context.Context, in ChatInput) (*Conv
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune()
+	session, err := s.getOrCreateLocked(id, owner, role, in.DeviceTypeID)
+	if err != nil {
+		return nil, err
+	}
+	return session.begin(owner, role, in)
+}
+
+// getOrCreateLocked requires the registry mutex and a validated actor.
+func (s *ConversationSessions) getOrCreateLocked(id uuid.UUID, owner, role, deviceType int64) (*conversationSession, error) {
 	session := s.sessions[id]
 	if session == nil {
 		if len(s.sessions) >= maxConversationSessions {
 			return nil, apperr.NewConflict("conversation capacity reached")
 		}
-		session = &conversationSession{owner: owner, role: role, deviceType: in.DeviceTypeID, changed: make(chan struct{})}
+		session = &conversationSession{owner: owner, role: role, deviceType: deviceType, changed: make(chan struct{})}
 		s.sessions[id] = session
 	}
-	return session.begin(owner, role, in)
+	return session, nil
 }
 
 func (s *ConversationSessions) prune() {

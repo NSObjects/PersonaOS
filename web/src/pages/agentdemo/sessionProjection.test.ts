@@ -81,3 +81,16 @@ describe('session event projection', () => {
     expect(snapshot.activeTurn).toBe(2);
   });
 });
+
+describe('explicit greeting projection', () => {
+  it('replays a greeting without fabricating a user message or model turn', () => {
+    const greeting: DemoSessionEvent = { sequence: 1, turn: 0, type: 'greeting', time_ms: 1, message: '角色开场' };
+    const first = projectSessionEvents(emptySessionProjection(), { events: [greeting], gap: false });
+    expect(first.messages).toEqual([{ key: 'a-0', role: 'assistant', content: '角色开场' }]);
+    expect(first.activeTurn).toBeUndefined();
+    expect(first.records).toHaveLength(0);
+    const next = projectSessionEvents(first, { events: [greeting, { ...start, sequence: 2 }], gap: false });
+    expect(next.messages.map((item) => item.content)).toEqual(['角色开场', '你好']);
+    expect(next.activeTurn).toBe(1);
+  });
+});

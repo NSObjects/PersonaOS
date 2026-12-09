@@ -21,7 +21,7 @@ export default function CharacterProfileFields() {
       ))}
       <ProFormTextArea name={['profile', 'scenario']} label="默认互动场景" fieldProps={{ rows: 3, maxLength: 500 }} />
       <Typography.Title level={5}>开场语</Typography.Title>
-      <Typography.Paragraph type="secondary">候选开场内容，仅保存供显式初始化使用，不会每轮自动播报。</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">候选开场内容。当前 Web 对话通过「角色开场」显式使用第一条已发布开场语，不自动播报。</Typography.Paragraph>
       <Form.List name={['profile', 'greetings']}>
         {(fields, { add, remove }) => (
           <>
