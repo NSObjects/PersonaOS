@@ -42,14 +42,21 @@ describe('device trace export', () => {
       request_id: 'session:2', session_id: 'session', device_id: 7, device_type_id: 1,
       turn: 2, mode: 'manual', stage: 'reply', started_at: '2026-12-08T00:00:00Z',
       duration_ms: 500, first_downlink_ms: 0, downlink_packets: 0, dropped_events: 0, events: [],
+      controls: [
+        { kind: 'expression', reference: 'expression:happy', status: 'sent', first_observed_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:00Z' },
+        { kind: 'action', rpc_id: 1048576, reference: 'action:wave', status: 'sent', first_observed_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:00Z' },
+        { kind: 'action', rpc_id: 1048577, reference: 'action:wave', status: 'accepted', first_observed_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:02Z' },
+      ],
       actions: [
         { rpc_id: 1048576, reference: 'action:wave', status: 'sent', first_observed_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:00Z' },
         { rpc_id: 1048577, reference: 'action:wave', status: 'accepted', first_observed_at: '2026-12-08T00:00:00Z', updated_at: '2026-12-08T00:00:02Z' },
       ],
     };
     expect(buildDeviceTraceExport(trace)).toEqual({ schema_version: 1, ...trace });
-    const { actions, ...olderTrace } = trace;
-    expect(buildDeviceTraceExport(olderTrace)).not.toHaveProperty('actions');
+    const { actions, controls, ...olderTrace } = trace;
+    expect(buildDeviceTraceExport(olderTrace)).not.toHaveProperty('controls');
+    expect(buildDeviceTraceExport({ ...olderTrace, actions })).toEqual({ schema_version: 1, ...olderTrace, actions });
+    expect(controls?.[0]).not.toHaveProperty('rpc_id');
     expect(actions).toHaveLength(2);
   });
 });
