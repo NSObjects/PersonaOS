@@ -8,7 +8,7 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-func TestContextualExamplesRuntimeAndPreview(t *testing.T) {
+func contextualTurnFixture() CompileInput {
 	in := structuredTurnFixture()
 	p := in.Character.Profile
 	p.ExampleSelection = domain.ExampleSelectionContextual
@@ -28,6 +28,11 @@ func TestContextualExamplesRuntimeAndPreview(t *testing.T) {
 		disabled,
 	}
 	in.CurrentMessage = "比赛 WIN current-only"
+	return in
+}
+
+func TestContextualExamplesRuntimeAndPreview(t *testing.T) {
+	in := contextualTurnFixture()
 	out, err := Compile(in)
 	if err != nil {
 		t.Fatal(err)
@@ -51,9 +56,13 @@ func TestContextualExamplesRuntimeAndPreview(t *testing.T) {
 		t.Fatal("unrelated text injected")
 	}
 	assertDiagnosticTotal(t, out)
+}
+
+func TestContextualExamplesIgnoreHistoryAndRespectBudget(t *testing.T) {
+	in := contextualTurnFixture()
 	in.CurrentMessage = "你好"
 	in.History = []Message{{Role: "user", Content: "比赛 WIN"}, {Role: "assistant", Content: "历史"}}
-	out, err = Compile(in)
+	out, err := Compile(in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +71,7 @@ func TestContextualExamplesRuntimeAndPreview(t *testing.T) {
 			t.Fatalf("history triggered example: %+v", decision)
 		}
 	}
-	preview, err = CompileCharacterForMessage(in.Character, 1, "比赛 WIN")
+	preview, err := CompileCharacterForMessage(in.Character, 1, "比赛 WIN")
 	if err != nil || preview.Examples[0].Reason != "budget" || preview.Examples[0].Selected {
 		t.Fatalf("budget not respected: %+v %v", preview.Examples, err)
 	}

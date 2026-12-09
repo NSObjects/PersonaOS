@@ -119,31 +119,8 @@ func renderProfile(name string, p domain.CharacterProfile) string {
 const maxContextualExamples = 3
 
 func selectExamples(profile domain.CharacterProfile, budget int, message string) (string, []ExampleDecision, error) {
-	ordered := slices.Clone(profile.Examples)
 	contextual := profile.ExampleSelection == domain.ExampleSelectionContextual
-	matches := make(map[string]int, len(ordered))
-	if contextual {
-		query := strings.ToLower(message)
-		for _, example := range ordered {
-			if !example.Enabled {
-				continue
-			}
-			for _, keyword := range example.Keywords {
-				if strings.Contains(query, strings.ToLower(strings.TrimSpace(keyword))) {
-					matches[example.ID]++
-				}
-			}
-		}
-	}
-	slices.SortFunc(ordered, func(a, b domain.DialogueExample) int {
-		if contextual && matches[a.ID] != matches[b.ID] {
-			return cmp.Compare(matches[b.ID], matches[a.ID])
-		}
-		if a.Priority != b.Priority {
-			return cmp.Compare(b.Priority, a.Priority)
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
+	ordered, matches := rankExamples(profile, contextual, message)
 	var out strings.Builder
 	remaining := budget
 	selected := 0
@@ -182,6 +159,34 @@ func selectExamples(profile domain.CharacterProfile, budget int, message string)
 		decisions = append(decisions, decision)
 	}
 	return out.String(), decisions, nil
+}
+
+func rankExamples(profile domain.CharacterProfile, contextual bool, message string) ([]domain.DialogueExample, map[string]int) {
+	ordered := slices.Clone(profile.Examples)
+	matches := make(map[string]int, len(ordered))
+	if contextual {
+		query := strings.ToLower(message)
+		for _, example := range ordered {
+			if !example.Enabled {
+				continue
+			}
+			for _, keyword := range example.Keywords {
+				if strings.Contains(query, strings.ToLower(strings.TrimSpace(keyword))) {
+					matches[example.ID]++
+				}
+			}
+		}
+	}
+	slices.SortFunc(ordered, func(a, b domain.DialogueExample) int {
+		if contextual && matches[a.ID] != matches[b.ID] {
+			return cmp.Compare(matches[b.ID], matches[a.ID])
+		}
+		if a.Priority != b.Priority {
+			return cmp.Compare(b.Priority, a.Priority)
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return ordered, matches
 }
 
 func renderExample(example domain.DialogueExample) (string, error) {

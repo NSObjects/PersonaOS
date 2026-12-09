@@ -27,8 +27,10 @@ const (
 
 	// ExampleSelectionContextual opts in to literal keyword selection.
 	ExampleSelectionContextual = "contextual"
-	MaxExampleKeywords         = 8
-	MaxExampleKeywordRunes     = 32
+	// MaxExampleKeywords bounds routing metadata per example.
+	MaxExampleKeywords = 8
+	// MaxExampleKeywordRunes bounds the length of each routing keyword.
+	MaxExampleKeywordRunes = 32
 
 	maxCharacterGreetings = 8
 	maxCharacterExamples  = 32
