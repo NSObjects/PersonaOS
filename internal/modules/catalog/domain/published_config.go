@@ -65,6 +65,9 @@ func NewPublishedDeviceConfig(in PublishSnapshotInput) (PublishedDeviceConfig, e
 	if err != nil {
 		return PublishedDeviceConfig{}, err
 	}
+	if err := validatePublishedDeviceSkills(skills); err != nil {
+		return PublishedDeviceConfig{}, err
+	}
 	knowledge, err := validatePublishedResources(draft.KnowledgeBaseIDs, in.KnowledgeBases, ResourceKnowledgeBase)
 	if err != nil {
 		return PublishedDeviceConfig{}, err
@@ -153,9 +156,29 @@ func validatePublishResource(candidate Resource, kind ResourceKind) (Resource, e
 	}
 	resource, err = resource.WithToolConfig(candidate.ToolConfig)
 	if err != nil {
-		return Resource{}, fmt.Errorf("%w: invalid %s configuration", ErrInvalidPublishedConfig, kind)
+		return Resource{}, fmt.Errorf("%w: invalid %s configuration (resource %d)", ErrInvalidPublishedConfig, kind, candidate.ID)
 	}
 	return resource, nil
+}
+
+// validatePublishedDeviceSkills rejects ambiguous references and unbound
+// legacy actions at publication, not while loading existing stored snapshots.
+// Actual connection capabilities are still checked before any dispatch.
+func validatePublishedDeviceSkills(skills []Resource) error {
+	seen := make(map[string]struct{})
+	for _, skill := range skills {
+		if skill.Provider != DeviceSkillProvider {
+			continue
+		}
+		if _, ok := seen[skill.Reference]; ok {
+			return fmt.Errorf("%w: duplicate device skill reference (resource %d)", ErrInvalidPublishedConfig, skill.ID)
+		}
+		seen[skill.Reference] = struct{}{}
+		if skill.isDeviceActionSkill() && skill.ToolConfig == "" {
+			return fmt.Errorf("%w: unbound device action (resource %d)", ErrInvalidPublishedConfig, skill.ID)
+		}
+	}
+	return nil
 }
 
 // Clone separates every mutable slice and optional pointer from the source

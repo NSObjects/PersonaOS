@@ -182,7 +182,7 @@ const CapabilityResources: React.FC = () => {
             const type = editing?.kind ?? resourceKind;
             if (type === 'skill' && provider === 'device') {
               return <ProFormText name="reference" label="设备指令引用"
-                fieldProps={{ maxLength: 75, placeholder: 'expression:happy 或 action:wave' }}
+                fieldProps={{ maxLength: 75, placeholder: 'expression:happy 或 action:raise_hand' }}
                 tooltip="填写模型使用的语义引用；动作由固定 MCP 配置映射，实际执行仍需设备支持。"
                 rules={[{ required: true, message: '请输入设备指令引用' },
                   { pattern: /^(action|expression):[a-z0-9][a-z0-9_-]{0,63}$/, message: '格式为 action:编码 或 expression:编码' }]} />;
@@ -251,8 +251,8 @@ const CapabilityResources: React.FC = () => {
           {({ kind: resourceKind, provider, reference }) =>
             (editing?.kind ?? resourceKind) === 'skill' && provider === 'device' && typeof reference === 'string' && reference.startsWith('action:') ? (
               <ProFormTextArea name="tool_config" label="动作执行映射" fieldProps={{ rows: 5, maxLength: 4096 }}
-                placeholder={'{"tool":"self.otto.action","arguments":{"action":"walk","direction":1,"steps":1}}'}
-                extra="固定 MCP 工具及参数，由管理员配置；未绑定时不可执行。请仅选择实际硬件动作接口。" />
+                placeholder={'{"tool":"self.otto.action","arguments":{"action":"hands_up","direction":1,"speed":1000}}'}
+                extra="当前仅支持 self.otto.action 的 hands_up/hands_down，direction 为 -1 或 1，speed 为 1000–2000。未绑定可保存，但不可发布；发布后仍需实际设备支持。" />
             ) : null}
         </ProFormDependency>
         <ProFormTextArea name="description" label="说明" fieldProps={{ rows: 3, maxLength: 2000 }} />
