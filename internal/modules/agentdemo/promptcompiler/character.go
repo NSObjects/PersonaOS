@@ -56,7 +56,7 @@ func CompileCharacter(character domain.Character, exampleBudget int) (CharacterR
 		return CharacterResult{}, err
 	}
 	if normalized.Profile == nil {
-		instruction := fmt.Sprintf("你是角色「%s」。\n角色人格与说话方式：%s", normalized.Name, normalized.Persona) + characterRule
+		instruction := renderLegacy(normalized)
 		return CharacterResult{
 			Instruction: instruction,
 			Blocks:      []BlockDiagnostic{blockDiagnostic("legacy_character", instruction)},
