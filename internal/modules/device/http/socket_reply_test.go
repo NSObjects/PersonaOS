@@ -339,3 +339,22 @@ func TestDeviceTurnTraceCountsStarvation(t *testing.T) {
 			trace.starves, trace.starveMax, 5*playbackFrame)
 	}
 }
+
+// No connection is installed: a stale generation must be rejected before
+// touching the network or changing the active lease.
+func TestStaleReplyCannotRenewReadDeadline(t *testing.T) {
+	s := &deviceCaptureSession{}
+	old, err := s.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.turns.Abort()
+	next, err := s.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.turns.Close()
+	if err := s.refreshReplyReadDeadline(old); !errors.Is(err, context.Canceled) || !s.turns.IsActive(next) {
+		t.Fatalf("stale deadline renewal affected current turn: %v", err)
+	}
+}

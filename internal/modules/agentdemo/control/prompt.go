@@ -25,7 +25,7 @@ func (c Capabilities) Instruction() string {
 		b.WriteString("人声事件独立发生在当前位置，不保证重置语气，不重复拟声文字。")
 	}
 	if c.HasKind(Action) || c.HasKind(Expression) {
-		b.WriteString("设备控制只使用列出的场景和约束，按要求顺序输出。仅要求设备操作且不需要台词时，只输出对应标记；不要声称设备已完成操作。位移动作仅在用户明确要求时选择。")
+		b.WriteString("设备控制只使用列出的场景和约束，按标记顺序提交。需要先执行设备操作再回答时，控制标记放在相关台词之前。语音播放与设备操作异步，不能保证先说完再执行或等待物理动作完成。仅要求设备操作且不需要台词时，只输出对应标记；不要声称设备已完成操作。位移动作仅在用户明确要求时选择。")
 	}
 	b.WriteString("\n本轮许可控制：\n")
 	for _, entry := range c.entries {

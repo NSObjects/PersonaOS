@@ -94,8 +94,11 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	defer cancel()
 	streamCtx, progress, stop := watchReplyIdle(replyCtx, deviceReplyIdle)
 	streamCtx = agent.WithDeviceReplyProgress(streamCtx, func() error {
+		if err := s.refreshReplyReadDeadline(turn); err != nil {
+			return err
+		}
 		progress()
-		return s.conn.NetConn().SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout))
+		return nil
 	})
 	packets := make(chan []byte, playbackQueue)
 	done := make(chan deviceReplyResult, 1)
@@ -190,7 +193,7 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 			// An active downlink keeps the conversation alive even when the
 			// microphone sends no packets. net.Conn permits the reader and
 			// playback worker to refresh its deadline concurrently.
-			if err := s.conn.NetConn().SetReadDeadline(writeStart.Add(deviceSocketIdleTimeout)); err != nil {
+			if err := s.refreshReplyReadDeadline(turn); err != nil {
 				return err
 			}
 			renewReadDeadline = writeStart.Add(deviceSocketIdleTimeout / 2)
@@ -305,6 +308,14 @@ func nextPlaybackDeadline(previous, now time.Time, interval time.Duration) time.
 		return now
 	}
 	return next
+}
+
+// A late model or TTS progress callback must not extend the connection's
+// read deadline after its generation has been canceled or replaced.
+func (s *deviceCaptureSession) refreshReplyReadDeadline(turn *xiaozhi.Turn) error {
+	return s.turns.Emit(turn, func() error {
+		return s.conn.NetConn().SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout))
+	})
 }
 
 func (s *deviceCaptureSession) sendPacket(turn *xiaozhi.Turn, packet []byte) error {
