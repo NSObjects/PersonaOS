@@ -229,8 +229,10 @@ func (s *deviceCaptureSession) resetRealtime(notify bool) bool {
 		rt.current = nil
 	}
 	rt.empty = 0
-	rt.playback.Store(nil)
+	// Invalidate the generation first, so a late playback publisher cannot
+	// repopulate the echo state after it has been cleared.
 	s.turns.Abort()
+	rt.playback.Store(nil)
 	return !notify || s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState}) == nil
 }
 

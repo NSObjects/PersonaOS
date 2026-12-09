@@ -235,3 +235,34 @@ func sendRealtimePacket(t *testing.T, conn *websocket.Conn) {
 		t.Fatal(err)
 	}
 }
+
+func TestCanceledPlaybackCannotRestoreEchoState(t *testing.T) {
+	s := &deviceCaptureSession{}
+	first, err := s.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &realtimePlayback{}
+	if err := s.publishPlayback(first, old); err != nil {
+		t.Fatal(err)
+	}
+	s.resetRealtime(false)
+	if s.realtime.playback.Load() != nil {
+		t.Fatal("reset retained old echo")
+	}
+	if err := s.publishPlayback(first, old); !errors.Is(err, context.Canceled) || s.realtime.playback.Load() != nil {
+		t.Fatalf("stale playback restored after reset: %v", err)
+	}
+	second, err := s.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.turns.Close()
+	next := &realtimePlayback{}
+	if err := s.publishPlayback(second, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.publishPlayback(first, old); !errors.Is(err, context.Canceled) || s.realtime.playback.Load() != next {
+		t.Fatalf("old playback overwrote new generation: %v", err)
+	}
+}

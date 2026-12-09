@@ -66,3 +66,29 @@ func TestTurnFinishAndParentCancellation(t *testing.T) {
 		t.Fatal("finish is not generation scoped")
 	}
 }
+
+func TestFinishWithFailureAndStaleCompletion(t *testing.T) {
+	var turns Turns
+	first, err := turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeErr := errors.New("terminal write failed")
+	if err := turns.FinishWith(first, func() error { return writeErr }); !errors.Is(err, writeErr) {
+		t.Fatalf("terminal write error lost: %v", err)
+	}
+	if turns.HasActive() || !errors.Is(first.Context().Err(), context.Canceled) {
+		t.Fatal("failed terminal write retained the old lease")
+	}
+	next, err := turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turns.Close()
+	if err := turns.FinishWith(first, func() error {
+		t.Fatal("stale terminal callback ran")
+		return nil
+	}); !errors.Is(err, context.Canceled) || !turns.IsActive(next) {
+		t.Fatalf("stale finish affected next turn: %v", err)
+	}
+}

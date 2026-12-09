@@ -66,10 +66,18 @@ func (s *deviceCaptureSession) sendEvent(turn *xiaozhi.Turn, event deviceEvent) 
 }
 
 func (s *deviceCaptureSession) deliverReply(turn *xiaozhi.Turn) error {
+	return s.finishReply(turn)
+}
+
+// finishReply is the single terminal write path for success and failure.
+// Gorilla does not support continuing writes after a failed write deadline.
+// Close only inside the current generation's fence; a stale completion must
+// never close a socket that is now serving another turn.
+func (s *deviceCaptureSession) finishReply(turn *xiaozhi.Turn) error {
 	return s.turns.FinishWith(turn, func() error {
 		err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
 		if err != nil {
-			closeDeviceSocket(s.conn, websocket.CloseInternalServerErr, "device playback completion failed")
+			closeSocket(s.conn)
 		}
 		return err
 	})
@@ -166,7 +174,9 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 	if err := waitPlayback(ctx, playbackLead); err != nil {
 		return time.Time{}, err
 	}
-	s.realtime.playback.Store(echo)
+	if err := s.publishPlayback(turn, echo); err != nil {
+		return time.Time{}, err
+	}
 
 	var end time.Time
 	var renewReadDeadline time.Time
@@ -234,6 +244,16 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 			}
 		}
 	}
+}
+
+// Publish the echo state under the same generation fence as the audio.
+// A canceled worker returning from playbackLead cannot restore stale state
+// after resetRealtime or overwrite a later turn's playback.
+func (s *deviceCaptureSession) publishPlayback(turn *xiaozhi.Turn, echo *realtimePlayback) error {
+	return s.turns.Emit(turn, func() error {
+		s.realtime.playback.Store(echo)
+		return nil
+	})
 }
 
 func primeDevicePlayback(ctx context.Context, packets <-chan []byte) ([][]byte, error) {
@@ -324,9 +344,7 @@ func (s *deviceCaptureSession) failReply(turn *xiaozhi.Turn, cause error) {
 	// Only authorization failures tear down the connection via complete.
 	// Release the turn under the same lock as its terminal event. A new
 	// listen/start received immediately after stop must not be discarded.
-	if err := s.turns.FinishWith(turn, func() error {
-		return s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState})
-	}); err != nil {
+	if err := s.finishReply(turn); err != nil {
 		log.Debug().Err(err).Msg("fail device turn")
 	}
 }
