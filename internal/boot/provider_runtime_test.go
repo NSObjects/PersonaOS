@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	bootFixtureAPIKey     = "fixture-key"
 	probeLLMAPIKeyEnv     = "PERSONAOS_LLM_API_KEY"
 	probeLLMModelEnv      = "PERSONAOS_LLM_MODEL"
 	probeLLMBaseURLEnv    = "PERSONAOS_LLM_BASE_URL"

@@ -31,7 +31,7 @@ func testSpeechRuntime(t *testing.T) (*speechClientRuntime, map[string]string) {
 	t.Setenv(poolTestEndpoint, "")
 	config := map[string]string{
 		"PERSONAOS_ASR_PROVIDER": poolTestAliyun,
-		poolTestAPIKey:           "fixture-key",
+		poolTestAPIKey:           bootFixtureAPIKey,
 		"VOLCENGINE_API_KEY":     "fixture-volc-key",
 	}
 	runtime := newSpeechClientRuntime(func(context.Context) (func(string) string, error) {

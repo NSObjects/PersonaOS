@@ -169,7 +169,7 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 	}))
 	defer toolServer.Close()
 	env := map[string]string{
-		probeLLMAPIKeyEnv:                "fixture-key",
+		probeLLMAPIKeyEnv:                bootFixtureAPIKey,
 		probeLLMModelEnv:                 "fixture-model",
 		probeLLMBaseURLEnv:               modelServer.URL,
 		providerconfig.EnvLLMExtraFields: responseReasoningOff,

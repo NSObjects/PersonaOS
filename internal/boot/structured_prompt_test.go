@@ -60,7 +60,7 @@ func TestStructuredProfileResponsesRequest(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	env := map[string]string{
-		probeLLMAPIKeyEnv:  "fixture-key",
+		probeLLMAPIKeyEnv:  bootFixtureAPIKey,
 		probeLLMModelEnv:   "fixture-model",
 		probeLLMBaseURLEnv: server.URL,
 	}
