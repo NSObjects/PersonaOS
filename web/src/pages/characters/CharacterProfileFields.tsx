@@ -38,7 +38,10 @@ export default function CharacterProfileFields() {
         )}
       </Form.List>
       <Typography.Title level={5} style={{ marginTop: 24 }}>示例对话</Typography.Title>
-      <Typography.Paragraph type="secondary">示例用于模仿表达，不是真实历史或授权。按优先级选择完整示例，每组最多 6 轮、1500 字符。</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">示例用于模仿表达，不是真实历史或授权。静态模式按优先级；场景模式按本轮触发词命中数、优先级选择最多 3 组，未命中不注入。每组最多 6 轮、1500 字符。</Typography.Paragraph>
+      <Form.Item name={['profile', 'example_selection']} label="示例选择方式">
+        <Select placeholder="静态（默认）" options={[{ label: '静态优先级', value: 'static' }, { label: '场景触发词', value: 'contextual' }]} allowClear />
+      </Form.Item>
       <Form.List name={['profile', 'examples']}>
         {(examples, { add, remove }) => (
           <Space direction="vertical" style={{ width: '100%' }}>
@@ -50,6 +53,9 @@ export default function CharacterProfileFields() {
                 </Form.Item>
                 <Form.Item name={[example.name, 'scenario']} label="场景">
                   <Input.TextArea rows={2} maxLength={500} />
+                </Form.Item>
+                <Form.Item name={[example.name, 'keywords']} label="触发词（仅场景模式使用）">
+                  <Select mode="tags" tokenSeparators={[",", "，"]} maxCount={8} placeholder="输入关键词后回车，最多 8 个" />
                 </Form.Item>
                 <Space wrap>
                   <Form.Item name={[example.name, 'priority']} label="优先级" rules={[{ required: true }]}>

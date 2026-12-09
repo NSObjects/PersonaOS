@@ -1105,13 +1105,13 @@ export type CharacterExampleMessage = {
 };
 export type CharacterExample = {
   id: string; scenario?: string; messages: CharacterExampleMessage[];
-  priority: number; enabled: boolean;
+  priority: number; enabled: boolean; keywords?: string[];
 };
 export type CharacterProfile = {
   schema_version: number; identity: string;
   personality?: string; behavior?: string; speech_style?: string;
   scenario?: string; awareness?: string; instructions?: string;
-  greetings?: string[]; examples?: CharacterExample[];
+  greetings?: string[]; examples?: CharacterExample[]; example_selection?: "static" | "contextual";
 };
 export type Character = {
   id: number; code: string; name: string; persona: string; description: string;
@@ -1136,7 +1136,7 @@ export type CharacterPreview = {
   blocks: { ID: string; Runes: number; Bytes: number }[];
   examples: { ID: string; Selected: boolean; Reason: string; Runes: number }[] | null;
 };
-export async function previewCharacter(data: CharacterInput): Promise<CharacterPreview> {
+export async function previewCharacter(data: CharacterInput & { sample_message?: string }): Promise<CharacterPreview> {
   const response = await request<Envelope<CharacterPreview>>('/api/characters/preview', { method: 'POST', data });
   return response.data;
 }

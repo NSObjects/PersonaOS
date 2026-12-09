@@ -35,3 +35,16 @@ func TestCharacterPreviewRejectsInvalidProfile(t *testing.T) {
 		t.Fatalf("invalid preview status=%d body=%s", r.Code, r.Body.String())
 	}
 }
+
+func TestContextualCharacterPreview(t *testing.T) {
+	e := testEcho()
+	body := `{"code":"preview_role","name":"Keeper","profile":{"schema_version":1,"identity":"keeper","example_selection":"contextual","examples":[{"id":"game_1","priority":10,"enabled":true,"keywords":["比赛"],"messages":[{"role":"user","content":"game-question"},{"role":"assistant","content":"game-answer"}]}]},"sample_message":"比赛 sample-only"}`
+	r := call(e, http.MethodPost, charactersTestPath+"/preview", body)
+	if r.Code != http.StatusOK || !bytes.Contains(r.Body.Bytes(), []byte("game-answer")) || bytes.Contains(r.Body.Bytes(), []byte("sample-only")) {
+		t.Fatalf("contextual preview: %d %s", r.Code, r.Body.String())
+	}
+	r = call(e, http.MethodPost, charactersTestPath+"/preview", string(bytes.ReplaceAll([]byte(body), []byte("比赛 sample-only"), []byte("你好"))))
+	if r.Code != http.StatusOK || !bytes.Contains(r.Body.Bytes(), []byte("no_match")) || bytes.Contains(r.Body.Bytes(), []byte("game-answer")) {
+		t.Fatalf("unmatched preview: %d %s", r.Code, r.Body.String())
+	}
+}

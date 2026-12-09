@@ -10,11 +10,14 @@ import (
 
 // PreviewCharacter renders only caller-supplied data; it neither reads nor writes a character.
 func (h *Handler) PreviewCharacter(c *echo.Context) error {
-	var in usecase.CharacterInput
+	var in struct {
+		usecase.CharacterInput
+		SampleMessage string `json:"sample_message,omitempty"`
+	}
 	if err := httpreq.BindAndValidate(c, &in); err != nil {
 		return err
 	}
-	preview, err := usecase.PreviewCharacter(in)
+	preview, err := usecase.PreviewCharacterForMessage(in.CharacterInput, in.SampleMessage)
 	if err != nil {
 		return err
 	}

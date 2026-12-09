@@ -126,15 +126,15 @@ func compileStructured(in CompileInput) (CompileResult, error) {
 	contexts, remaining := out.selectContext(in, remaining)
 	history, remaining := selectHistory(in.History, remaining)
 	out.HistoryOmitted = len(in.History) - len(history)
-	if err := out.appendExamples(in.Character, remaining); err != nil {
+	if err := out.appendExamples(in.Character, remaining, current); err != nil {
 		return CompileResult{}, err
 	}
 	out.appendMessages(history, current, contexts)
 	return out, nil
 }
 
-func (r *CompileResult) appendExamples(character domain.Character, remaining int) error {
-	examples, decisions, err := selectExamples(character.Profile.Examples, min(remaining, domain.MaxCharacterExampleRunes))
+func (r *CompileResult) appendExamples(character domain.Character, remaining int, current string) error {
+	examples, decisions, err := selectExamples(*character.Profile, min(remaining, domain.MaxCharacterExampleRunes), current)
 	if err != nil {
 		return err
 	}
