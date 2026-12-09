@@ -18,7 +18,7 @@ Each selected ordered batch is claimed before model resolution. Its input contai
 
 On startup, legacy preference facts are transferred transactionally into the bounded summary without model calls or historic replay. Successfully migrated facts leave the legacy table. If a scope cannot fit, migration fails without deleting that scope's original facts.
 
-The memory panel shows stable and dynamic summaries and can clear the current user's memory for the active character. A clear removes the summary, legacy facts and pending references in a transaction, advances the version, and invalidates the cache. Old in-flight consolidation results cannot publish after the clear. Queued local archive writes must finish before clearing. Archived conversation history and existing short-term context are not deleted; new opted-in turns can learn information again.
+The memory panel shows stable and dynamic summaries and can clear the current user's memory for the active character. A clear removes the summary, legacy facts and pending references in a transaction, advances the version, and invalidates the cache. Old in-flight consolidation results cannot publish after the clear. Queued local archive writes must finish before clearing. A successful clear also invalidates active local turn write leases and overlapping cache-miss reads, without retrying. Turns started while clearing skip memory. Text already supplied to an active model cannot be withdrawn; archive and short-term context remain. This is a single-process fence, not distributed invalidation. Archived conversation history and existing short-term context are not deleted; new opted-in turns can learn information again.
 
 ## Limitations
 
