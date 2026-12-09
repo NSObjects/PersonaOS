@@ -91,7 +91,7 @@ func assertToolSelectionGuidance(t *testing.T, instruction string) {
 
 func TestVoiceInstructionKeepsToolSelectionProminent(t *testing.T) {
 	character := domain.Character{Name: "测试角色", Persona: "喜欢讲故事"}
-	compiled, err := compileChatPrompt(context.Background(), ChatInput{spoken: true}, domain.PublishedDeviceConfig{Character: character}, "", false)
+	compiled, err := compileChatPrompt(context.Background(), ChatInput{spoken: true}, domain.PublishedDeviceConfig{Character: character}, "", false, promptBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}
