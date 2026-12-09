@@ -16,6 +16,7 @@ export type ExecutionRecord = {
   failure?: DemoExecutionEvent['failure'];
   usage?: DemoExecutionEvent['usage'];
   finishReason?: string;
+  controlDecision?: DemoExecutionEvent['control_decision'];
   interrupted?: boolean;
 };
 
@@ -31,7 +32,7 @@ export function applyExecutionEvent(
       ? { start: event.time_ms, input: event.input }
       : event.phase === 'first_output'
         ? { firstOutput: event.time_ms }
-        : { end: event.time_ms, output: event.output, error: event.error, failure: event.failure, usage: event.usage, finishReason: event.finish_reason }),
+        : { end: event.time_ms, output: event.output, error: event.error, failure: event.failure, usage: event.usage, finishReason: event.finish_reason, controlDecision: event.control_decision }),
   };
   if (index < 0) return [...records, record];
   return records.map((item, i) => i === index ? record : item);

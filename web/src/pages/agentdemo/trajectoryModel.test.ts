@@ -58,6 +58,15 @@ describe('trajectory projection', () => {
     });
   });
 
+  it('retains control decisions independently of device acknowledgements', () => {
+    const start = { id: 1, kind: 'device_skill', name: 'Device control dispatch', phase: 'start' as const, time_ms: 100 };
+    const rows = applyExecutionEvent([], 1, start);
+    const decision = { kind: 'action', reference: 'action:wave', outcome: 'duplicate_ignored' } as const;
+    const done = applyExecutionEvent(rows, 1, { ...start, phase: 'end', time_ms: 110, control_decision: decision });
+    expect(done[0].controlDecision).toEqual(decision);
+    expect(duration(done[0])).toBe(10);
+  });
+
   it('does not invent timing if a start frame is missing', () => {
     const rows = applyExecutionEvent([], 1, { id: 1, kind: 'tool', name: 'query', phase: 'end', time_ms: 200 });
     expect(duration(rows[0])).toBeUndefined();

@@ -18,17 +18,18 @@ import (
 
 // ExecutionEvent describes one lifecycle change in a single demo turn.
 type ExecutionEvent struct {
-	ID           uint64             `json:"id"`
-	Kind         string             `json:"kind"`
-	Name         string             `json:"name"`
-	Phase        string             `json:"phase"`
-	TimeMS       int64              `json:"time_ms"`
-	Input        string             `json:"input,omitempty"`
-	Output       string             `json:"output,omitempty"`
-	Usage        *schema.TokenUsage `json:"usage,omitempty"`
-	Error        string             `json:"error,omitempty"`
-	Failure      *ExecutionFailure  `json:"failure,omitempty"`
-	FinishReason string             `json:"finish_reason,omitempty"`
+	ID              uint64                 `json:"id"`
+	Kind            string                 `json:"kind"`
+	Name            string                 `json:"name"`
+	Phase           string                 `json:"phase"`
+	TimeMS          int64                  `json:"time_ms"`
+	Input           string                 `json:"input,omitempty"`
+	Output          string                 `json:"output,omitempty"`
+	Usage           *schema.TokenUsage     `json:"usage,omitempty"`
+	Error           string                 `json:"error,omitempty"`
+	Failure         *ExecutionFailure      `json:"failure,omitempty"`
+	FinishReason    string                 `json:"finish_reason,omitempty"`
+	ControlDecision *DeviceControlDecision `json:"control_decision,omitempty"`
 }
 
 const (

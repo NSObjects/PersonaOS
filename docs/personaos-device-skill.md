@@ -39,3 +39,5 @@
 检查设备轨迹中的统一 controls 记录（动作带 RPC ID，表情无 ACK；旧 actions 由 controls 派生）、控制提交、动作回执、TTS 阶段和取消结果，结合实机观察确认表情显示、音频尾部及下一轮监听。没有实机观察不能把 sent/accepted 记作物理执行成功。表情只验证连接声明的资源，主题切换后重新连接再验收。当前真实模型测试只覆盖八个模拟执行场景，不提供实机端到端延迟结论。
 
 验收记录：[Issue #119](https://github.com/NSObjects/PersonaOS/issues/119)、[真实模型控制测试](https://github.com/NSObjects/PersonaOS/actions/runs/48210520977)、[固件 PR #1](https://github.com/NSObjects/xiaozhi-esp32/pull/1)。
+
+设备诊断 `events[].control_decision` 记录已提交、重复去重、预算超限、提交失败及最终未授权控制等 Agent 决策。未授权候选不保留模型生成的引用；只保留受控类型和结果。该字段与 `controls` 中真实传输尝试分开，不能推断设备接受或物理完成。普通对话、工具参数和原始错误仍按原规则脱敏。

@@ -19,6 +19,8 @@ import (
 )
 
 const (
+	runtimeLowerRef   = "action:lower_hand"
+	runtimeLowerCode  = "lower_hand"
 	runtimeGestureRef = "action:wave"
 	runtimeWaveCode   = "wave"
 	runtimeWaveName   = "挥手"
@@ -324,7 +326,7 @@ func TestDeviceControlPerKindAttempts(t *testing.T) {
 		return DeviceSkillPlan{
 			Skills: []DeviceSkill{
 				{Reference: runtimeGestureRef, Name: runtimeWaveName},
-				{Reference: "action:lower_hand", Name: "放手"},
+				{Reference: runtimeLowerRef, Name: "放手"},
 				{Reference: expressionRef, Name: expressiveHappyCode},
 			},
 			Dispatch: func(ref string) error {
@@ -341,7 +343,7 @@ func TestDeviceControlPerKindAttempts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := turn.submit(ctx, control.Event{Kind: control.Action, Value: "lower_hand"}); err == nil {
+	if err := turn.submit(ctx, control.Event{Kind: control.Action, Value: runtimeLowerCode}); err == nil {
 		t.Fatal("conflicting action was allowed")
 	}
 	if !slices.Equal(submitted, []string{runtimeGestureRef, expressionRef}) || turn.count() != 2 {
@@ -415,5 +417,50 @@ func testControlAndSpeechSubmissionOrder(t *testing.T, expressive bool) {
 	if result.err != nil || result.deviceControls != 1 || submitted != 1 ||
 		result.reply != gateTestPrefix+gateTestSuffix || before.String() != gateTestPrefix || after.String() != gateTestSuffix {
 		t.Fatalf("expressive=%t reply=%q before=%q after=%q submitted=%d err=%v", expressive, result.reply, before.String(), after.String(), submitted, result.err)
+	}
+}
+
+func TestDeviceControlDecisionsAreNotTransportReceipts(t *testing.T) {
+	var decisions []DeviceControlDecision
+	ctx := WithExecutionObserver(WithDeviceReplyProgress(t.Context(), nil), func(event ExecutionEvent) {
+		if event.ControlDecision != nil {
+			decisions = append(decisions, *event.ControlDecision)
+		}
+	})
+	expressionRef := string(control.Expression) + ":" + expressiveHappyCode
+	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+		return DeviceSkillPlan{
+			Skills: []DeviceSkill{
+				{Reference: runtimeGestureRef, Name: runtimeWaveName},
+				{Reference: runtimeLowerRef, Name: "放手"},
+				{Reference: expressionRef, Name: expressiveHappyCode},
+			},
+			Dispatch: func(ref string) error {
+				if ref == expressionRef {
+					return errors.New("transport failed")
+				}
+				return nil
+			},
+		}
+	})
+	turn := newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{})
+	action := control.Event{Kind: control.Action, Value: runtimeWaveCode}
+	for _, event := range []control.Event{
+		action, action,
+		{Kind: control.Action, Value: runtimeLowerCode},
+		{Kind: control.Expression, Value: expressiveHappyCode},
+		{Kind: control.Action, Value: "not_authorized"},
+	} {
+		_ = turn.submit(ctx, event)
+	}
+	want := []DeviceControlDecision{
+		{Kind: control.Action, Reference: runtimeGestureRef, Outcome: DeviceControlSubmitted},
+		{Kind: control.Action, Reference: runtimeGestureRef, Outcome: DeviceControlDuplicateIgnored},
+		{Kind: control.Action, Reference: runtimeLowerRef, Outcome: DeviceControlBudgetExceeded},
+		{Kind: control.Expression, Reference: expressionRef, Outcome: DeviceControlDispatchFailed},
+		{Kind: control.Action, Outcome: DeviceControlUnauthorized},
+	}
+	if !slices.Equal(decisions, want) || turn.count() != 1 {
+		t.Fatalf("decisions=%+v count=%d", decisions, turn.count())
 	}
 }

@@ -61,6 +61,13 @@ func (t *deviceTurnTrace) record(event agent.ExecutionEvent) {
 		return
 	}
 	event.Input, event.Output, event.Error = "", "", ""
+	if event.ControlDecision != nil {
+		decision := *event.ControlDecision
+		event.ControlDecision = nil
+		if decision.Valid() {
+			event.ControlDecision = &decision
+		}
+	}
 	if event.Failure != nil {
 		failure := *event.Failure
 		failure.Message = ""

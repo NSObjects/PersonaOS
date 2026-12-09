@@ -1478,6 +1478,11 @@ export type DemoExecutionEvent = {
   error?: string;
   failure?: DemoExecutionFailure;
   finish_reason?: string;
+  control_decision?: {
+    kind: 'action' | 'expression';
+    reference?: string;
+    outcome: 'submitted' | 'duplicate_ignored' | 'budget_exceeded' | 'dispatch_failed' | 'unauthorized';
+  };
   usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number; completion_token_details?: { reasoning_tokens?: number } };
 };
 
