@@ -22,7 +22,7 @@ func TestCompileLegacyTurnPreservesOrder(t *testing.T) {
 		DeviceActions:        "[actions]",
 		Perception:           "[perception]",
 		KnowledgeInstruction: "[knowledge]",
-		History:              []Message{{Role: "user", Content: "之前的问题"}, {Role: "assistant", Content: "之前的回答"}},
+		History:              []Message{{Role: string(schema.User), Content: "之前的问题"}, {Role: string(schema.Assistant), Content: "之前的回答"}},
 		CurrentMessage:       " 现在的问题 ",
 		InputBudgetRunes:     1,
 	}
@@ -90,10 +90,10 @@ func TestStructuredTurnBudgetKeepsCompleteHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.History = []Message{
-		{Role: "user", Content: "旧问题"},
-		{Role: "assistant", Content: "旧回答"},
-		{Role: "user", Content: "新问题"},
-		{Role: "assistant", Content: "新回答"},
+		{Role: string(schema.User), Content: "旧问题"},
+		{Role: string(schema.Assistant), Content: "旧回答"},
+		{Role: string(schema.User), Content: "新问题"},
+		{Role: string(schema.Assistant), Content: "新回答"},
 	}
 	in.Memory = strings.Repeat("甲", 100)
 	in.InputBudgetRunes = base.InputRunes + 6
