@@ -13,10 +13,13 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
-const unavailableSpeech = "speech setup unavailable"
+const (
+	unavailableSpeech = "speech setup unavailable"
+	factoryErrorMode  = "factory_error"
+)
 
 func TestSilentControlDoesNotRequireSpeechPreparation(t *testing.T) {
-	for _, mode := range []string{"missing_voice", "disabled_voice", "missing_factory", "factory_error", "no_duplex", "snapshot_error"} {
+	for _, mode := range []string{"missing_voice", "disabled_voice", "missing_factory", factoryErrorMode, "no_duplex", "snapshot_error"} {
 		t.Run(mode, func(t *testing.T) {
 			testControlOnlyReply(t, mode, false)
 			testControlOnlyReply(t, mode, true)
@@ -77,7 +80,7 @@ func unavailableVoiceFixture(mode string, failure error) (*VoiceUsecase, *fakeCo
 		config.value.Voice = nil
 	case "disabled_voice":
 		config.value.Voice.Enabled = false
-	case "factory_error":
+	case factoryErrorMode:
 		factory = func(string) (tts.Client, error) { return nil, failure }
 	case "no_duplex":
 		factory = func(string) (tts.Client, error) { return &nonDuplexFixture{}, nil }
@@ -93,7 +96,7 @@ func unavailableVoiceFixture(mode string, failure error) (*VoiceUsecase, *fakeCo
 
 func TestUnavailableSpeechWithoutControlsDoesNotRunModel(t *testing.T) {
 	failure := errors.New(unavailableSpeech)
-	voice, config := unavailableVoiceFixture("factory_error", failure)
+	voice, config := unavailableVoiceFixture(factoryErrorMode, failure)
 	for _, device := range []bool{false, true} {
 		model := &deviceControlTestModel{raw: streamTestMessage}
 		chat := NewChatUsecase(config, model)
@@ -113,7 +116,7 @@ func TestUnavailableSpeechWithoutControlsDoesNotRunModel(t *testing.T) {
 
 func TestSpeechPreparationReleasesFailedSnapshot(t *testing.T) {
 	failure := errors.New(unavailableSpeech)
-	voice, config := unavailableVoiceFixture("factory_error", failure)
+	voice, config := unavailableVoiceFixture(factoryErrorMode, failure)
 	var released int
 	voice.WithRuntimeResolver(func(context.Context) (VoiceRuntime, error) {
 		return VoiceRuntime{
