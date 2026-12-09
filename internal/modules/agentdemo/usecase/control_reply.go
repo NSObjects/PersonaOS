@@ -43,25 +43,19 @@ func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageV
 	var rejected, syntax int
 	gate := deviceCommitGate{enabled: o.deferDevice}
 	deliver := func(event control.Event) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if event.Kind == control.Text {
-			plain.WriteString(event.Value)
-			if observe != nil {
-				if err := observe(event.Value); err != nil {
-					return err
-				}
-			}
-		}
-		return o.emit(event)
+		return o.deliver(ctx, event, &plain, observe)
 	}
 	consume := func(events []control.Event, issues []control.Issue) error {
 		syntax += len(issues)
 		for _, event := range events {
 			if event.Kind != control.Text && !o.capabilities.Allows(event) {
 				rejected++
-				continue
+				// On hardware, a final unapproved device command must not
+				// be silently dropped before dependent speech. Intermediate
+				// tool-call suffixes still go through the same commit gate.
+				if !IsDeviceReply(ctx) || !isDeviceControl(event) {
+					continue
+				}
 			}
 			if err := gate.write(ctx, event, deliver); err != nil {
 				return err
@@ -94,4 +88,25 @@ func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageV
 		return "", err
 	}
 	return plain.String(), nil
+}
+
+// deliver validates deferred hardware commands at commit time, before their
+// dependent text reaches the preview or TTS. Ordinary web output still
+// strips unsupported markers without executing hardware.
+func (o *controlReplyOutput) deliver(ctx context.Context, event control.Event, plain *strings.Builder, observe func(string) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if isDeviceControl(event) && !o.capabilities.Allows(event) {
+		return apperr.NewBadRequest("unapproved device control")
+	}
+	if event.Kind == control.Text {
+		plain.WriteString(event.Value)
+		if observe != nil {
+			if err := observe(event.Value); err != nil {
+				return err
+			}
+		}
+	}
+	return o.emit(event)
 }

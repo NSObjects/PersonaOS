@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/control"
@@ -11,13 +10,20 @@ import (
 )
 
 // deviceControlTurn pins the connection's fixed bindings to the applied
-// snapshot. Only the serialized reply sender mutates the submission count.
+// snapshot. Only the serialized reply sender mutates its attempt ledger.
 type deviceControlTurn struct {
 	capabilities control.Capabilities
 	references   map[control.Event]string
 	dispatch     func(string) error
-	limit        int
+	attempts     map[control.Kind]deviceControlAttempt
 	sent         int
+}
+
+// One attempt per enabled kind in the Demo. An exact repeat of a
+// successfully submitted reference is idempotent; an ambiguous write is not.
+type deviceControlAttempt struct {
+	reference string
+	sent      bool
 }
 
 func newDeviceControlTurn(ctx context.Context, active domain.PublishedDeviceConfig) *deviceControlTurn {
@@ -25,7 +31,7 @@ func newDeviceControlTurn(ctx context.Context, active domain.PublishedDeviceConf
 		return nil
 	}
 	plan := ResolveDeviceSkills(ctx, active)
-	if plan.Dispatch == nil || plan.MaxControls <= 0 || len(plan.Skills) == 0 {
+	if plan.Dispatch == nil || len(plan.Skills) == 0 {
 		return nil
 	}
 	selected := make([]control.Capability, 0, len(plan.Skills))
@@ -47,7 +53,10 @@ func newDeviceControlTurn(ctx context.Context, active domain.PublishedDeviceConf
 	if len(capabilities.Entries()) == 0 {
 		return nil
 	}
-	return &deviceControlTurn{capabilities: capabilities, references: references, dispatch: plan.Dispatch, limit: plan.MaxControls}
+	return &deviceControlTurn{
+		capabilities: capabilities, references: references, dispatch: plan.Dispatch,
+		attempts: make(map[control.Kind]deviceControlAttempt, 2),
+	}
 }
 
 func (t *deviceControlTurn) count() int {
@@ -76,15 +85,27 @@ func (t *deviceControlTurn) submit(ctx context.Context, event control.Event) err
 		return err
 	}
 	ref, ok := t.references[event]
-	if !ok || !t.capabilities.Allows(event) || t.sent >= t.limit {
-		return apperr.NewBadRequest("device control is unavailable or exceeds turn limit")
+	if !ok || !t.capabilities.Allows(event) {
+		return apperr.NewBadRequest("device control is unavailable")
 	}
 	stage := startExecutionStage(ctx, "device_skill", "Device control dispatch", ref)
-	err := t.dispatch(ref)
-	if err != nil {
+	if prior, attempted := t.attempts[event.Kind]; attempted {
+		if prior.sent && prior.reference == ref {
+			stage.finish("duplicate_ignored", nil)
+			return nil
+		}
+		// A different command was not submitted, or the first attempt was
+		// ambiguous. Do not speak a dependent acknowledgement or retry.
+		err := apperr.NewBadRequest("device control exceeds per-kind attempt budget")
 		stage.finish("", err)
 		return err
 	}
+	t.attempts[event.Kind] = deviceControlAttempt{reference: ref}
+	if err := t.dispatch(ref); err != nil {
+		stage.finish("", err)
+		return err
+	}
+	t.attempts[event.Kind] = deviceControlAttempt{reference: ref, sent: true}
 	t.sent++
 	stage.finish("sent", nil)
 	return reportDeviceReplyProgress(ctx)
@@ -96,9 +117,23 @@ func replyControlInstruction(ctx context.Context, in ChatInput) string {
 		instruction = in.controlReply.capabilities.Instruction()
 	}
 	if in.deviceControls != nil {
-		instruction += "\n本轮设备控制最多 " + strconv.Itoa(in.deviceControls.limit) + " 次，不能自动重复下发。"
+		instruction += in.deviceControls.budgetInstruction()
 	} else if IsDeviceReply(ctx) {
 		instruction += "\n当前设备没有可执行的动作或表情能力，不要声称已经执行设备动作。"
 	}
 	return instruction
+}
+
+// budgetInstruction is generated from the same authorized kinds as submit.
+// Connection cooldown and the transport's final fences remain independent.
+func (t *deviceControlTurn) budgetInstruction() string {
+	var b strings.Builder
+	if t.capabilities.HasKind(control.Action) {
+		b.WriteString("\n本轮动作最多一次。")
+	}
+	if t.capabilities.HasKind(control.Expression) {
+		b.WriteString("\n本轮表情最多一次。")
+	}
+	b.WriteString("不能自动重复下发，不能声称物理执行已完成。")
+	return b.String()
 }

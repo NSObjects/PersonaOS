@@ -88,10 +88,9 @@ func runLiveControlCase(ctx context.Context, chatModel model.AgenticModel, tc li
 			return DeviceSkillPlan{}
 		}
 		return DeviceSkillPlan{
-			MaxControls: 2,
 			Skills: []DeviceSkill{
-				{Reference: liveControlAction, Name: "举手", Description: "举起一只手；本轮动作最多一次。"},
-				{Reference: liveControlFace, Name: "开心表情", Description: "显示开心表情；本轮表情最多一次。"},
+				{Reference: liveControlAction, Name: "举手", Description: "举起一只手。"},
+				{Reference: liveControlFace, Name: "开心表情", Description: "显示开心表情。"},
 			},
 			Dispatch: func(ref string) error {
 				if len(result.sent) == 0 {

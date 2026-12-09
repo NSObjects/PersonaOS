@@ -176,3 +176,26 @@ func TestDeviceCommitGateBoundsPendingSuffix(t *testing.T) {
 		}
 	}
 }
+
+func TestUnapprovedDeviceSuffixIsRejectedOnlyWhenCommitted(t *testing.T) {
+	ctx := WithDeviceReplyProgress(t.Context(), nil)
+	for _, toolCalling := range []bool{false, true} {
+		var delivered []control.Event
+		output := gateTestOutput(&delivered)
+		marker := control.FormatMarker(control.Event{Kind: control.Action, Value: "not_authorized"})
+		messages := []*schema.AgenticMessage{testAssistantMessage(marker+gateTestSuffix, nil)}
+		if toolCalling {
+			call := schema.FunctionToolCall{CallID: "gate-tool", Name: weatherToolName, Arguments: httpFixtureCityArgs}
+			messages = append(messages, testAssistantMessage("", []schema.FunctionToolCall{call}))
+		}
+		message := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+			AgenticRole:   schema.AgenticRoleTypeAssistant,
+			IsStreaming:   true,
+			MessageStream: schema.StreamReaderFromArray(messages),
+		}
+		reply, err := output.read(ctx, message, nil, false)
+		if (err == nil) != toolCalling || reply != "" || len(delivered) != 0 {
+			t.Fatalf("toolCalling=%t reply=%q events=%v err=%v", toolCalling, reply, delivered, err)
+		}
+	}
+}
