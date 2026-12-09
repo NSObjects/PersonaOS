@@ -34,7 +34,7 @@ func (s *Store) ListCharacters(ctx context.Context) ([]domain.Character, error) 
 	defer s.mu.RUnlock()
 	out := make([]domain.Character, 0, len(s.characters))
 	for _, v := range s.characters {
-		out = append(out, v)
+		out = append(out, v.Clone())
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
@@ -51,7 +51,7 @@ func (s *Store) FindCharacter(ctx context.Context, id int64) (domain.Character, 
 	if !ok {
 		return domain.Character{}, apperr.NewNotFound("character")
 	}
-	return v, nil
+	return v.Clone(), nil
 }
 
 // CreateCharacter saves a new character with a unique code.
@@ -66,12 +66,17 @@ func (s *Store) CreateCharacter(ctx context.Context, v domain.Character) (domain
 			return domain.Character{}, apperr.NewConflict("character code already exists")
 		}
 	}
+	v, err := v.Normalize()
+	if err != nil {
+		return domain.Character{}, apperr.WrapBadRequest(err, "invalid character")
+	}
 	s.nextCharacter++
+	v.Revision = 1
 	v.ID = s.nextCharacter
 	v.CreatedAt = time.Now().UTC()
 	v.UpdatedAt = v.CreatedAt
 	s.characters[v.ID] = v
-	return v, nil
+	return v.Clone(), nil
 }
 
 // UpdateCharacter updates editable character fields.
@@ -85,11 +90,19 @@ func (s *Store) UpdateCharacter(ctx context.Context, v domain.Character) (domain
 	if !ok {
 		return domain.Character{}, apperr.NewNotFound("character")
 	}
+	if v.Revision != old.Revision || (v.Profile == nil && old.Profile != nil) {
+		return domain.Character{}, apperr.NewConflict("character revision or profile changed")
+	}
+	v, err := v.Normalize()
+	if err != nil {
+		return domain.Character{}, apperr.WrapBadRequest(err, "invalid character")
+	}
 	v.Code = old.Code
 	v.CreatedAt = old.CreatedAt
 	v.UpdatedAt = time.Now().UTC()
+	v.Revision++
 	s.characters[v.ID] = v
-	return v, nil
+	return v.Clone(), nil
 }
 
 // DeleteCharacter removes a character only when it is not referenced by any device type.
