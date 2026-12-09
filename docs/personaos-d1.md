@@ -15,6 +15,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET/POST | /api/characters | 角色列表、创建 |
+| POST | /api/characters/preview | 无副作用的静态角色编译预览（角色读取权限） |
 | GET/PATCH/DELETE | /api/characters/:id | 角色详情、编辑、删除 |
 | GET/POST | /api/device-types | 设备类型列表、创建 |
 | GET/PATCH/DELETE | /api/device-types/:id | 设备类型详情、编辑、删除 |

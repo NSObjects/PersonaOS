@@ -27,6 +27,7 @@ func New(uc *usecase.Usecase, audit *oprec.Recorder) *Handler {
 func Register(group *echo.Group, h *Handler) {
 	group.GET("/characters", h.ListCharacters)
 	group.POST("/characters", h.CreateCharacter)
+	group.POST("/characters/preview", h.PreviewCharacter)
 	group.GET("/characters/:id", h.FindCharacter)
 	group.PATCH("/characters/:id", h.UpdateCharacter)
 	group.DELETE("/characters/:id", h.DeleteCharacter)

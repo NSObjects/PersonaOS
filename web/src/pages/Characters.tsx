@@ -1,11 +1,11 @@
 import { PlusOutlined } from '@ant-design/icons';
-import { type ActionType, ModalForm, PageContainer, type ProColumns, ProFormText, ProFormTextArea, ProTable } from '@ant-design/pro-components';
+import { type ActionType, ModalForm, PageContainer, type ProColumns, type ProFormInstance, ProFormText, ProFormTextArea, ProTable } from '@ant-design/pro-components';
 import { useAccess } from '@umijs/max';
-import { Alert, Button, message, Popconfirm, Radio, Space, Tag } from 'antd';
+import { Alert, Button, message, Modal, Popconfirm, Radio, Space, Table, Tag, Typography } from 'antd';
 import React, { useRef, useState } from 'react';
 import CharacterProfileFields from './characters/CharacterProfileFields';
 import { characterSaveInput } from './characters/profileForm';
-import { type Character, type CharacterInput, createCharacter, deleteCharacter, listCharacters, updateCharacter } from '@/services/admin';
+import { type Character, type CharacterInput, type CharacterPreview, createCharacter, deleteCharacter, listCharacters, previewCharacter, updateCharacter } from '@/services/admin';
 
 const Characters: React.FC = () => {
   const access = useAccess();
@@ -13,6 +13,23 @@ const Characters: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Character>();
   const [structured, setStructured] = useState(false);
+  const formRef = useRef<ProFormInstance<CharacterInput> | undefined>(undefined);
+  const [preview, setPreview] = useState<CharacterPreview>();
+  const [previewing, setPreviewing] = useState(false);
+
+  const showPreview = async () => {
+    setPreviewing(true);
+    try {
+      const values = await formRef.current?.validateFields();
+      if (!values) return;
+      const input = characterSaveInput({ ...values, code: editing?.code ?? values.code }, structured, editing);
+      setPreview(await previewCharacter(input));
+    } catch (error) {
+      if (error instanceof Error) message.error(error.message);
+    } finally {
+      setPreviewing(false);
+    }
+  };
 
   const openEditor = (character?: Character) => {
     setEditing(character);
@@ -63,7 +80,7 @@ const Characters: React.FC = () => {
       />
       <ModalForm<CharacterInput> key={editing?.id ?? 'create'} title={editing ? '编辑角色' : '新增角色'}
         open={open} onOpenChange={setOpen} modalProps={{ destroyOnHidden: true }}
-        width={860}
+        width={860} formRef={formRef}
         initialValues={editing ?? { code: '', name: '', persona: '', description: '' }}
         onFinish={async (values) => {
           let payload: CharacterInput;
@@ -105,7 +122,23 @@ const Characters: React.FC = () => {
             rules={[{ required: true, message: '请输入人格设定' }]} />
         )}
         <ProFormTextArea name="description" label="说明" fieldProps={{ rows: 2, maxLength: 2000 }} />
+        <Button loading={previewing} onClick={showPreview}>静态 Prompt 预览</Button>
       </ModalForm>
+      <Modal title="静态角色 Prompt 预览" open={Boolean(preview)} onCancel={() => setPreview(undefined)} footer={null} width={860}>
+        {preview && (
+          <Space direction="vertical" style={{ width: '100%' }}>
+            <Alert type="info" showIcon message="仅编译当前表单。示例预算为静态上限，实际对话还受设备能力、历史和上下文预算影响。不会保存、发布或调用模型。" />
+            <Typography.Paragraph copyable={{ text: preview.instruction }}>
+              <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 400, overflow: 'auto' }}>{preview.instruction}</pre>
+            </Typography.Paragraph>
+            <Table size="small" pagination={false} rowKey="ID" dataSource={preview.blocks}
+              columns={[{ title: '区块', dataIndex: 'ID' }, { title: '字符', dataIndex: 'Runes' }, { title: '字节', dataIndex: 'Bytes' }]} />
+            <Typography.Text>示例静态预算：{preview.example_budget} Rune</Typography.Text>
+            <Table size="small" pagination={false} rowKey="ID" dataSource={preview.examples ?? []}
+              columns={[{ title: '示例', dataIndex: 'ID' }, { title: '选择结果', dataIndex: 'Reason' }, { title: '字符', dataIndex: 'Runes' }]} />
+          </Space>
+        )}
+      </Modal>
     </PageContainer>
   );
 };

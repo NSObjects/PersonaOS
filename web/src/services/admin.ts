@@ -1131,6 +1131,15 @@ export type DeviceTypeInput = {
   code?: string; name: string; description?: string;
   character_id: number; has_camera: boolean; has_microphone: boolean; has_speaker: boolean;
 };
+export type CharacterPreview = {
+  instruction: string; example_budget: number;
+  blocks: { ID: string; Runes: number; Bytes: number }[];
+  examples: { ID: string; Selected: boolean; Reason: string; Runes: number }[] | null;
+};
+export async function previewCharacter(data: CharacterInput): Promise<CharacterPreview> {
+  const response = await request<Envelope<CharacterPreview>>('/api/characters/preview', { method: 'POST', data });
+  return response.data;
+}
 export async function listCharacters(): Promise<Character[]> {
   const response = await request<Envelope<Character[]>>('/api/characters');
   return response.data;
