@@ -6,6 +6,9 @@ on:
       - 'tests/e2e/character_knowledge_live.py'
       - 'tests/e2e/persona_style_live.py'
       - 'tests/e2e/test_persona_style_live.py'
+      - 'tests/e2e/memory_v2_live.py'
+      - 'tests/e2e/test_memory_v2_live.py'
+      - 'tests/e2e/test_voice_assertions.py'
       - 'docs/examples/persona-demo-profiles.json'
       - 'tests/e2e/test_character_knowledge_live.py'
       - 'tests/e2e/knowledge_assertions.py'
@@ -28,5 +31,5 @@ jobs:
       - name: Validate character harness without credentials or network
         working-directory: tests/e2e
         run: |
-          python3 -m py_compile character_knowledge_live.py test_character_knowledge_live.py persona_style_live.py test_persona_style_live.py
-          python3 -m unittest -v test_character_knowledge_live test_knowledge_assertions test_persona_style_live
+          python3 -m py_compile character_knowledge_live.py test_character_knowledge_live.py persona_style_live.py test_persona_style_live.py memory_v2_live.py test_memory_v2_live.py
+          python3 -m unittest -v test_character_knowledge_live test_knowledge_assertions test_persona_style_live test_memory_v2_live test_voice_assertions
