@@ -66,9 +66,14 @@ func (m *skillCallingModel) Stream(ctx context.Context, messages []*schema.Agent
 }
 
 func TestAgentLoadsPublishedSkillInTextAndVoice(t *testing.T) {
+	testCharacterModes(t, testAgentLoadsPublishedSkill)
+}
+
+func testAgentLoadsPublishedSkill(t *testing.T, structured bool) {
+	t.Helper()
 	for _, streaming := range []bool{false, true} {
 		active := domain.PublishedDeviceConfig{
-			Character: domain.Character{Name: "故事角色", Persona: "自然讲故事"},
+			Character: runtimeTestCharacter(domain.Character{Name: "故事角色", Persona: "自然讲故事"}, structured),
 			Skills:    []domain.Resource{{Kind: domain.ResourceSkill, Reference: storytellingSkillName, Enabled: true}},
 		}
 		m := &skillCallingModel{}

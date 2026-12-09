@@ -55,7 +55,7 @@ func TestRecentContextUsesCharacterWatermarksAndWholeExchanges(t *testing.T) {
 	if len(got) != 8 || got[0].Content != history[4].Content || got[7].Content != history[11].Content {
 		t.Fatalf("incorrect low watermark suffix: %d messages", len(got))
 	}
-	compiled, err := compileChatPrompt(context.Background(), ChatInput{History: history, Message: "继续"}, domain.PublishedDeviceConfig{}, "", false)
+	compiled, err := compileChatPrompt(context.Background(), ChatInput{History: history, Message: "继续"}, domain.PublishedDeviceConfig{}, "", false, promptBudget{})
 	if err != nil {
 		t.Fatal(err)
 	}

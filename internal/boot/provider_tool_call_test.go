@@ -24,17 +24,25 @@ const (
 	probeAssistantRole = "assistant"
 )
 
-type toolProbeConfig struct{}
+type toolProbeConfig struct{ structured bool }
 
-func (toolProbeConfig) Get(context.Context, int64) (domain.PublishedDeviceConfig, error) {
-	return domain.PublishedDeviceConfig{
+func (c toolProbeConfig) Get(ctx context.Context, id int64) (domain.PublishedDeviceConfig, error) {
+	active := domain.PublishedDeviceConfig{
 		Character: domain.Character{ID: 1, Name: "测试角色", Persona: "自然回答"},
 		Tools: []domain.Resource{{
 			Kind: domain.ResourceTool, Code: probeToolName, Description: "查询徽章编号",
 			Provider: domain.HTTPToolProvider, Reference: "badge", Enabled: true,
 			ToolConfig: `{"method":"GET","input_schema":{"type":"object","properties":{}}}`,
 		}},
-	}, nil
+	}
+	if c.structured {
+		structured, err := (structuredProbeConfig{}).Get(ctx, id)
+		if err != nil {
+			return domain.PublishedDeviceConfig{}, err
+		}
+		active.Character = structured.Character
+	}
+	return active, nil
 }
 
 type toolProbeRequest struct {
@@ -158,6 +166,12 @@ func assertProbeResult(t *testing.T, body toolProbeRequest) {
 }
 
 func TestNonThinkingStreamToolCalling(t *testing.T) {
+	t.Run("legacy", func(t *testing.T) { testNonThinkingStreamToolCalling(t, false) })
+	t.Run("structured", func(t *testing.T) { testNonThinkingStreamToolCalling(t, true) })
+}
+
+func testNonThinkingStreamToolCalling(t *testing.T, structured bool) {
+	t.Helper()
 	var modelCalls, toolCalls atomic.Int32
 	modelServer := httptest.NewServer(probeModelHandler(t, &modelCalls))
 	defer modelServer.Close()
@@ -174,7 +188,7 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 		probeLLMBaseURLEnv:               modelServer.URL,
 		providerconfig.EnvLLMExtraFields: responseReasoningOff,
 	}
-	chat := agentdemo.NewChatUsecase(toolProbeConfig{}, nil).
+	chat := agentdemo.NewChatUsecase(toolProbeConfig{structured: structured}, nil).
 		WithRuntimeResolver(func(ctx context.Context) (agentdemo.ChatRuntime, error) {
 			chatModel, extra, err := configuredChatModel(ctx, func(key string) string { return env[key] })
 			return agentdemo.ChatRuntime{

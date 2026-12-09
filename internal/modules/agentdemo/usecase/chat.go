@@ -136,7 +136,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if err != nil {
 		return "", scope, err
 	}
-	compiled, err := compileChatPrompt(ctx, in, active, recalled, knowledgeTool != nil)
+	compiled, err := u.compileRuntimePrompt(ctx, in, active, recalled, knowledgeTool != nil, tools)
 	if err != nil {
 		return "", scope, err
 	}

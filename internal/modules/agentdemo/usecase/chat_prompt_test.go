@@ -25,7 +25,7 @@ func TestStructuredPromptTraceExcludesContent(t *testing.T) {
 			},
 		},
 	}
-	result, err := compileChatPrompt(ctx, ChatInput{Message: "private-user-input"}, active, "private-memory", false)
+	result, err := compileChatPrompt(ctx, ChatInput{Message: "private-user-input"}, active, "private-memory", false, promptBudget{InputRunes: structuredPromptInputRunes})
 	if err != nil {
 		t.Fatal(err)
 	}
