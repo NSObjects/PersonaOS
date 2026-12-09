@@ -131,7 +131,7 @@ func TestContextualExampleKeywords(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, p) {
 		t.Fatalf("round trip: %v", err)
 	}
-	for _, words := range [][]string{{" "}, {"Win", " win "}, {strings.Repeat("字", 33)}, {"a","b","c","d","e","f","g","h","i"}} {
+	for _, words := range [][]string{{" "}, {"Win", " win "}, {strings.Repeat("字", 33)}, {"a", "b", "c", "d", "e", "f", "g", "h", "i"}} {
 		p.Examples[0].Keywords = words
 		if err := p.Validate(); !errors.Is(err, ErrInvalidCharacterProfile) {
 			t.Fatalf("invalid keywords accepted: %v", words)

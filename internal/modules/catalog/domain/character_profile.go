@@ -40,17 +40,17 @@ const (
 
 // CharacterProfile is an operator-authored definition, not device authorization.
 type CharacterProfile struct {
-	SchemaVersion int               `json:"schema_version"`
-	Identity      string            `json:"identity"`
-	Personality   string            `json:"personality,omitempty"`
-	Behavior      string            `json:"behavior,omitempty"`
-	SpeechStyle   string            `json:"speech_style,omitempty"`
-	Scenario      string            `json:"scenario,omitempty"`
-	Awareness     string            `json:"awareness,omitempty"`
-	Instructions  string            `json:"instructions,omitempty"`
-	Greetings     []string          `json:"greetings,omitempty"`
-	Examples      []DialogueExample `json:"examples,omitempty"`
-	ExampleSelection string          `json:"example_selection,omitempty"`
+	SchemaVersion    int               `json:"schema_version"`
+	Identity         string            `json:"identity"`
+	Personality      string            `json:"personality,omitempty"`
+	Behavior         string            `json:"behavior,omitempty"`
+	SpeechStyle      string            `json:"speech_style,omitempty"`
+	Scenario         string            `json:"scenario,omitempty"`
+	Awareness        string            `json:"awareness,omitempty"`
+	Instructions     string            `json:"instructions,omitempty"`
+	Greetings        []string          `json:"greetings,omitempty"`
+	Examples         []DialogueExample `json:"examples,omitempty"`
+	ExampleSelection string            `json:"example_selection,omitempty"`
 }
 
 // DialogueExample is an illustrative exchange, never actual conversation history.
