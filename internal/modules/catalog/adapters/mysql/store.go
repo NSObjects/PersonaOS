@@ -47,8 +47,16 @@ type characterModel struct {
 
 func (characterModel) TableName() string { return "characters" }
 func (m characterModel) domain() (domain.Character, error) {
-	c := domain.Character{ID: m.ID, Code: m.Code, Name: m.Name, Persona: m.Persona, Description: m.Description,
-		Revision: m.Revision, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
+	c := domain.Character{
+		ID:          m.ID,
+		Code:        m.Code,
+		Name:        m.Name,
+		Persona:     m.Persona,
+		Description: m.Description,
+		Revision:    m.Revision,
+		CreatedAt:   m.CreatedAt,
+		UpdatedAt:   m.UpdatedAt,
+	}
 	if m.Profile != nil {
 		profile, err := decodeStoredProfile(*m.Profile)
 		if err != nil {
@@ -76,8 +84,16 @@ func modelCharacter(c domain.Character) (characterModel, error) {
 	if err != nil {
 		return characterModel{}, apperr.WrapBadRequest(err, "invalid character")
 	}
-	row := characterModel{ID: c.ID, Code: c.Code, Name: c.Name, Persona: c.Persona, Description: c.Description,
-		Revision: c.Revision, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+	row := characterModel{
+		ID:          c.ID,
+		Code:        c.Code,
+		Name:        c.Name,
+		Persona:     c.Persona,
+		Description: c.Description,
+		Revision:    c.Revision,
+		CreatedAt:   c.CreatedAt,
+		UpdatedAt:   c.UpdatedAt,
+	}
 	if c.Profile != nil {
 		raw, err := json.Marshal(c.Profile)
 		if err != nil {
