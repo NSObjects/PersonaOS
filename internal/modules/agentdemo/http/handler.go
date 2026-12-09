@@ -33,6 +33,7 @@ func Register(group *echo.Group, h *Handler) {
 	group.GET("/demo/status", h.withVoice(func(next *Handler, c *echo.Context) error { return next.RuntimeStatus(c) }))
 	group.GET("/demo/memory/:id", h.InspectMemory)
 	group.GET("/demo/memory/:id/entries", h.ListMemoryEntries)
+	group.POST("/demo/memory/:id/entries/:entry_id/delete", h.DeleteMemoryEntry)
 	group.DELETE("/demo/memory/:id/:key", h.DeleteMemoryFact)
 }
 

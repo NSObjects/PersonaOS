@@ -23,3 +23,9 @@ MySQL 通过参数绑定 LOCATE 对 content 查询任一词命中，按 updated_
 GET /api/demo/memory/:id/entries?after_id=0（固定每页 16 条，读取 17 条判定后续页）；新增受管路由，既有角色需授予路由权限。owner 从认证上下文、character 从已发布设备配置取得，拒绝无效游标，查询始终按 scope 和 ID。只返回条目管理所需字段（ID/revision/cursor 使用十进制字符串以保留 JS 64-bit 精度），含来源时间和原文引文，不返回 owner、character 或原始消息主键。Web 现有长期记忆弹窗内独立分页；读取失败不妨碍原有全量清除；清除或刷新会卸载旧页面、取消请求及重置游标。无对话路径 IO、模型调用或数据库迁移。
 
 C2b 单条修改/删除不能只删 entry：当前 core 是非结构化摘要，可能保留同一事实或其改写，旧 pending/in-flight 整理也可能复活事实；不能把清除其他无关 core 内容隐含在单条删除操作中。下一阶段需明确摘要来源和失效/重建契约，并处理待整理队列、旧会话上下文、版本屏障和多实例边界；在此之前仅提供查看和既有全量清除，不宣称单条遗忘完成。
+
+## 阶段 C2b1：复核式单条删除（显式管理操作）
+
+当前 core 的 Stable/Dynamic 为自由文本，无法可靠反向映射到单个 entry。没有证明来源完整性之前，不自动做字符串删除或模型重写、不隐式清空无关摘要。本阶段提供用户明确复核后的事务删除，而非自动精确遗忘。后续若需要自动删除，可演进为 entry ID/revision 引用的可重建 core 投影；旧自由文本须显式迁移或人工复核，不回放历史归档。
+
+GET /api/demo/memory/:id 返回权威 core 内容和 core_version（十进制字符串；仅支持版本化存储时返回），不是交互热路径缓存。POST /api/demo/memory/:id/entries/:entry_id/delete，JSON 包含 entry_revision、core_version（十进制字符串），明确提供复核后的 stable 和 dynamic（可为空，不可缺失），reviewed=true、discard_pending=true。服务端认证 owner、解析已发布 character，校验长度、旧隐私规则及版本。操作前本地 reservation 拒绝排队写入，成功后使旧 turn lease 和缓存失效。MySQL 锁定 core scope，校验 core version 与目标 entry revision，删除目标条目、替换明确复核后的 core、递增 core version、清除 claim_sources 及该 scope 现有待整理队列（明确授权，避免旧批次复活），同一事务提交。未选中的 entries 不删除。旧 claimed 发布因版本冲突失败；失败/冲突不更改任何记忆。已发送给模型的内容、现有短期会话、原始归档不删除；新对话可以形成新记忆；人工复核仍可能遗漏语义相同的事实或其他重复条目。单进程本地屏障，不承诺跨进程实时缓存一致性。此 PR 先提供后端契约和测试，UI 复核流程另行接入后才对普通用户展示删除操作。
