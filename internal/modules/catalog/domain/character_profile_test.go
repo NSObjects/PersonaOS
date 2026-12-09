@@ -76,7 +76,7 @@ func TestCharacterProfileRejectsInvalidExamples(t *testing.T) {
 		{"long scenario", func(p *CharacterProfile) { p.Scenario = strings.Repeat("a", MaxCharacterScenarioRunes+1) }},
 		{"blank greeting", func(p *CharacterProfile) { p.Greetings[0] = " " }},
 		{"duplicate example", func(p *CharacterProfile) { p.Examples = append(p.Examples, p.Examples[0]) }},
-		{"incomplete dialogue", func(p *CharacterProfile) { p.Examples[0].Messages = p.Examples[0].Messages[:1] }},
+		{"incomplete dialog", func(p *CharacterProfile) { p.Examples[0].Messages = p.Examples[0].Messages[:1] }},
 		{"invalid role", func(p *CharacterProfile) { p.Examples[0].Messages[0].Role = "system" }},
 		{"invalid order", func(p *CharacterProfile) { p.Examples[0].Messages[0].Role = exampleRoleAssistant }},
 		{"empty message", func(p *CharacterProfile) { p.Examples[0].Messages[0].Content = "" }},
