@@ -48,7 +48,7 @@ func readExpressionHello(t *testing.T, conn *websocket.Conn) string {
 		t.Fatal(err)
 	}
 	hello := xiaozhi.Hello{
-		Type: "hello", Version: xiaozhi.Version, Transport: xiaozhi.Transport,
+		Type: testHelloType, Version: xiaozhi.Version, Transport: xiaozhi.Transport,
 		Audio:       xiaozhi.AudioParams{Format: xiaozhi.Encoding, SampleRate: xiaozhi.InputRate, Channels: 1, FrameDuration: xiaozhi.FrameDuration},
 		Expressions: []string{expressionHappy},
 	}
