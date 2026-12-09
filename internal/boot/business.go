@@ -432,7 +432,8 @@ func newAgentDemoVoiceUsecase(i do.Injector) (*agentdemousecase.VoiceUsecase, er
 	}
 	return agentdemousecase.NewVoiceUsecase(config, nil, nil, voiceconfig.ASRInputFormat()).
 		WithVoiceResources(resources).
-		WithRuntimeResolver(runtime.resolve), nil
+		WithRuntimeResolver(runtime.resolve).
+		WithWarmupRuntimeResolver(runtime.tryWarmup), nil
 }
 
 func newAgentDemoVoiceHandler(i do.Injector) (*agentdemohttp.VoiceHandler, error) {

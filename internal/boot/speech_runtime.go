@@ -110,12 +110,30 @@ func (r *speechClientRuntime) resolve(ctx context.Context) (agentdemo.VoiceRunti
 		r.generations[r.current] = struct{}{}
 		r.retire(previous)
 	}
+	return r.pinCurrent(), nil
+}
+
+// tryWarmup only borrows an existing generation. The optional optimization
+// never reads provider settings, rotates clients or waits for a busy runtime.
+func (r *speechClientRuntime) tryWarmup() (agentdemo.VoiceRuntime, bool) {
+	if !r.mu.TryLock() {
+		return agentdemo.VoiceRuntime{}, false
+	}
+	defer r.mu.Unlock()
+	if r.closed || r.current == nil {
+		return agentdemo.VoiceRuntime{}, false
+	}
+	return r.pinCurrent(), true
+}
+
+// pinCurrent requires the runtime lock and a non-nil current generation.
+func (r *speechClientRuntime) pinCurrent() agentdemo.VoiceRuntime {
 	generation := r.current
 	generation.refs++
 	return agentdemo.VoiceRuntime{
 		Recognizer: generation.recognizer, ASRError: generation.asrErr, Factory: generation.synth, Format: generation.format,
 		Release: sync.OnceFunc(func() { r.release(generation) }),
-	}, nil
+	}
 }
 
 func (r *speechClientRuntime) release(generation *speechClients) {

@@ -256,3 +256,67 @@ func TestSpeechRuntimeRetainsInvalidASRConfiguration(t *testing.T) {
 		t.Fatal("invalid ASR disabled independent TTS")
 	}
 }
+
+func TestSpeechWarmupBorrowsWithoutRefreshing(t *testing.T) {
+	runtime, config := testSpeechRuntime(t)
+	var loads int
+	load := runtime.load
+	runtime.load = func(ctx context.Context) (func(string) string, error) {
+		loads++
+		return load(ctx)
+	}
+	if _, ok := runtime.tryWarmup(); ok || loads != 0 {
+		t.Fatal("cold warmup loaded provider settings")
+	}
+	first := pinSpeechRuntime(t, runtime)
+	oldClient := speechTestTTS(t, first, poolTestAliyun)
+	oldPool := speechTestTTSPool(t, oldClient)
+	lease, ok := runtime.tryWarmup()
+	if !ok {
+		t.Fatal("initialized generation was not available")
+	}
+	defer lease.Release()
+	if loads != 1 || speechTestTTS(t, lease, poolTestAliyun) != oldClient {
+		t.Fatal("warmup recreated or refreshed clients")
+	}
+	first.Release()
+	config[poolTestAPIKey] = "warmup-rotation-key"
+	newSnapshot := pinSpeechRuntime(t, runtime)
+	if loads != 2 || speechTestTTS(t, newSnapshot, poolTestAliyun) == oldClient || !oldPool.Capabilities().Pool.Enabled {
+		t.Fatal("rotation did not preserve the borrowed generation")
+	}
+	lease.Release()
+	if oldPool.Capabilities().Pool.Enabled {
+		t.Fatal("borrowed generation was not retired after release")
+	}
+}
+
+func TestSpeechWarmupSkipsBusyOrClosedRuntime(t *testing.T) {
+	runtime, _ := testSpeechRuntime(t)
+	_ = pinSpeechRuntime(t, runtime)
+	runtime.mu.Lock()
+	result := make(chan bool, 1)
+	go func() {
+		lease, ok := runtime.tryWarmup()
+		if ok {
+			lease.Release()
+		}
+		result <- ok
+	}()
+	select {
+	case ok := <-result:
+		runtime.mu.Unlock()
+		if ok {
+			t.Fatal("busy runtime allowed warmup")
+		}
+	case <-time.After(time.Second):
+		runtime.mu.Unlock()
+		t.Fatal("warmup waited for the runtime lock")
+	}
+	if err := runtime.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := runtime.tryWarmup(); ok {
+		t.Fatal("closed runtime allowed warmup")
+	}
+}

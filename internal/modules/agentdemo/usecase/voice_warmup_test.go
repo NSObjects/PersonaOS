@@ -77,12 +77,17 @@ func TestTTSWarmupCancellationReleasesSnapshot(t *testing.T) {
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
 		Voice: &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
-	voice := NewVoiceUsecase(config, nil, nil, audio.Format{}).WithRuntimeResolver(func(context.Context) (VoiceRuntime, error) {
-		return VoiceRuntime{
-			Factory: func(string) (tts.Client, error) { return client, nil },
-			Release: func() { close(released) },
-		}, nil
-	})
+	voice := NewVoiceUsecase(config, nil, nil, audio.Format{}).
+		WithRuntimeResolver(func(context.Context) (VoiceRuntime, error) {
+			t.Error("warmup triggered configuration refresh")
+			return VoiceRuntime{}, errors.New("unexpected refresh")
+		}).
+		WithWarmupRuntimeResolver(func() (VoiceRuntime, bool) {
+			return VoiceRuntime{
+				Factory: func(string) (tts.Client, error) { return client, nil },
+				Release: func() { close(released) },
+			}, true
+		})
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	stop := voice.StartTTSWarmup(ctx, 7)
@@ -142,5 +147,26 @@ func TestTTSWarmupFailureDoesNotGateSpeech(t *testing.T) {
 	})
 	if err != nil || out.Reply != sessionTestReply {
 		t.Fatalf("warmup affected reply: %+v %v", out, err)
+	}
+}
+
+func TestWarmupNeverFallsBackToDynamicRefresh(t *testing.T) {
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		Voice: &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	voice := NewVoiceUsecase(config, nil, nil, audio.Format{}).
+		WithRuntimeResolver(func(context.Context) (VoiceRuntime, error) {
+			t.Error("warmup called the main runtime resolver")
+			return VoiceRuntime{}, errors.New("unexpected refresh")
+		})
+	voice.warmTTS(t.Context(), 7)
+	var attempts int
+	voice.WithWarmupRuntimeResolver(func() (VoiceRuntime, bool) {
+		attempts++
+		return VoiceRuntime{}, false
+	})
+	voice.warmTTS(t.Context(), 7)
+	if attempts != 1 {
+		t.Fatalf("warmup tried to acquire %d leases", attempts)
 	}
 }
