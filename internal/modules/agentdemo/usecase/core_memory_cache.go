@@ -22,6 +22,10 @@ type CoreMemoryStore interface {
 	memory.EntryCandidateReader
 }
 
+type coreReadFence struct {
+	readers int
+}
+
 type coreCacheEntry struct {
 	value     memory.CoreMemory
 	expiresAt time.Time
@@ -32,14 +36,14 @@ type coreCacheEntry struct {
 type CachedMemoryStore struct {
 	CoreMemoryStore
 
-	mu         sync.Mutex
-	entries    map[memory.Scope]coreCacheEntry
-	generation uint64
+	mu      sync.Mutex
+	entries map[memory.Scope]coreCacheEntry
+	reads   map[memory.Scope]*coreReadFence
 }
 
 // NewCachedMemoryStore requires one shared instance per application.
 func NewCachedMemoryStore(store CoreMemoryStore) *CachedMemoryStore {
-	return &CachedMemoryStore{CoreMemoryStore: store, entries: make(map[memory.Scope]coreCacheEntry)}
+	return &CachedMemoryStore{CoreMemoryStore: store, entries: make(map[memory.Scope]coreCacheEntry), reads: make(map[memory.Scope]*coreReadFence)}
 }
 
 // ReadCore caches even empty summaries but never caches a failed read.
@@ -51,20 +55,34 @@ func (s *CachedMemoryStore) ReadCore(ctx context.Context, scope memory.Scope) (m
 		s.mu.Unlock()
 		return entry.value, nil
 	}
-	generation := s.generation
+	fence := s.reads[scope]
+	if fence == nil {
+		fence = &coreReadFence{}
+		s.reads[scope] = fence
+	}
+	fence.readers++
 	s.mu.Unlock()
 
 	value, err := s.CoreMemoryStore.ReadCore(ctx, scope)
+	return s.finishRead(scope, fence, value, now, err)
+}
+
+// An overlapping successful mutation invalidates both the cache fill and
+// the returned value. Skip recall rather than retry an obsolete read.
+func (s *CachedMemoryStore) finishRead(scope memory.Scope, fence *coreReadFence, value memory.CoreMemory, now time.Time, err error) (memory.CoreMemory, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reads[scope] != fence {
+		return memory.CoreMemory{}, err
+	}
+	fence.readers--
+	if fence.readers == 0 {
+		delete(s.reads, scope)
+	}
 	if err != nil {
 		return memory.CoreMemory{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// A read that overlaps publication or deletion must not refill the cache
-	// with its pre-invalidation snapshot.
-	if generation == s.generation {
-		s.putLocked(scope, value, now)
-	}
+	s.putLocked(scope, value, now)
 	return value, nil
 }
 
@@ -88,7 +106,7 @@ func (s *CachedMemoryStore) putLocked(scope memory.Scope, value memory.CoreMemor
 func (s *CachedMemoryStore) Invalidate(scope memory.Scope) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.generation++
+	delete(s.reads, scope)
 	delete(s.entries, scope)
 }
 
