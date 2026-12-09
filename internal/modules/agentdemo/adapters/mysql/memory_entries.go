@@ -56,7 +56,7 @@ func (s *Store) PublishMemoryEntries(ctx context.Context, scope memory.Scope, ve
 			return err
 		}
 		err = tx.Model(&state).Updates(map[string]any{
-			"stable": next.Stable, coreDynamicColumn: next.Dynamic, coreVersionColumn: version + 1, coreClaimSourcesColumn: "",
+			coreStableColumn: next.Stable, coreDynamicColumn: next.Dynamic, coreVersionColumn: version + 1, coreClaimSourcesColumn: "",
 		}).Error
 		if err != nil {
 			return apperr.WrapDatabase(err, "publish core and entries")

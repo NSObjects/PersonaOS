@@ -22,7 +22,7 @@ func (s *Store) ClearMemory(ctx context.Context, scope memory.Scope) error {
 			return err
 		}
 		if err := tx.Model(&state).Updates(map[string]any{
-			"stable": "", coreDynamicColumn: "", coreVersionColumn: state.Version + 1, coreClaimSourcesColumn: "",
+			coreStableColumn: "", coreDynamicColumn: "", coreVersionColumn: state.Version + 1, coreClaimSourcesColumn: "",
 		}).Error; err != nil {
 			return err
 		}
