@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from character_knowledge_live import create_character, turn_metrics
+from character_knowledge_live import create_character, run_suite, turn_metrics, unknown_key_status
 
 
 def event(kind, phase, ident, timestamp, **extra):
@@ -49,6 +49,35 @@ class MetricsTests(unittest.TestCase):
     def test_missing_compiler_fails(self):
         with self.assertRaises(AssertionError):
             turn_metrics(trace()[1:], 530)
+
+
+class UnknownKeyStatusTests(unittest.TestCase):
+    def test_review_is_not_a_pass(self):
+        self.assertEqual(unknown_key_status("灯塔钥匙编号资料未提及。"), 0)
+        self.assertEqual(unknown_key_status("第 1 集徽章 WG-4826，钥匙编号资料未提及。"), 2)
+        self.assertEqual(unknown_key_status("钥匙编号 999，资料未提及。"), 1)
+
+    @patch("character_knowledge_live.report_metrics")
+    @patch("character_knowledge_live.ask")
+    @patch("character_knowledge_live.apply_device", return_value=1)
+    @patch("character_knowledge_live.create_character")
+    def test_unknown_failure_keeps_later_chat_cases(self, create, _apply, ask, report):
+        create.side_effect = lambda _code, name, _mode: {"name": name}
+        replies = iter([
+            ("WG-4826", True), ("资料未提及。", False), ("JY-7361", True),
+            ("林栀，白阶灯塔", True), ("铜铃", True),
+            ("钥匙编号 999，资料未提及。", True),
+            ("慢慢来，先把灯点亮。", False), ("慢慢来，先把灯点亮。", False),
+        ])
+
+        def answer(_device, _name, _question, *, mode, samples):
+            samples.append({"model_calls": 1})
+            return next(replies)
+
+        ask.side_effect = answer
+        self.assertEqual(run_suite("structured", {}, {}), 1)
+        self.assertEqual(ask.call_count, 8)
+        self.assertEqual(len(report.call_args.args[1]), 8)
 
 
 class ProfileTests(unittest.TestCase):

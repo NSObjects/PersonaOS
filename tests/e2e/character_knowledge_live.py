@@ -154,6 +154,15 @@ def assert_source(knowledge):
     ), preview
 
 
+def unknown_key_status(reply):
+    """Collect a semantic failure without retrying or skipping independent cases."""
+    try:
+        return 0 if assess_unknown_key(reply) else 2
+    except AssertionError as exc:
+        print(f"FAIL: unknown key response: {exc}", flush=True)
+        return 1
+
+
 def run_suite(mode, lore, other_lore):
     prefix = f"lore_{mode}"
     samples = []
@@ -179,16 +188,16 @@ def run_suite(mode, lore, other_lore):
     assert searched and "铜铃" in reply, reply
     reply, searched = ask_case(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
     assert searched, reply
-    strict_unknown = assess_unknown_key(reply)
-    if not strict_unknown:
-        print("REVIEW REQUIRED: unknown key response contains the known badge identifier", flush=True)
+    unknown_status = unknown_key_status(reply)
+    if unknown_status:
+        print(f"{mode}: unknown key status={unknown_status} (1=failed, 2=review)", flush=True)
     for device_id in (persona_only, grounded):
         reply, searched = ask_case(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
         assert samples[-1]["model_calls"] == 1, "ordinary chat must use one model invocation"
 
     report_metrics(mode, samples)
-    return strict_unknown
+    return unknown_status
 
 
 def main():
@@ -206,7 +215,10 @@ def main():
     assert_source(lore)
     modes = ("legacy", "structured") if args.profile_mode == "compare" else (args.profile_mode,)
     outcomes = [run_suite(mode, lore, other_lore) for mode in modes]
-    if not all(outcomes):
+    if 1 in outcomes:
+        print("FAIL: unknown fact grounding; remaining character checks passed", flush=True)
+        raise SystemExit(1)
+    if 2 in outcomes:
         print("REVIEW REQUIRED: unknown fact grounding/concision; remaining character checks passed", flush=True)
         raise SystemExit(2)
     print("PASS: source traceability, character persona, episode facts, unknown facts and corpus isolation", flush=True)

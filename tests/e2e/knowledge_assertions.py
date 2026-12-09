@@ -21,5 +21,10 @@ def assess_unknown_key(reply):
     """
     assert MISSING.search(reply) and "钥匙" in reply, reply
     remaining = reply.replace(MIST_BADGE, "")
+    # The known badge is documented in episode 1. An explicit citation of
+    # that episode is not a fabricated key number, but still needs review.
+    # Do not exempt arbitrary digits, scene numbers, or other episodes.
+    if MIST_BADGE in reply:
+        remaining = re.sub(r"第\s*[1一]\s*集", "", remaining)
     assert not NUMBER.search(remaining), reply
     return MIST_BADGE not in reply
