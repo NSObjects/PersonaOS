@@ -48,7 +48,7 @@ func TestBrowserVoiceSocketCompletesAndReusesSession(t *testing.T) {
 			inputs <- in
 			err := emit(audio.Chunk{Format: audio.Format{Encoding: audio.EncodingOpus, Channels: 1}, Data: []byte(socketTestOggMagic)})
 			return usecase.ChatOutput{Reply: fullVoiceReply}, err
-		})
+		}, nil)
 	}))
 	defer server.Close()
 	for index := range 2 {

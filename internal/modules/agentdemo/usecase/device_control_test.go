@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -221,5 +222,46 @@ func testVoiceWithoutControls(t *testing.T, device bool) {
 	})
 	if err != nil || out.Reply != streamTestMessage || spoken.String() != streamTestMessage || out.DeviceControls != 0 {
 		t.Fatalf("device=%t out=%+v spoken=%q err=%v", device, out, spoken.String(), err)
+	}
+}
+
+func TestCombinedCharacterControlsPreserveSpeechAndDispatchOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	expressionRef := string(control.Expression) + ":" + expressiveHappyCode
+	var submitted []string
+	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+		return DeviceSkillPlan{
+			MaxControls: 2,
+			Skills: []DeviceSkill{
+				{Reference: runtimeGestureRef, Name: runtimeWaveName},
+				{Reference: expressionRef, Name: expressiveHappyCode},
+			},
+			Dispatch: func(ref string) error {
+				submitted = append(submitted, ref)
+				return nil
+			},
+		}
+	})
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		DeviceType: domain.DeviceType{ID: 7},
+		Character:  domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice:      &domain.Resource{Provider: expressiveTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	raw := control.FormatMarker(control.Event{Kind: control.Action, Value: runtimeWaveCode}) +
+		control.FormatMarker(control.Event{Kind: control.Expression, Value: expressiveHappyCode}) +
+		control.FormatMarker(control.Event{Kind: control.Sound, Value: expressiveLaughsCode}) +
+		control.FormatMarker(control.Event{Kind: control.Voice, Value: expressiveHappyCode}) + streamTestMessage
+	client := &expressiveStubClient{duplexClientStub: duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}}, inline: true}
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) { return client, nil }, audio.Format{})
+	var spoken strings.Builder
+	out, err := voice.DeviceReplyRuntime(NewChatUsecase(config, &deviceControlTestModel{raw: raw}))(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
+		spoken.Write(chunk.Data)
+		return nil
+	})
+	if err != nil || out.Reply != streamTestMessage || out.DeviceControls != 2 ||
+		spoken.String() != "[laughs][happy]"+streamTestMessage ||
+		!slices.Equal(submitted, []string{runtimeGestureRef, expressionRef}) {
+		t.Fatalf("out=%+v spoken=%q controls=%v err=%v", out, spoken.String(), submitted, err)
 	}
 }

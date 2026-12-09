@@ -28,6 +28,7 @@ type SocketHandler struct {
 	checkConfig  func(context.Context, int64) error
 	recognize    deviceRecognizer
 	reply        deviceReply
+	warmup       func(context.Context, int64) func()
 	connections  connectionRegistry
 	traces       deviceTraceStore
 }
@@ -46,6 +47,12 @@ func (h *SocketHandler) WithRecognition(recognize deviceRecognizer) *SocketHandl
 // WithReply connects the shared streaming Agent and TTS runtime.
 func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
 	h.reply = reply
+	return h
+}
+
+// WithTTSWarmup connects optional, capability-gated speech preparation.
+func (h *SocketHandler) WithTTSWarmup(warmup func(context.Context, int64) func()) *SocketHandler {
+	h.warmup = warmup
 	return h
 }
 
@@ -130,7 +137,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	}
 	session := deviceCaptureSession{
 		conn: conn, sessionID: sessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
-		recognize: h.recognize, reply: h.reply, traces: &h.traces,
+		recognize: h.recognize, reply: h.reply, warmup: h.warmup, traces: &h.traces,
 		conversation: agent.NewDeviceConversation(sessionID, device.DeviceTypeID),
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)

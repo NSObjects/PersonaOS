@@ -30,12 +30,12 @@ type liveControlCase struct {
 }
 
 type liveControlResult struct {
-	out       ChatOutput
-	sent      []string
-	spoken    string
-	first     time.Duration
-	total     time.Duration
-	err       error
+	out    ChatOutput
+	sent   []string
+	spoken string
+	first  time.Duration
+	total  time.Duration
+	err    error
 }
 
 // TestLiveDeviceControlSelection exercises the actual ADK and control

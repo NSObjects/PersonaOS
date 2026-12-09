@@ -245,7 +245,9 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			return
 		}
 	}
-	var firstSpeech, final, echo sync.Once
+	var firstSpeech, final, echo, warmup sync.Once
+	stopWarmup := func() {}
+	defer func() { stopWarmup() }()
 	result, err := s.recognize(ctx, current.input.sendPages, agent.RecognitionSignals{
 		Accept: func(text string) bool {
 			runes, overlap := s.realtime.playbackTextOverlap(text)
@@ -254,6 +256,11 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 				// a real interjection. Interrupt now that text has ruled out
 				// the speaker echo that tripped VAD.
 				firstSpeech.Do(func() { s.interruptRealtimeReply(current, runes, overlap) })
+				warmup.Do(func() {
+					if s.warmup != nil {
+						stopWarmup = s.warmup(ctx, s.deviceTypeID)
+					}
+				})
 				return true
 			}
 			echo.Do(func() {
