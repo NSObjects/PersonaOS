@@ -15,6 +15,7 @@ import (
 
 const (
 	testCharacterName = "角色"
+	testToolPersona   = "自然回答"
 )
 
 func TestResolveDemoToolsOnlyExposesEnabledRegisteredResources(t *testing.T) {
@@ -79,7 +80,7 @@ func testAgentExecutesPublishedTool(t *testing.T, structured bool) {
 	t.Helper()
 	for _, streaming := range []bool{false, true} {
 		active := domain.PublishedDeviceConfig{
-			Character: runtimeTestCharacter(domain.Character{Name: testCharacterName, Persona: "自然回答"}, structured),
+			Character: runtimeTestCharacter(domain.Character{Name: testCharacterName, Persona: testToolPersona}, structured),
 			Tools:     []domain.Resource{{Kind: domain.ResourceTool, Reference: currentTimeToolName, Enabled: true}},
 		}
 		chatModel := &toolCallingModel{}

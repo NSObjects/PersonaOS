@@ -129,7 +129,7 @@ func TestAgentExecutesHTTPToolThroughEino(t *testing.T) {
 	}))
 	defer server.Close()
 	active := domain.PublishedDeviceConfig{
-		Character: domain.Character{Name: testCharacterName, Persona: "自然回答"},
+		Character: domain.Character{Name: testCharacterName, Persona: testToolPersona},
 		Tools: []domain.Resource{{
 			Kind: domain.ResourceTool, Code: httpFixtureToolName, Provider: domain.HTTPToolProvider,
 			Reference: httpFixtureEndpoint, Description: httpFixtureDescription, ToolConfig: httpFixtureConfig, Enabled: true,
@@ -247,7 +247,7 @@ func TestAgentRecoversHTTPToolFailureThroughEino(t *testing.T) {
 	}))
 	defer server.Close()
 	active := domain.PublishedDeviceConfig{
-		Character: domain.Character{Name: testCharacterName, Persona: "自然回答"},
+		Character: domain.Character{Name: testCharacterName, Persona: testToolPersona},
 		Tools: []domain.Resource{{
 			Kind: domain.ResourceTool, Code: httpFixtureToolName, Provider: domain.HTTPToolProvider,
 			Reference: httpFixtureEndpoint, Description: httpFixtureDescription, ToolConfig: httpFixtureConfig, Enabled: true,

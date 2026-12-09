@@ -57,7 +57,7 @@ func estimateToolBytes(ctx context.Context, tools []tool.BaseTool) (int, error) 
 		}
 		total += len(info.Name) + len(info.Desc) + toolSchemaFramingReserve
 		if info.ParamsOneOf != nil {
-			parameters, err := info.ParamsOneOf.ToJSONSchema()
+			parameters, err := info.ToJSONSchema()
 			if err != nil {
 				return 0, fmt.Errorf("estimate tool parameter schema: %w", err)
 			}
