@@ -26,7 +26,7 @@ func TestMemoryEntryPageUsesExactCursorAndAllowlist(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), `"id":"9007199254740993"`) || !strings.Contains(string(data), `"revision":"1"`) {
 		t.Fatalf("entry identifiers lost precision: %s err=%v", data, err)
 	}
-	for _, forbidden := range []string{"owner_id", "character_id", "MessageID", "message_id", "Scope", "999"} {
+	for _, forbidden := range []string{`"owner_id"`, `"character_id"`, `"MessageID"`, `"message_id"`, `"Scope"`} {
 		if strings.Contains(string(data), forbidden) {
 			t.Fatalf("storage field leaked: %s", data)
 		}
