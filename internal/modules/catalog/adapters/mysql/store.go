@@ -2,6 +2,7 @@
 package mysql
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,13 +50,25 @@ func (m characterModel) domain() (domain.Character, error) {
 	c := domain.Character{ID: m.ID, Code: m.Code, Name: m.Name, Persona: m.Persona, Description: m.Description,
 		Revision: m.Revision, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
 	if m.Profile != nil {
-		profile, err := domain.ParseCharacterProfile(*m.Profile)
+		profile, err := decodeStoredProfile(*m.Profile)
 		if err != nil {
 			return domain.Character{}, apperr.WrapDatabase(err, "decode character profile")
 		}
 		c.Profile = &profile
 	}
 	return c, nil
+}
+
+// MySQL JSON may add whitespace when returning a canonical representation.
+func decodeStoredProfile(raw string) (domain.CharacterProfile, error) {
+	if len(raw) > 2*domain.MaxCharacterProfileBytes {
+		return domain.CharacterProfile{}, domain.ErrInvalidCharacterProfile
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(raw)); err != nil {
+		return domain.CharacterProfile{}, err
+	}
+	return domain.ParseCharacterProfile(compact.String())
 }
 
 func modelCharacter(c domain.Character) (characterModel, error) {
