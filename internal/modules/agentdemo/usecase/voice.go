@@ -33,14 +33,15 @@ type VoiceSynthFactory func(provider string) (tts.Client, error)
 // VoiceUsecase is a thin adapter around the existing go-speech SDK.
 // It does not contain VAD, audio transcoding, Agent logic, or device playback.
 type VoiceUsecase struct {
-	configs      ConfigReader
-	recognizer   asr.StreamRecognizer
-	asrErr       error
-	newSynth     VoiceSynthFactory
-	asrFormat    audio.Format
-	resources    VoiceResourceReader
-	previewSlots chan struct{}
-	runtime      VoiceRuntimeResolver
+	configs       ConfigReader
+	recognizer    asr.StreamRecognizer
+	asrErr        error
+	newSynth      VoiceSynthFactory
+	asrFormat     audio.Format
+	resources     VoiceResourceReader
+	previewSlots  chan struct{}
+	runtime       VoiceRuntimeResolver
+	warmupRuntime WarmupRuntimeResolver
 }
 
 // NewVoiceUsecase reuses the confirmed device configuration reader.
@@ -326,6 +327,17 @@ type VoiceRuntime struct {
 // VoiceRuntimeResolver acquires one request-scoped configuration.
 type VoiceRuntimeResolver func(context.Context) (VoiceRuntime, error)
 
+// WarmupRuntimeResolver optionally borrows an initialized generation without
+// configuration I/O or waiting for a busy refresh. Release owns the lease.
+type WarmupRuntimeResolver func() (VoiceRuntime, bool)
+
+// WithWarmupRuntimeResolver installs the best-effort, nonblocking acquisition
+// used only by TTS warmup. Dynamic runtimes without it skip warmup.
+func (u *VoiceUsecase) WithWarmupRuntimeResolver(resolve WarmupRuntimeResolver) *VoiceUsecase {
+	u.warmupRuntime = resolve
+	return u
+}
+
 // WithRuntimeResolver installs the request-scoped speech configuration loader.
 func (u *VoiceUsecase) WithRuntimeResolver(resolve VoiceRuntimeResolver) *VoiceUsecase {
 	u.runtime = resolve
@@ -347,6 +359,7 @@ func (u *VoiceUsecase) Snapshot(ctx context.Context) (*VoiceUsecase, func(), err
 	next.recognizer, next.newSynth, next.asrFormat = runtime.Recognizer, runtime.Factory, runtime.Format
 	next.asrErr = runtime.ASRError
 	next.runtime = nil
+	next.warmupRuntime = nil
 	if runtime.Release == nil {
 		runtime.Release = noop
 	}

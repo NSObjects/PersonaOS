@@ -37,19 +37,18 @@ func (u *VoiceUsecase) StartTTSWarmup(ctx context.Context, deviceTypeID int64) f
 }
 
 func (u *VoiceUsecase) warmTTS(ctx context.Context, deviceTypeID int64) {
-	snapshot, release, err := u.Snapshot(ctx)
-	if err != nil {
-		return
-	}
-	defer release()
-	if snapshot.newSynth == nil {
-		return
-	}
-	active, err := snapshot.configs.Get(ctx, deviceTypeID)
+	// Read device configuration before borrowing a generation so it is not
+	// pinned while waiting on the catalog. Never trigger a provider refresh.
+	active, err := u.configs.Get(ctx, deviceTypeID)
 	if err != nil || active.Voice == nil || !active.Voice.Enabled || ctx.Err() != nil {
 		return
 	}
-	client, err := snapshot.newSynth(active.Voice.Provider)
+	factory, release := u.warmupFactory()
+	defer release()
+	if factory == nil || ctx.Err() != nil {
+		return
+	}
+	client, err := factory(active.Voice.Provider)
 	if err != nil {
 		return
 	}
@@ -65,6 +64,26 @@ func (u *VoiceUsecase) warmTTS(ctx context.Context, deviceTypeID int64) {
 		return
 	}
 	log.Debug().Str("provider", active.Voice.Provider).Dur("elapsed", time.Since(start)).Msg("TTS warmup completed")
+}
+
+// warmupFactory uses the static or already-pinned factory directly. A dynamic
+// runtime must opt in to a separate nonblocking lease; Snapshot is not a fallback.
+func (u *VoiceUsecase) warmupFactory() (VoiceSynthFactory, func()) {
+	noop := func() {}
+	if u.runtime == nil {
+		return u.newSynth, noop
+	}
+	if u.warmupRuntime == nil {
+		return nil, noop
+	}
+	runtime, ok := u.warmupRuntime()
+	if !ok {
+		return nil, noop
+	}
+	if runtime.Release == nil {
+		runtime.Release = noop
+	}
+	return runtime.Factory, runtime.Release
 }
 
 func warmupTarget(client tts.Client, voice string) (ttsWarmer, string, bool) {
