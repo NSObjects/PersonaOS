@@ -13,15 +13,18 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 )
 
-const expressionHappy = "happy"
+const (
+	expressionHappy = "happy"
+	expressionEvent = "llm"
+)
 
 func TestExpressionWithoutMCPCompletesSilentTurn(t *testing.T) {
 	conn := deviceTestConn(t, simulateRecognition, expressionTestReply)
-	sid := readExpressionHello(t, conn)
+	sid := readExpressionHello(t, conn, false)
 	sendTestUtterance(t, conn, sid)
 	assertReplyEvent(t, conn, sid, sttMessage, "")
 	var event deviceEvent
-	if err := conn.ReadJSON(&event); err != nil || event.Type != "llm" || event.Emotion != expressionHappy || event.SessionID != sid {
+	if err := conn.ReadJSON(&event); err != nil || event.Type != expressionEvent || event.Emotion != expressionHappy || event.SessionID != sid {
 		t.Fatalf("expression event=%+v err=%v", event, err)
 	}
 	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
@@ -42,7 +45,7 @@ func expressionTestReply(ctx context.Context, in agent.ChatInput, _ func(audio.C
 	return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, DeviceControls: 1}, nil
 }
 
-func readExpressionHello(t *testing.T, conn *websocket.Conn) string {
+func readExpressionHello(t *testing.T, conn *websocket.Conn, mcp bool) string {
 	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
@@ -50,6 +53,7 @@ func readExpressionHello(t *testing.T, conn *websocket.Conn) string {
 	hello := xiaozhi.Hello{
 		Type: testHelloType, Version: xiaozhi.Version, Transport: xiaozhi.Transport,
 		Audio:       xiaozhi.AudioParams{Format: xiaozhi.Encoding, SampleRate: xiaozhi.InputRate, Channels: 1, FrameDuration: xiaozhi.FrameDuration},
+		Features:    &xiaozhi.HelloFeatures{MCP: mcp},
 		Expressions: []string{expressionHappy},
 	}
 	if err := conn.WriteJSON(hello); err != nil {
@@ -72,4 +76,39 @@ func TestExpressionCannotDispatchAfterAbort(t *testing.T) {
 	if err := session.dispatchExpression(turn, expressionHappy); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stale expression dispatch: %v", err)
 	}
+}
+
+func TestCombinedActionExpressionAndVoiceWithoutACK(t *testing.T) {
+	conn := deviceTestConn(t, simulateRecognition, combinedControlTestReply)
+	sid := readExpressionHello(t, conn, true)
+	initializeMCPTestDevice(t, conn, sid)
+	writeMCPTestResponse(t, conn, sid, socketMotionList)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20))
+	var event deviceEvent
+	if err := conn.ReadJSON(&event); err != nil || event.Type != expressionEvent || event.Emotion != expressionHappy || event.SessionID != sid {
+		t.Fatalf("combined expression=%+v err=%v", event, err)
+	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	for range 2 {
+		assertTestPacket(t, conn)
+	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+}
+
+func combinedControlTestReply(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+	plan := agent.ResolveDeviceSkills(ctx, socketSkillConfig(in.DeviceTypeID))
+	if plan.MaxControls != 2 || len(plan.Skills) != 2 || plan.Dispatch == nil {
+		return agent.ChatOutput{}, errors.New("missing combined device capabilities")
+	}
+	for _, ref := range []string{socketMotionRef, "expression:" + expressionHappy} {
+		if err := plan.Dispatch(ref); err != nil {
+			return agent.ChatOutput{}, err
+		}
+		if err := plan.Dispatch(ref); !errors.Is(err, xiaozhi.ErrMCPActionUnavailable) {
+			return agent.ChatOutput{}, errors.New("duplicate combined control was not blocked")
+		}
+	}
+	return testReply(ctx, in, emit)
 }
