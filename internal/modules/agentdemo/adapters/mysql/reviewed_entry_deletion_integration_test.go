@@ -7,20 +7,17 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/memory"
 )
 
-const (
-	reviewedDeletedContent  = "喜欢陶艺"
-	reviewedRetainedContent = "准备旅行"
-)
+const reviewedRetainedContent = "打算练习吉他"
 
 func reviewedDeletionFixture(t *testing.T, store *memorymysql.Store, scope memory.Scope) []memory.Entry {
 	t.Helper()
-	version, id := claimEntrySource(t, store, scope, reviewedDeletedContent+"，"+reviewedRetainedContent)
+	version, id := claimEntrySource(t, store, scope, entryPreferencePottery+"，"+reviewedRetainedContent)
 	items := []memory.EntryMutation{
-		{Kind: memory.EntryPreference, Content: reviewedDeletedContent, Evidence: memory.EntryEvidence{MessageID: id, Quote: reviewedDeletedContent}},
+		{Kind: memory.EntryPreference, Content: entryPreferencePottery, Evidence: memory.EntryEvidence{MessageID: id, Quote: entryPreferencePottery}},
 		{Kind: memory.EntryGoal, Content: reviewedRetainedContent, Evidence: memory.EntryEvidence{MessageID: id, Quote: reviewedRetainedContent}},
 	}
 	if err := store.PublishMemoryEntries(t.Context(), scope, version, memory.CoreMemory{
-		Stable: reviewedDeletedContent, Dynamic: reviewedRetainedContent,
+		Stable: entryPreferencePottery, Dynamic: reviewedRetainedContent,
 	}, items); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +65,7 @@ func assertRejectedReviewedDeletion(t *testing.T, store *memorymysql.Store, scop
 		t.Fatal("cross-scope deletion accepted")
 	}
 	entryPage(t, store, scope, 2)
-	assertPublishedCoreMySQL(t, store, scope, memory.CoreMemory{Stable: reviewedDeletedContent, Dynamic: reviewedRetainedContent})
+	assertPublishedCoreMySQL(t, store, scope, memory.CoreMemory{Stable: entryPreferencePottery, Dynamic: reviewedRetainedContent})
 }
 
 func assertReviewedDeletionResult(t *testing.T, store *memorymysql.Store, scope memory.Scope, retained memory.Entry, in memory.ReviewedEntryDeletion) {
@@ -86,7 +83,7 @@ func assertReviewedDeletionResult(t *testing.T, store *memorymysql.Store, scope 
 	if err != nil || len(batch.Exchanges) != 0 {
 		t.Fatalf("old pending remained: %+v err=%v", batch, err)
 	}
-	if err := store.PublishCore(t.Context(), scope, in.CoreVersion, memory.CoreMemory{Stable: reviewedDeletedContent}); err == nil {
+	if err := store.PublishCore(t.Context(), scope, in.CoreVersion, memory.CoreMemory{Stable: entryPreferencePottery}); err == nil {
 		t.Fatal("pre-deletion consolidation restored core")
 	}
 }

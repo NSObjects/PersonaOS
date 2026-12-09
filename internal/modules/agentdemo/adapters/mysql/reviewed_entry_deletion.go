@@ -22,7 +22,8 @@ func (s *Store) ReadCoreState(ctx context.Context, scope memory.Scope) (memory.C
 	}
 	return memory.CoreState{
 		CoreMemory: memory.CoreMemory{Stable: state.Stable, Dynamic: state.Dynamic},
-		Version:    state.Version, ThroughID: state.ThroughID,
+		Version:    state.Version,
+		ThroughID:  state.ThroughID,
 	}, nil
 }
 
