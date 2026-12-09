@@ -8,6 +8,8 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
 func TestRecentContextKeepsShortConversationsBeyondOldLimit(t *testing.T) {
@@ -53,7 +55,11 @@ func TestRecentContextUsesCharacterWatermarksAndWholeExchanges(t *testing.T) {
 	if len(got) != 8 || got[0].Content != history[4].Content || got[7].Content != history[11].Content {
 		t.Fatalf("incorrect low watermark suffix: %d messages", len(got))
 	}
-	messages := buildMessages(ChatInput{History: history, Message: "继续"})
+	compiled, err := compileChatPrompt(context.Background(), ChatInput{History: history, Message: "继续"}, domain.PublishedDeviceConfig{}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := compiled.Messages
 	if len(messages) != len(got)+1 || messages[0].Role != schema.AgenticRoleTypeUser || testMessageText(messages[len(messages)-1]) != "继续" {
 		t.Fatalf("unexpected bounded model context: %d messages", len(messages))
 	}

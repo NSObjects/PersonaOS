@@ -91,7 +91,11 @@ func assertToolSelectionGuidance(t *testing.T, instruction string) {
 
 func TestVoiceInstructionKeepsToolSelectionProminent(t *testing.T) {
 	character := domain.Character{Name: "测试角色", Persona: "喜欢讲故事"}
-	instruction := chatInstruction(character, true)
+	compiled, err := compileChatPrompt(context.Background(), ChatInput{spoken: true}, domain.PublishedDeviceConfig{Character: character}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instruction := compiled.Instruction
 	assertToolSelectionGuidance(t, instruction)
 	if !strings.HasPrefix(instruction, "需要查询实时信息、外部事实或专属知识时，先调用") {
 		t.Fatal("tool selection must precede persona and voice style")

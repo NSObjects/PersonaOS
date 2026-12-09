@@ -145,6 +145,7 @@ func (r *CompileResult) appendExamples(character domain.Character, remaining int
 
 func (r *CompileResult) appendMessages(history []Message, current string, contexts []instructionBlock) {
 	r.Messages = make([]*schema.AgenticMessage, 0, len(history)+len(contexts)+1)
+	historySize := BlockDiagnostic{ID: "history"}
 	for _, item := range history {
 		if item.Role == string(schema.User) {
 			r.Messages = append(r.Messages, schema.UserAgenticMessage(item.Content))
@@ -156,7 +157,12 @@ func (r *CompileResult) appendMessages(history []Message, current string, contex
 				},
 			})
 		}
-		r.InputRunes += utf8.RuneCountInString(item.Content)
+		historySize.Runes += utf8.RuneCountInString(item.Content)
+		historySize.Bytes += len(item.Content)
+	}
+	if len(history) > 0 {
+		r.Blocks = append(r.Blocks, historySize)
+		r.InputRunes += historySize.Runes
 	}
 	for _, block := range contexts {
 		r.Messages = append(r.Messages, schema.UserAgenticMessage(block.text))
