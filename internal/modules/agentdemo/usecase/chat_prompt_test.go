@@ -1,7 +1,9 @@
 package usecase
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -48,5 +50,25 @@ func TestStructuredPromptTraceExcludesContent(t *testing.T) {
 		if strings.Contains(events[0].Input, marker) || strings.Contains(events[1].Output, marker) {
 			t.Fatal("compiler trace exposed prompt contents")
 		}
+	}
+}
+
+func TestCanceledPromptDoesNotCompile(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := compileChatPrompt(ctx, ChatInput{}, domain.PublishedDeviceConfig{}, "", false, promptBudget{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled compile: %v", err)
+	}
+}
+
+func TestRuntimeContextSnapshotsDoNotCarryAcrossTurns(t *testing.T) {
+	first := runtimeContextSnapshot(t.Context(), ChatInput{}, "first-only")
+	second := runtimeContextSnapshot(t.Context(), ChatInput{}, "")
+	if got := first.Structured(); len(got) != 1 || got[0].Text != "first-only" {
+		t.Fatalf("first snapshot: %+v", got)
+	}
+	if len(second.Structured()) != 0 {
+		t.Fatal("context carried into another turn")
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/contextregistry"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
@@ -18,9 +19,7 @@ func TestCompileLegacyTurnPreservesOrder(t *testing.T) {
 		PublishedVersion:     9,
 		Spoken:               true,
 		ControlInstruction:   "[control]",
-		Memory:               "[memory]",
-		DeviceActions:        "[actions]",
-		Perception:           "[perception]",
+		Context:              contextregistry.NewSnapshot("[memory]", "[actions]", "[perception]"),
 		KnowledgeInstruction: "[knowledge]",
 		History:              []Message{{Role: string(schema.User), Content: "之前的问题"}, {Role: string(schema.Assistant), Content: "之前的回答"}},
 		CurrentMessage:       " 现在的问题 ",
@@ -54,9 +53,7 @@ func structuredTurnFixture() CompileInput {
 
 func TestStructuredTurnSeparatesContextAndExamples(t *testing.T) {
 	in := structuredTurnFixture()
-	in.Memory = "memory-marker"
-	in.DeviceActions = "action-marker"
-	in.Perception = "perception-marker"
+	in.Context = contextregistry.NewSnapshot("memory-marker", "action-marker", "perception-marker")
 	in.ControlInstruction = "[control]"
 	in.KnowledgeInstruction = "[knowledge]"
 	in.Character.Profile.Examples = []domain.DialogueExample{exampleFixture("aa", 1, "example-marker")}
@@ -64,7 +61,7 @@ func TestStructuredTurnSeparatesContextAndExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{in.Memory, in.DeviceActions, in.Perception, in.Character.Persona} {
+	for _, marker := range []string{"memory-marker", "action-marker", "perception-marker", in.Character.Persona} {
 		if strings.Contains(out.Instruction, marker) {
 			t.Fatalf("unexpected system instruction content: %q", marker)
 		}
@@ -95,7 +92,7 @@ func TestStructuredTurnBudgetKeepsCompleteHistory(t *testing.T) {
 		{Role: string(schema.User), Content: "新问题"},
 		{Role: string(schema.Assistant), Content: "新回答"},
 	}
-	in.Memory = strings.Repeat("甲", 100)
+	in.Context = contextregistry.NewSnapshot(strings.Repeat("甲", 100), "", "")
 	in.InputBudgetRunes = base.InputRunes + 6
 	got, err := Compile(in)
 	if err != nil {

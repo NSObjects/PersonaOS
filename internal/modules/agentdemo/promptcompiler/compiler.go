@@ -7,6 +7,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/contextregistry"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
 
@@ -27,9 +28,7 @@ type CompileInput struct {
 	Spoken               bool
 	ControlInstruction   string
 	KnowledgeInstruction string
-	Memory               string
-	DeviceActions        string
-	Perception           string
+	Context              contextregistry.Snapshot
 	History              []Message
 	CurrentMessage       string
 	// InputBudgetRunes is a structured-mode estimate after the caller reserves
@@ -89,13 +88,13 @@ func compileLegacy(in CompileInput) CompileResult {
 		{"legacy_character", renderLegacy(in.Character)},
 		{"spoken", voiceInstruction(in.Spoken)},
 		{"control", in.ControlInstruction},
-		{"memory", in.Memory},
-		{"device_actions", in.DeviceActions},
-		{"perception", in.Perception},
-		{"knowledge", in.KnowledgeInstruction},
 	} {
 		out.appendInstruction(block)
 	}
+	for _, entry := range in.Context.Legacy() {
+		out.appendInstruction(instructionBlock{string(entry.Source), entry.Text})
+	}
+	out.appendInstruction(instructionBlock{"knowledge", in.KnowledgeInstruction})
 	out.appendMessages(in.History, strings.TrimSpace(in.CurrentMessage), nil)
 	return out
 }
@@ -123,7 +122,7 @@ func compileStructured(in CompileInput) (CompileResult, error) {
 	if remaining < 0 {
 		return CompileResult{}, ErrRequiredBudget
 	}
-	contexts, remaining := out.selectContext(in, remaining)
+	contexts, remaining := out.selectContext(in.Context, remaining)
 	history, remaining := selectHistory(in.History, remaining)
 	out.HistoryOmitted = len(in.History) - len(history)
 	if err := out.appendExamples(in.Character, remaining, current); err != nil {
