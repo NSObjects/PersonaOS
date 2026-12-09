@@ -1100,12 +1100,27 @@ export async function reopenSystemErrorLog(id: number): Promise<SystemErrorLog> 
 
 
 // D1 character and product-model management APIs.
+export type CharacterExampleMessage = {
+  role: 'user' | 'assistant'; content: string;
+};
+export type CharacterExample = {
+  id: string; scenario?: string; messages: CharacterExampleMessage[];
+  priority: number; enabled: boolean;
+};
+export type CharacterProfile = {
+  schema_version: number; identity: string;
+  personality?: string; behavior?: string; speech_style?: string;
+  scenario?: string; awareness?: string; instructions?: string;
+  greetings?: string[]; examples?: CharacterExample[];
+};
 export type Character = {
   id: number; code: string; name: string; persona: string; description: string;
+  profile?: CharacterProfile; revision?: number;
   created_at: string; updated_at: string;
 };
 export type CharacterInput = {
   code?: string; name: string; persona: string; description?: string;
+  profile?: CharacterProfile; expected_revision?: number;
 };
 export type DeviceType = {
   id: number; code: string; name: string; description: string;
