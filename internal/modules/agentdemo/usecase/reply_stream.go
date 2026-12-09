@@ -131,6 +131,8 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 		runCtx, cancel = context.WithTimeout(ctx, voiceTimeout)
 	}
 	defer cancel()
+	releaseMemory := chat.beginMemoryTurn(runCtx, &in, active.Character.ID)
+	defer releaseMemory()
 	in.deviceControls = newDeviceControlTurn(runCtx, active)
 	result, err := u.runPreparedReply(runCtx, cancel, chat, in, active, emit)
 	if err != nil {

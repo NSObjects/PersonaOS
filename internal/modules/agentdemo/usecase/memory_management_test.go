@@ -30,7 +30,7 @@ func TestCoreMemoryManagementClearsOnlyAuthenticatedScope(t *testing.T) {
 	if err := u.DeleteMemoryFact(context.Background(), 7, clearKey); err == nil {
 		t.Fatal("unauthenticated core clear accepted")
 	}
-	_, done, ok := service.reserveWrite(scope)
+	_, done, ok := service.reserveWriteWithLease(scope, nil)
 	if !ok {
 		t.Fatal("could not reserve pending write")
 	}

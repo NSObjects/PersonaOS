@@ -43,6 +43,7 @@ type ChatInput struct {
 	Remember     bool               `json:"remember"`
 	Perception   []SpeechPerception `json:"perception,omitempty"`
 
+	memoryLease    *memoryTurnLease
 	spoken         bool
 	expressive     bool
 	controlReply   *controlReplyOutput
@@ -99,6 +100,8 @@ func (u *ChatUsecase) Chat(ctx context.Context, in ChatInput) (ChatOutput, error
 	if err != nil {
 		return ChatOutput{}, err
 	}
+	releaseMemory := u.beginMemoryTurn(ctx, &in, active.Character.ID)
+	defer releaseMemory()
 	reply, scope, err := u.runChat(ctx, in, active, nil)
 	if err != nil {
 		return ChatOutput{}, err
@@ -196,16 +199,16 @@ func (u *ChatUsecase) recallMemory(ctx context.Context, enabled bool, characterI
 }
 
 func (u *ChatUsecase) rememberReply(in ChatInput, scope memory.Scope, reply string) bool {
-	if !in.Remember || strings.TrimSpace(reply) == "" {
+	if !in.Remember || in.memoryLease == nil || strings.TrimSpace(reply) == "" {
 		return false
 	}
 	turn := memory.Exchange{
 		Scope: scope, SessionID: in.SessionID,
 		User: strings.TrimSpace(in.Message), Assistant: reply,
 	}
-	queued := u.memory.Remember(turn)
+	queued := u.memory.remember(turn, in.memoryLease)
 	if !queued {
-		log.Warn().Msg("demo memory queue full; conversation not stored")
+		log.Warn().Msg("demo memory write not admitted; conversation not stored")
 	}
 	return queued
 }
