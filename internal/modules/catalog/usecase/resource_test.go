@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,5 +96,34 @@ func TestResourceUsecaseRejectsInvalidContextAndIDs(t *testing.T) {
 	_, err = uc.List(ctx, domain.ResourceVoice)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("List() error = %v, want context.Canceled", err)
+	}
+}
+
+func TestResourceUsecaseRejectsUnsupportedDeviceAction(t *testing.T) {
+	store := &resourceMemoryStore{rows: make(map[int64]domain.Resource)}
+	uc := usecase.NewResourceUsecase(store)
+	in := usecase.ResourceInput{
+		Kind: domain.ResourceSkill, Code: "raise_hand", Name: "Raise hand",
+		Provider: domain.DeviceSkillProvider, Reference: "action:raise_hand", Enabled: true,
+		ToolConfig: `{"tool":"self.otto.action","arguments":{"action":"walk","direction":1,"steps":1}}`,
+	}
+	_, err := uc.Create(t.Context(), in)
+	requireCode(t, err, apperr.ErrBadRequest)
+	if !strings.Contains(err.Error(), "outside the supported Demo policy") {
+		t.Fatalf("missing policy rejection reason: %v", err)
+	}
+	if len(store.rows) != 0 {
+		t.Fatal("unsupported action persisted")
+	}
+	in.ToolConfig = `{"tool":"self.otto.action","arguments":{"action":"hands_up","direction":1,"speed":1000}}`
+	valid, err := uc.Create(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.ToolConfig = `{"tool":"self.otto.action","arguments":{"action":"hands_up","direction":0,"speed":1000}}`
+	_, err = uc.Update(t.Context(), valid.ID, in)
+	requireCode(t, err, apperr.ErrBadRequest)
+	if store.rows[valid.ID].ToolConfig != valid.ToolConfig {
+		t.Fatal("invalid update modified resource")
 	}
 }

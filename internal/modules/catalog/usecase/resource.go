@@ -104,7 +104,7 @@ func (u *ResourceUsecase) Create(ctx context.Context, in ResourceInput) (domain.
 	}
 	value, err = value.WithToolConfig(in.ToolConfig)
 	if err != nil {
-		return domain.Resource{}, apperr.WrapBadRequest(err, "invalid tool configuration")
+		return domain.Resource{}, apperr.WrapBadRequest(err, "invalid tool configuration: "+err.Error())
 	}
 	if err := u.indexKnowledge(ctx, source); err != nil {
 		return domain.Resource{}, err
@@ -144,7 +144,7 @@ func (u *ResourceUsecase) Update(ctx context.Context, id int64, in ResourceInput
 	}
 	value, err = value.WithToolConfig(in.ToolConfig)
 	if err != nil {
-		return domain.Resource{}, apperr.WrapBadRequest(err, "invalid tool configuration")
+		return domain.Resource{}, apperr.WrapBadRequest(err, "invalid tool configuration: "+err.Error())
 	}
 	if err := u.indexKnowledge(ctx, source); err != nil {
 		return domain.Resource{}, err

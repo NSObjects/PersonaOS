@@ -67,7 +67,9 @@ func (s *ActiveConfigStore) Apply(ctx context.Context, deviceTypeID, actorID int
 		candidate.PublishedAt = time.Now().UTC()
 		applied, err = domain.NewPublishedDeviceConfig(candidate)
 		if err != nil {
-			return apperr.WrapBadRequest(err, "invalid device configuration")
+			// Domain validation emits bounded, public-safe reasons; never include
+			// the raw resource payload or credentials in the client error.
+			return apperr.WrapBadRequest(err, err.Error())
 		}
 		payload, err := json.Marshal(applied)
 		if err != nil {
@@ -102,26 +104,25 @@ func (s *ActiveConfigStore) FindActive(ctx context.Context, deviceTypeID int64) 
 		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(err, "decode active configuration")
 	}
 	if snapshot.Character.Profile != nil {
-		return validateStoredStructuredConfig(snapshot, row)
+		if err := validateStoredStructuredConfig(snapshot, row); err != nil {
+			return domain.PublishedDeviceConfig{}, err
+		}
 	}
 	return snapshot.Clone(), nil
 }
 
-// validateStoredStructuredConfig rejects corrupt structured snapshots without
-// imposing new constraints on historical legacy snapshots.
-func validateStoredStructuredConfig(snapshot domain.PublishedDeviceConfig, row activeConfigModel) (domain.PublishedDeviceConfig, error) {
-	if snapshot.Version != row.Revision || snapshot.DeviceType.ID != row.DeviceTypeID || snapshot.Character.Revision <= 0 {
-		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(domain.ErrInvalidPublishedConfig, "invalid stored structured configuration")
+// Validate only structured snapshot identity and the authored character on
+// read. Capability publication policy belongs to Apply, not historical reads.
+func validateStoredStructuredConfig(snapshot domain.PublishedDeviceConfig, row activeConfigModel) error {
+	if snapshot.Version <= 0 || snapshot.Version != row.Revision ||
+		snapshot.DeviceType.ID != row.DeviceTypeID || snapshot.Character.ID <= 0 ||
+		snapshot.DeviceType.CharacterID != snapshot.Character.ID || snapshot.Character.Revision <= 0 {
+		return apperr.WrapDatabase(domain.ErrInvalidPublishedConfig, "invalid stored structured configuration")
 	}
-	validated, err := domain.NewPublishedDeviceConfig(domain.PublishSnapshotInput{
-		Version: snapshot.Version, PublishedBy: snapshot.PublishedBy, PublishedAt: snapshot.PublishedAt,
-		DeviceType: snapshot.DeviceType, Character: snapshot.Character, Draft: snapshot.Capabilities,
-		Voice: snapshot.Voice, Tools: snapshot.Tools, Skills: snapshot.Skills, KnowledgeBases: snapshot.KnowledgeBases,
-	})
-	if err != nil {
-		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(err, "invalid stored structured configuration")
+	if _, err := snapshot.Character.Normalize(); err != nil {
+		return apperr.WrapDatabase(err, "invalid stored structured character")
 	}
-	return validated, nil
+	return nil
 }
 
 func loadActiveCandidate(tx *gorm.DB, deviceTypeID int64) (domain.PublishSnapshotInput, error) {

@@ -77,3 +77,11 @@ func TestDeviceSkillBindingRejectsAmbiguousReference(t *testing.T) {
 		t.Fatalf("unbound legacy resource authorized: %v", got)
 	}
 }
+
+func TestLegacyPublishedActionOutsidePolicyRemainsUnavailable(t *testing.T) {
+	p, tools := bindingFixture()
+	p.Skills[0].ToolConfig = `{"tool":"self.otto.action","arguments":{"action":"walk","direction":1,"speed":1000}}`
+	if got := ResolveDeviceSkillBindings(p, tools, []string{testHappyEmotion}); len(got) != 1 || got[testEmotionRef].Emotion == "" {
+		t.Fatalf("legacy action escaped runtime policy: %v", got)
+	}
+}

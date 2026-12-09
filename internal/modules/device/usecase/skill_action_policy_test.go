@@ -24,12 +24,9 @@ func TestDemoActionPolicy(t *testing.T) {
 		{"extra", `{"tool":"self.otto.action","arguments":{"action":"hands_up","direction":1,"speed":1000,"steps":100}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := catalog.ParseDeviceActionConfig(tc.raw)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := allowsDemoAction(cfg); got != tc.want {
-				t.Fatalf("allowed=%t want=%t", got, tc.want)
+			_, err := catalog.ParseExecutableDeviceActionConfig(tc.raw)
+			if got := err == nil; got != tc.want {
+				t.Fatalf("allowed=%t want=%t err=%v", got, tc.want, err)
 			}
 		})
 	}

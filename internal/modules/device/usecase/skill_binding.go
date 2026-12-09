@@ -63,8 +63,8 @@ func resolveDeviceBinding(resource catalog.Resource, kind catalog.DeviceSkillKin
 	if kind != catalog.DeviceSkillAction {
 		return DeviceSkillBinding{}, false
 	}
-	cfg, err := catalog.ParseDeviceActionConfig(resource.ToolConfig)
-	if err != nil || !allowsDemoAction(cfg) {
+	cfg, err := catalog.ParseExecutableDeviceActionConfig(resource.ToolConfig)
+	if err != nil {
 		return DeviceSkillBinding{}, false
 	}
 	tool, ok := tools[cfg.Tool]

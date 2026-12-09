@@ -84,7 +84,7 @@ func (r Resource) WithToolConfig(raw string) (Resource, error) {
 	} else if r.isDeviceActionSkill() {
 		// Existing unbound resources remain valid metadata but cannot execute.
 		if raw != "" {
-			if _, err := ParseDeviceActionConfig(raw); err != nil {
+			if _, err := ParseExecutableDeviceActionConfig(raw); err != nil {
 				return Resource{}, err
 			}
 		}

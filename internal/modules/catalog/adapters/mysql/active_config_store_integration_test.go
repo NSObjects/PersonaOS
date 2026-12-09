@@ -131,6 +131,12 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	if err != nil || stored.Version != 2 || stored.Character.Persona != "New persona" {
 		t.Fatalf("reopened FindActive() = %+v, %v", stored, err)
 	}
+	assertDeviceSkillPublishRollback(t, resources, drafts, active, stored, nonce)
+	// Failed capability publications leave the draft unchanged. Clear it
+	// before testing an independent character migration.
+	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: device.ID}); err != nil {
+		t.Fatal(err)
+	}
 	checkStructuredPublication(t, ctx, uc, reopened, stored)
 }
 
@@ -186,5 +192,63 @@ func assertPublishedProfile(t *testing.T, ctx context.Context, active *catalogmy
 	if err != nil || !strings.Contains(compiled.Instruction, identity) || !strings.Contains(compiled.Instruction, example) ||
 		strings.Contains(compiled.Instruction, stored.Character.Persona) {
 		t.Fatalf("published profile did not compile correctly: %v", err)
+	}
+}
+
+// Exercise the real Apply transaction with catalog-valid but unpublishable
+// device selections. Keep the previously applied revision unchanged.
+func assertDeviceSkillPublishRollback(t *testing.T, resources *catalogmysql.ResourceStore, drafts *catalogmysql.CapabilityDraftStore, active *catalogmysql.ActiveConfigStore, previous domain.PublishedDeviceConfig, nonce string) {
+	t.Helper()
+	ctx := t.Context()
+	deviceID := previous.DeviceType.ID
+	var ids []int64
+	t.Cleanup(func() {
+		// t.Context is canceled before cleanup runs.
+		cleanupCtx := context.Background()
+		if _, err := drafts.Save(cleanupCtx, domain.DeviceTypeCapabilities{DeviceTypeID: deviceID}); err != nil {
+			t.Errorf("clear device skill draft: %v", err)
+		}
+		for _, id := range ids {
+			if err := resources.Delete(cleanupCtx, id); err != nil {
+				t.Errorf("cleanup device skill: %v", err)
+			}
+		}
+	})
+	create := func(suffix, reference string) int64 {
+		t.Helper()
+		resource, err := resources.Create(ctx, domain.Resource{
+			Kind: domain.ResourceSkill, Code: nonce + suffix, Name: "Device skill",
+			Provider: domain.DeviceSkillProvider, Reference: reference, Enabled: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, resource.ID)
+		return resource.ID
+	}
+	action := create("_action", "action:raise_hand")
+	const expression = "expression:happy"
+	first := create("_expression_a", expression)
+	second := create("_expression_b", expression)
+	for _, tc := range []struct {
+		skills []int64
+		reason string
+		id     int64
+	}{
+		{[]int64{action}, "unbound device action", action},
+		{[]int64{first, second}, "duplicate device skill reference", second},
+	} {
+		if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: deviceID, SkillIDs: tc.skills}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := active.Apply(ctx, deviceID, previous.PublishedBy)
+		assertAppError(t, err, apperr.ErrBadRequest)
+		if !strings.Contains(err.Error(), tc.reason) || !strings.Contains(err.Error(), fmt.Sprintf("resource %d", tc.id)) {
+			t.Fatalf("missing actionable publication error: %v", err)
+		}
+		unchanged, err := active.FindActive(ctx, deviceID)
+		if err != nil || unchanged.Version != previous.Version || unchanged.Character.Persona != previous.Character.Persona || len(unchanged.Skills) != len(previous.Skills) {
+			t.Fatalf("failed device skill Apply changed active snapshot: %+v, %v", unchanged, err)
+		}
 	}
 }
