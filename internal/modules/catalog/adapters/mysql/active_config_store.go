@@ -71,7 +71,9 @@ func (s *ActiveConfigStore) Apply(ctx context.Context, deviceTypeID, actorID int
 		candidate.PublishedAt = time.Now().UTC()
 		applied, err = domain.NewPublishedDeviceConfig(candidate)
 		if err != nil {
-			return apperr.WrapBadRequest(err, "invalid device configuration")
+			// Domain validation emits bounded, public-safe reasons; never include
+			// the raw resource payload or credentials in the client error.
+			return apperr.WrapBadRequest(err, err.Error())
 		}
 		payload, err := json.Marshal(applied)
 		if err != nil {
