@@ -89,7 +89,7 @@ func (r *ToolRegistry) resolve(resource domain.Resource) (tool.BaseTool, error) 
 		return r.builtins[resource.Reference], nil
 	case domain.HTTPToolProvider:
 		if resource.Code == currentTimeToolName || resource.Code == knowledgeToolName || resource.Code == "skill" ||
-			resource.Code == weatherToolName || resource.Code == webSearchToolName {
+			resource.Code == weatherToolName || resource.Code == webSearchToolName || resource.Code == recallMemoryToolName {
 			return nil, fmt.Errorf("HTTP tool name conflicts with an installed tool")
 		}
 		return newHTTPTool(resource, r.endpoints[resource.Reference], r.client)

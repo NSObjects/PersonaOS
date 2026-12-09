@@ -12,7 +12,7 @@ func TestMemoryEntryPageUsesExactCursorAndAllowlist(t *testing.T) {
 	scope := memory.Scope{OwnerID: 41, CharacterID: 15}
 	const start = int64(9007199254740993)
 	entries := make([]memory.Entry, 0, memoryEntryManagementPageSize+1)
-	for i := range memoryEntryManagementPageSize+1 {
+	for i := range memoryEntryManagementPageSize + 1 {
 		entries = append(entries, memory.Entry{
 			ID: start + int64(i), Scope: scope, Kind: memory.EntryExperience, Revision: 1,
 			Content: "用户制作了木制书架", Evidence: memory.EntryEvidence{MessageID: 999, Quote: "我做了书架"},

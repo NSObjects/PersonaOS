@@ -27,6 +27,9 @@ func (u *ChatUsecase) ResourceOptions(ctx context.Context) ([]ResourceOption, []
 		}
 		tools = append(tools, ResourceOption{Provider: builtinToolProvider, Reference: key, Description: info.Desc})
 	}
+	if u.memory.entrySearcher() != nil {
+		tools = append(tools, ResourceOption{Provider: builtinToolProvider, Reference: recallMemoryToolName, Description: recallMemoryDescription})
+	}
 	for _, key := range slices.Sorted(maps.Keys(r.endpoints)) {
 		tools = append(tools, ResourceOption{Provider: domain.HTTPToolProvider, Reference: key})
 	}

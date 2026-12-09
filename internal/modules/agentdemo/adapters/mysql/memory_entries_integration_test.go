@@ -56,6 +56,7 @@ func testMemoryEntriesMySQL(t *testing.T, store *memorymysql.Store, scope, other
 	}
 	entryPage(t, store, other, 0)
 	assertEntryReplacementMySQL(t, store, scope, first)
+	assertEntrySearchMySQL(t, store, scope, other)
 	assertEntryClearMySQL(t, store, scope)
 }
 
