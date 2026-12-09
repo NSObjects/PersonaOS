@@ -45,7 +45,7 @@ func recallToolFixture() (*MemoryService, *recallStoreStub, memory.Scope, []doma
 	scope := memory.Scope{OwnerID: 71, CharacterID: 15}
 	store := &recallStoreStub{
 		coreCacheStoreStub: base,
-		hits:              []memory.Entry{
+		hits: []memory.Entry{
 			{ID: 11, Scope: scope, Kind: memory.EntryExperience, Content: recallFixtureContent, Evidence: memory.EntryEvidence{MessageID: 44, Quote: "private raw quote"}},
 			{Scope: memory.Scope{OwnerID: 72, CharacterID: 15}, Content: "foreign scope"},
 		},
