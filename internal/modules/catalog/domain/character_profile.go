@@ -27,8 +27,8 @@ const (
 
 	// ExampleSelectionContextual opts in to literal keyword selection.
 	ExampleSelectionContextual = "contextual"
-	MaxExampleKeywords        = 8
-	MaxExampleKeywordRunes    = 32
+	MaxExampleKeywords         = 8
+	MaxExampleKeywordRunes     = 32
 
 	maxCharacterGreetings = 8
 	maxCharacterExamples  = 32
