@@ -39,6 +39,7 @@ const (
 	coreVersionColumn      = "version"
 	coreClaimSourcesColumn = "claim_sources"
 	coreDynamicColumn      = "dynamic"
+	coreStableColumn       = "stable"
 )
 
 var _ memory.ConsolidationStore = (*Store)(nil)
@@ -177,7 +178,7 @@ func (s *Store) PublishCore(ctx context.Context, scope memory.Scope, version uin
 	result := s.db.WithContext(ctx).Model(&coreMemoryModel{}).
 		Where(scopePredicate, scope.OwnerID, scope.CharacterID).
 		Where("version = ?", version).
-		Updates(map[string]any{"stable": next.Stable, coreDynamicColumn: next.Dynamic, coreVersionColumn: version + 1, coreClaimSourcesColumn: ""})
+		Updates(map[string]any{coreStableColumn: next.Stable, coreDynamicColumn: next.Dynamic, coreVersionColumn: version + 1, coreClaimSourcesColumn: ""})
 	if result.Error != nil {
 		return apperr.WrapDatabase(result.Error, "publish core memory")
 	}
