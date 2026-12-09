@@ -54,7 +54,7 @@ func (s *Store) migrateLegacyScope(ctx context.Context, scope memory.Scope) erro
 		if err != nil {
 			return err
 		}
-		if err := tx.Model(&state).Select("Stable", "Dynamic", "Version").Updates(coreMemoryModel{
+		if err := tx.Model(&state).Select("Stable", "Dynamic", "Version", "ClaimSources").Updates(coreMemoryModel{
 			Stable: next.Stable, Dynamic: next.Dynamic, Version: state.Version + 1,
 		}).Error; err != nil {
 			return apperr.WrapDatabase(err, "publish migrated memory")

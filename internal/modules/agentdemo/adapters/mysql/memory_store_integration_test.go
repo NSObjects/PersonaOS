@@ -32,7 +32,7 @@ func TestMemoryStoreMySQL(t *testing.T) {
 	otherCharacter := memory.Scope{OwnerID: owner, CharacterID: owner + 2}
 	otherOwner := memory.Scope{OwnerID: owner + 3, CharacterID: owner + 1}
 	t.Cleanup(func() {
-		for _, table := range []string{"memory_pending_exchanges", "memory_core_states", "conversation_messages", "memory_facts"} {
+		for _, table := range []string{"memory_entries", "memory_pending_exchanges", "memory_core_states", "conversation_messages", "memory_facts"} {
 			err := db.Exec("DELETE FROM "+table+" WHERE owner_id = ? OR owner_id = ?", owner, otherOwner.OwnerID).Error
 			if err != nil {
 				t.Errorf("cleanup %s: %v", table, err)
@@ -76,6 +76,7 @@ func TestMemoryStoreMySQL(t *testing.T) {
 	testPendingConsolidationMySQL(t, store, first, otherCharacter)
 	testClearMemoryMySQL(t, db, store, first, otherCharacter)
 	testLegacyMemoryMigrationMySQL(t, store, otherOwner)
+	testMemoryEntriesMySQL(t, store, memory.Scope{OwnerID: owner, CharacterID: owner + 10}, otherCharacter)
 }
 
 func TestDeleteMemoryFactMySQL(t *testing.T) {

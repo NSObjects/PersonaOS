@@ -22,12 +22,16 @@ func (s *Store) ClearMemory(ctx context.Context, scope memory.Scope) error {
 			return err
 		}
 		if err := tx.Model(&state).Updates(map[string]any{
-			"stable": "", "dynamic": "", coreVersionColumn: state.Version + 1,
+			"stable": "", "dynamic": "", coreVersionColumn: state.Version + 1, "claim_sources": "",
 		}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where(scopePredicate, scope.OwnerID, scope.CharacterID).
 			Delete(&pendingExchangeModel{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where(scopePredicate, scope.OwnerID, scope.CharacterID).
+			Delete(&memoryEntryModel{}).Error; err != nil {
 			return err
 		}
 		return tx.Where(scopePredicate, scope.OwnerID, scope.CharacterID).
