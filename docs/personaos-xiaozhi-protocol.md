@@ -65,3 +65,25 @@
 设备语音回复连续 45 秒没有模型文本、TTS 输入或输出、下行音频帧发送进展时结束本轮。只要持续有进展，回复无固定总时长，也不按 PCM 累计字节数截断。超时后，服务端发送已排队的完整 Opus 帧，再以 `tts/stop` 收尾。
 
 网页与设备在识别文本进入 Agent 后共用 `conversationSession` / `ConversationTurn`，统一管理服务端历史、单轮运行、取消、事件序列和成功提交。设备只保留小智协议所需的录音/播放 generation fence；`RunWithDelivery` 在成功写出终止事件后提交历史，不代表已获得硬件播放完成 ACK。设备会话为连接私有，不冒用管理员身份，不启用管理员长期记忆。设备仍采用 Raw Opus WebSocket；网页仍采用现有录音与 NDJSON 适配，Ogg/WebM 和设备 Raw Opus 在转换为 Ogg 页流后统一进入 `recognizeOpusSource`，共用 ASR 收发、异常诊断和结束处理；`StreamReply` 自行取得统一的语音和 Agent 运行时快照。网页流式 Opus 对话通过受管理的同源 `/api/demo/voice/live` WebSocket 入口，在录音开始前预留会话轮次，和小智统一执行 `ConversationTurn.RunSpeech`，覆盖 ASR、输入确认、Agent/TTS、取消及终止；非 Opus 供应商保留兼容路径，文本对话仍使用原有接口。网页每轮重新连接，设备保持长连接。固件不在本轮修改。
+
+
+## Device Session V2 可选协议（#205 / #120）
+
+本节为后续固件与服务端实现的协议契约，不代表服务端已启用。继续使用 wire version=1、相同认证、音频参数、MCP 和 Skill；旧 hello/语音模式不变。设备 hello 可声明 `features.device_session_v2` 与 `features.vision_jpeg`，仅收到服务端明确回显的 capability 才可使用；vision_jpeg 依赖双方 device_session_v2。服务端在相应生命周期和视觉运行时可用之前不得回显能力或 OTA 提示。
+
+| 方向 | type / state | 字段（均含当前 session_id） |
+|---|---|---|
+| 上行 | heartbeat（无 state） | seq（正整数，连接内递增） |
+| 下行 | heartbeat / ack | 原 seq |
+| 上行 | conversation / start | request_id，不带 conversation_id |
+| 下行 | conversation / started | request_id、服务端生成 conversation_id |
+| 上行 | conversation / end | request_id、当前 conversation_id |
+| 下行 | conversation / ended | request_id、已结束的 conversation_id |
+| 下行 | vision / config | revision、enabled、interval_ms、upload_url |
+| 上行 | vision / ack | revision、status=running/stopped/error、可选 reason |
+
+request_id 与 conversation_id 为 1–128 字节 ASCII 字母/数字/下划线/连字符；reason 最多 256 UTF-8 字节。seq 和 revision 为正整数（uint64）；有效配置禁用时仍保留已发布 revision，未发布/无视觉授权时不得启用视觉。上行消息最大 4096 字节。服务端需先协商能力再解析对应消息；解析只做结构和 session_id 校验，不替代运行时授权、单调序列、请求幂等及 generation 校验。旧 listen/abort 解析器不接受 V2 消息。
+
+设备每 30s 发送 heartbeat，90s 无有效心跳则关闭长连接。conversation/start 必须等待 ACK 后才开始发送 listen/start 与音频；end 仅取消对应语音上下文，不关闭 WS、不停止视觉；abort 仍只取消当前轮。重复 request_id 不得创建第二次会话或结束新会话，旧 conversation_id 不得影响当前会话。视觉配置完整推送、单调 revision、ACK 有界重发与独立 JPEG 通道由 #208 接入；禁用授权即时生效，不等待设备 ACK。
+
+阶段 1 仅添加 wire 类型、解析校验和兼容性测试，尚未修改 socket 生命周期、OTA、心跳处理或启用视觉。固件不得依据本阶段源码存在即发送 V2 控制。

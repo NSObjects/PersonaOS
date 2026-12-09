@@ -68,7 +68,9 @@ type AudioParams struct {
 
 // HelloFeatures holds advertised native firmware capabilities.
 type HelloFeatures struct {
-	MCP bool `json:"mcp"`
+	MCP             bool `json:"mcp"`
+	DeviceSessionV2 bool `json:"device_session_v2,omitempty"`
+	VisionJPEG      bool `json:"vision_jpeg,omitempty"`
 }
 
 // Hello is the shared initial message; unknown optional capabilities are tolerated.
