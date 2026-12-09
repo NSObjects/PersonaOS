@@ -107,23 +107,27 @@ def turn_metrics(events, elapsed_ms):
     starts = {e["id"]: e["time_ms"] for e in events
               if e["kind"] == "model" and e["phase"] == "start"}
     ends = [e for e in events if e["kind"] == "model" and e["phase"] == "end"]
-    assert starts and {e["id"] for e in ends} == set(starts), "incomplete model trace"
+    assert starts and len(ends) == len(starts) and {e["id"] for e in ends} == set(starts), "incomplete model trace"
     assert not any(e.get("error") or e.get("failure") for e in ends), "failed model invocation"
-    first = [e["time_ms"] - starts[e["id"]] for e in events
-             if e["kind"] == "model" and e["phase"] == "first_output" and e["id"] in starts]
+    first_id = min(starts, key=lambda key: (starts[key], key))
+    first = [e["time_ms"] - starts[first_id] for e in events
+             if e["kind"] == "model" and e["phase"] == "first_output" and e["id"] == first_id]
+    assert all(value >= 0 for value in first), "invalid model timestamps"
     compiled = [e for e in events if e["kind"] == "prompt" and e["phase"] == "end"]
-    assert len(compiled) == 1 and not compiled[0].get("error"), "missing compiler diagnostics"
+    assert len(compiled) == 1 and not (compiled[0].get("error") or compiled[0].get("failure")), "missing compiler diagnostics"
     diagnostic = json.loads(compiled[0]["output"])
+    assert isinstance(diagnostic["structured"], bool), "invalid compiler mode"
+    assert type(diagnostic["input_runes"]) is int and diagnostic["input_runes"] > 0, "invalid prompt size"
     out = {
         "structured": diagnostic["structured"],
         "prompt_runes": diagnostic["input_runes"],
         "model_calls": len(starts),
         "request_ms": elapsed_ms,
-        "first_model_output_ms": first[0] if first else None,
+        "first_model_output_ms": min(first) if first else None,
     }
     for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
         values = [(event.get("usage") or {}).get(key) for event in ends]
-        out[key] = sum(values) if all(isinstance(v, int) and v >= 0 for v in values) else None
+        out[key] = sum(values) if all(type(v) is int and v >= 0 for v in values) else None
     return out
 
 
@@ -181,6 +185,7 @@ def run_suite(mode, lore, other_lore):
     for device_id in (persona_only, grounded):
         reply, searched = ask_case(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
+        assert samples[-1]["model_calls"] == 1, "ordinary chat must use one model invocation"
 
     report_metrics(mode, samples)
     return strict_unknown

@@ -93,7 +93,7 @@ jobs:
         timeout-minutes: 4
         run: |
           python3 -m py_compile tests/e2e/voice_live.py tests/e2e/character_knowledge_live.py
-          (cd tests/e2e && python3 -m unittest -v test_knowledge_assertions test_voice_assertions)
+          (cd tests/e2e && python3 -m unittest -v test_knowledge_assertions test_voice_assertions test_character_knowledge_live)
           # Avoid slow and inconsistent Ubuntu package mirrors. Use the
           # version-pinned static releases and verify both published digests.
           set -euo pipefail
