@@ -19,6 +19,8 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/platform/server/middlewares"
 )
 
+const charactersTestPath = "/api/characters"
+
 type fakeAudit struct{ records []auditusecase.OperationInput }
 
 func (f *fakeAudit) RecordOperation(_ context.Context, v auditusecase.OperationInput) (auditusecase.OperationLog, error) {
@@ -47,11 +49,11 @@ func call(e *echo.Echo, method, path, body string) *httptest.ResponseRecorder {
 
 func TestCreateAndListCharacters(t *testing.T) {
 	e := testEcho()
-	r := call(e, http.MethodPost, "/api/characters", `{"code":"shinchan","name":"蜡笔小新","persona":"有趣活泼"}`)
+	r := call(e, http.MethodPost, charactersTestPath, `{"code":"shinchan","name":"蜡笔小新","persona":"有趣活泼"}`)
 	if r.Code != http.StatusCreated {
 		t.Fatalf("create status=%d, want 201, body=%s", r.Code, r.Body.String())
 	}
-	r = call(e, http.MethodGet, "/api/characters", "")
+	r = call(e, http.MethodGet, charactersTestPath, "")
 	if r.Code != http.StatusOK || !bytes.Contains(r.Body.Bytes(), []byte("shinchan")) {
 		t.Fatalf("list status=%d body=%s, want character in list", r.Code, r.Body.String())
 	}
@@ -59,7 +61,7 @@ func TestCreateAndListCharacters(t *testing.T) {
 
 func TestInvalidCharacterAndUnknownDeviceRelation(t *testing.T) {
 	e := testEcho()
-	r := call(e, http.MethodPost, "/api/characters", `{"code":"bad","name":"缺少人设"}`)
+	r := call(e, http.MethodPost, charactersTestPath, `{"code":"bad","name":"缺少人设"}`)
 	if r.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s, want 400", r.Code, r.Body.String())
 	}

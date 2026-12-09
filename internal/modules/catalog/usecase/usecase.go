@@ -33,10 +33,12 @@ func New(store Store) *Usecase { return &Usecase{store: store} }
 
 // CharacterInput specifies an editable character. Code is immutable after creation.
 type CharacterInput struct {
-	Code        string `json:"code"`
-	Name        string `json:"name"`
-	Persona     string `json:"persona"`
-	Description string `json:"description"`
+	Code             string                   `json:"code"`
+	Name             string                   `json:"name"`
+	Persona          string                   `json:"persona"`
+	Description      string                   `json:"description"`
+	Profile          *domain.CharacterProfile `json:"profile,omitempty"`
+	ExpectedRevision int64                    `json:"expected_revision,omitempty"`
 }
 
 // DeviceTypeInput specifies an editable product model.
@@ -64,7 +66,7 @@ func (u *Usecase) ready(ctx context.Context) error {
 }
 
 func badDomain(err error) error {
-	if errors.Is(err, domain.ErrInvalidCharacter) || errors.Is(err, domain.ErrInvalidDeviceType) {
+	if errors.Is(err, domain.ErrInvalidCharacter) || errors.Is(err, domain.ErrInvalidCharacterProfile) || errors.Is(err, domain.ErrInvalidDeviceType) {
 		return apperr.WrapBadRequest(err, "invalid catalog input")
 	}
 	return err
@@ -94,7 +96,13 @@ func (u *Usecase) CreateCharacter(ctx context.Context, in CharacterInput) (domai
 	if err := u.ready(ctx); err != nil {
 		return domain.Character{}, err
 	}
-	value, err := domain.NewCharacter(0, in.Code, in.Name, in.Persona, in.Description, time.Time{}, time.Time{})
+	if in.ExpectedRevision != 0 {
+		return domain.Character{}, apperr.NewBadRequest("new character cannot specify a revision")
+	}
+	value, err := (domain.Character{
+		Code: in.Code, Name: in.Name, Persona: in.Persona, Description: in.Description,
+		Profile: in.Profile,
+	}).Normalize()
 	if err != nil {
 		return domain.Character{}, badDomain(err)
 	}
@@ -111,19 +119,42 @@ func (u *Usecase) UpdateCharacter(ctx context.Context, id int64, in CharacterInp
 	if err != nil {
 		return domain.Character{}, err
 	}
-	if existing.Profile != nil {
-		return domain.Character{}, apperr.NewConflict("structured character requires profile editing")
-	}
-	value, err := domain.NewCharacter(existing.ID, existing.Code, in.Name, in.Persona, in.Description, existing.CreatedAt, existing.UpdatedAt)
+	value, err := characterUpdate(existing, in)
 	if err != nil {
-		return domain.Character{}, badDomain(err)
+		return domain.Character{}, err
 	}
-	value.Revision = existing.Revision
 	updated, err := u.store.UpdateCharacter(ctx, value)
 	if err != nil {
 		return domain.Character{}, fmt.Errorf("update character: %w", err)
 	}
 	return updated, nil
+}
+
+// Profile edits and migrations require a caller-supplied CAS revision.
+// Legacy clients may omit it only while editing another legacy definition.
+func characterUpdate(existing domain.Character, in CharacterInput) (domain.Character, error) {
+	if existing.Profile != nil && in.Profile == nil {
+		return domain.Character{}, apperr.NewConflict("structured character requires profile editing")
+	}
+	if in.ExpectedRevision < 0 || (in.Profile != nil && in.ExpectedRevision == 0) {
+		return domain.Character{}, apperr.NewBadRequest("expected character revision is required")
+	}
+	if in.ExpectedRevision != 0 && in.ExpectedRevision != existing.Revision {
+		return domain.Character{}, apperr.NewConflict("character revision changed")
+	}
+	value := existing
+	value.Name, value.Description = in.Name, in.Description
+	value.Profile = in.Profile
+	if in.Profile == nil {
+		value.Persona = in.Persona
+	}
+	// The original persona remains a migration reference, not a second
+	// editable runtime definition. Do not overwrite it during profile edits.
+	normalized, err := value.Normalize()
+	if err != nil {
+		return domain.Character{}, badDomain(err)
+	}
+	return normalized, nil
 }
 
 // DeleteCharacter refuses to remove characters still referenced by product models.
