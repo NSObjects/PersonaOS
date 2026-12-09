@@ -88,6 +88,7 @@ var managedAPIRouteCatalog = [...]ManagedAPIRouteDefinition{
 	{Method: "GET", Pattern: "/api/uploads/*", Description: "上传文件静态访问", Group: "file"},
 	{Method: "GET", Pattern: "/api/characters", Description: "角色资源列表", Group: "character", Permission: PermissionCharacterRead},
 	{Method: "POST", Pattern: "/api/characters", Description: "创建角色资源", Group: "character", Permission: PermissionCharacterCreate},
+	{Method: "POST", Pattern: "/api/characters/preview", Description: "预览角色静态提示词", Group: "character", Permission: PermissionCharacterRead},
 	{Method: "GET", Pattern: "/api/characters/:id", Description: "角色资源详情", Group: "character", Permission: PermissionCharacterRead},
 	{Method: "PATCH", Pattern: "/api/characters/:id", Description: "更新角色资源", Group: "character", Permission: PermissionCharacterUpdate},
 	{Method: "DELETE", Pattern: "/api/characters/:id", Description: "删除角色资源", Group: "character", Permission: PermissionCharacterDelete},
