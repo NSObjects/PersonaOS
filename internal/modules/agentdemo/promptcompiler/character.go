@@ -73,7 +73,7 @@ func CompileCharacter(character domain.Character, exampleBudget int) (CharacterR
 		Examples:    decisions,
 	}
 	if examples != "" {
-		result.Blocks = append(result.Blocks, blockDiagnostic("dialogue_examples", examples))
+		result.Blocks = append(result.Blocks, blockDiagnostic("dialog_examples", examples))
 	}
 	return result, nil
 }
@@ -96,7 +96,7 @@ func renderProfile(name string, p domain.CharacterProfile) string {
 		{"补充角色指令", p.Instructions},
 	}
 	var out strings.Builder
-	out.WriteString(fmt.Sprintf("你是角色「%s」。", name))
+	out.WriteString("你是角色「" + name + "」。")
 	for _, field := range fields {
 		if strings.TrimSpace(field.value) == "" {
 			continue
@@ -162,7 +162,7 @@ func renderExample(example domain.DialogueExample) (string, error) {
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
-		return "", fmt.Errorf("render dialogue example: %w", err)
+		return "", fmt.Errorf("render dialog example: %w", err)
 	}
 	return "\n" + string(raw), nil
 }
