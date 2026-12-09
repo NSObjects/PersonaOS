@@ -6,6 +6,7 @@ import (
 
 	"github.com/cloudwego/eino/components/tool"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/contextregistry"
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/promptcompiler"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 )
@@ -24,16 +25,17 @@ func (u *ChatUsecase) compileRuntimePrompt(ctx context.Context, in ChatInput, ac
 }
 
 // compileChatPrompt keeps legacy instruction order and history watermarks.
-// The catalog publication gate remains closed until structured runtime acceptance.
+// Runtime context is collected only from the already resolved turn inputs.
 func compileChatPrompt(ctx context.Context, in ChatInput, active domain.PublishedDeviceConfig, recalled string, knowledge bool, budget promptBudget) (promptcompiler.CompileResult, error) {
+	if err := ctx.Err(); err != nil {
+		return promptcompiler.CompileResult{}, err
+	}
 	input := promptcompiler.CompileInput{
 		Character:          active.Character,
 		PublishedVersion:   active.Version,
 		Spoken:             in.spoken,
 		ControlInstruction: replyControlInstruction(ctx, in),
-		Memory:             recalled,
-		DeviceActions:      deviceActionHistoryInstruction(ctx),
-		Perception:         perceptionInstruction(in.Perception),
+		Context:            runtimeContextSnapshot(ctx, in, recalled),
 		History:            trimRecentHistory(in.History),
 		CurrentMessage:     in.Message,
 		InputBudgetRunes:   budget.InputRunes,
@@ -51,6 +53,12 @@ func compileChatPrompt(ctx context.Context, in ChatInput, active domain.Publishe
 		stage.finish(promptDiagnosticDetail(result, active.Character.Profile != nil, budget), nil)
 	}
 	return result, nil
+}
+
+// runtimeContextSnapshot does not perform retrieval or store data across turns.
+// Memory and device observations are authorized by their existing producers.
+func runtimeContextSnapshot(ctx context.Context, in ChatInput, recalled string) contextregistry.Snapshot {
+	return contextregistry.NewSnapshot(recalled, deviceActionHistoryInstruction(ctx), perceptionInstruction(in.Perception))
 }
 
 // Serialize an explicit allowlist: never serialize CompileResult itself.
