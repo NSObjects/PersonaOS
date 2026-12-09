@@ -110,16 +110,11 @@ func (u *VoiceUsecase) streamReplyWithSnapshots(ctx context.Context, chat *ChatU
 	if u == nil || chat == nil || emit == nil {
 		return ChatOutput{}, apperr.New(apperr.ErrInternalServer, "demo voice stream is not configured")
 	}
-	voice, release, err := u.Snapshot(ctx)
-	if err != nil {
-		return ChatOutput{}, err
-	}
-	defer release()
 	pinnedChat, err := chat.Snapshot(ctx)
 	if err != nil {
 		return ChatOutput{}, err
 	}
-	return voice.streamReply(ctx, pinnedChat, in, emit)
+	return u.streamReply(ctx, pinnedChat, in, emit)
 }
 
 func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in ChatInput, emit func(audio.Chunk) error) (ChatOutput, error) {
@@ -127,12 +122,6 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 	active, err := chat.activeConfig(ctx, in)
 	if err != nil {
 		return ChatOutput{}, err
-	}
-	if u.newSynth == nil {
-		return ChatOutput{}, apperr.New(apperr.ErrInternalServer, "demo voice stream is not configured")
-	}
-	if active.Voice == nil || !active.Voice.Enabled {
-		return ChatOutput{}, apperr.NewBadRequest("apply a voice to this device type first")
 	}
 	var runCtx context.Context
 	var cancel context.CancelFunc
@@ -142,21 +131,81 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 		runCtx, cancel = context.WithTimeout(ctx, voiceTimeout)
 	}
 	defer cancel()
-	duplex, err := u.replySynthesizer(active.Voice.Provider)
-	if err != nil {
-		return ChatOutput{}, err
-	}
-	output := ttsOutputFormat(active.Voice.Provider, true)
-	if IsDeviceReply(ctx) {
-		output = audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1}
-	}
-	result, err := runDuplexReply(runCtx, cancel, chat, in, active, duplex, output, emit)
+	in.deviceControls = newDeviceControlTurn(runCtx, active)
+	result, err := u.runPreparedReply(runCtx, cancel, chat, in, active, emit)
 	if err != nil {
 		return ChatOutput{}, err
 	}
 	out := chat.completeChat(in, active, result.scope, result.reply)
 	out.DeviceControls = result.deviceControls
 	return out, nil
+}
+
+// runPreparedReply keeps speech preparation separate from control selection.
+// The pinned voice generation is held only when preparation succeeds.
+func (u *VoiceUsecase) runPreparedReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, emit func(audio.Chunk) error) (speechReply, error) {
+	duplex, release, err := u.prepareReplySpeech(ctx, active)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		release()
+		return speechReply{}, ctxErr
+	}
+	if err != nil {
+		if in.deviceControls == nil || errors.Is(err, context.Canceled) {
+			return speechReply{}, err
+		}
+		return runControlOnlyReply(ctx, chat, in, active, err)
+	}
+	defer release()
+	output := ttsOutputFormat(active.Voice.Provider, true)
+	if IsDeviceReply(ctx) {
+		output = audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1}
+	}
+	return runDuplexReply(ctx, cancel, chat, in, active, duplex, output, emit)
+}
+
+// prepareReplySpeech acquires a generation and validates duplex capability.
+// Every failure releases any acquired generation before returning.
+func (u *VoiceUsecase) prepareReplySpeech(ctx context.Context, active domain.PublishedDeviceConfig) (tts.DuplexSynthesizer, func(), error) {
+	noop := func() {}
+	if active.Voice == nil || !active.Voice.Enabled {
+		return nil, noop, apperr.NewBadRequest("apply a voice to this device type first")
+	}
+	voice, release, err := u.Snapshot(ctx)
+	if err != nil {
+		return nil, noop, err
+	}
+	if voice.newSynth == nil {
+		release()
+		return nil, noop, apperr.New(apperr.ErrInternalServer, "demo voice stream is not configured")
+	}
+	duplex, err := voice.replySynthesizer(active.Voice.Provider)
+	if err != nil {
+		release()
+		return nil, noop, err
+	}
+	return duplex, release, nil
+}
+
+// runControlOnlyReply is the same Agent/Decoder pipeline, not a retry.
+// Unavailable speech is tolerated only for an actually submitted silent
+// control reply. Waiting phrases are optional and must not disable controls.
+func runControlOnlyReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, speechErr error) (speechReply, error) {
+	in.expressive = false
+	stage := startExecutionStage(ctx, "audio", "Prepare TTS", "")
+	stage.finish("", speechErr)
+	result := runSpeechReply(ctx, chat, in, active, func(text string, waiting bool) error {
+		if waiting || strings.TrimSpace(text) == "" {
+			return nil
+		}
+		return speechErr
+	}, time.Now())
+	if result.err != nil {
+		return result, result.err
+	}
+	if result.deviceControls == 0 || strings.TrimSpace(result.reply) != "" {
+		return result, speechErr
+	}
+	return result, ctx.Err()
 }
 
 func (u *VoiceUsecase) replySynthesizer(provider string) (tts.DuplexSynthesizer, error) {
@@ -174,7 +223,6 @@ func (u *VoiceUsecase) replySynthesizer(provider string) (tts.DuplexSynthesizer,
 func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, duplex tts.DuplexSynthesizer, format audio.Format, emit func(audio.Chunk) error) (speechReply, error) {
 	start := time.Now()
 	in.expressive = expressiveVoiceEnabled(active.Voice.Provider, duplex)
-	in.deviceControls = newDeviceControlTurn(ctx, active)
 	request := tts.DuplexRequest{Voice: active.Voice.Reference, Format: format}
 	if in.expressive {
 		request.TextFormat = tts.TextInlineTag
