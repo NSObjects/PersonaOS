@@ -1,0 +1,29 @@
+name: Character acceptance harness (offline)
+
+on:
+  pull_request:
+    paths:
+      - 'tests/e2e/character_knowledge_live.py'
+      - 'tests/e2e/test_character_knowledge_live.py'
+      - 'tests/e2e/knowledge_assertions.py'
+      - 'tests/e2e/test_knowledge_assertions.py'
+      - 'tests/e2e/voice_live.py'
+      - 'tests/e2e/voice_latency_report.py'
+      - '.github/workflows/character-acceptance-offline.yml'
+      - '.github/workflows/demo-live-voice.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate character harness without credentials or network
+        working-directory: tests/e2e
+        run: |
+          python3 -m py_compile character_knowledge_live.py test_character_knowledge_live.py
+          python3 -m unittest -v test_character_knowledge_live test_knowledge_assertions

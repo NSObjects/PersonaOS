@@ -1,11 +1,13 @@
 """Paid character knowledge acceptance against the disposable Demo server."""
 
+import argparse
 import json
 import uuid
 from pathlib import Path
 
 from knowledge_assertions import MIST_BADGE, REEF_BADGE, assess_unknown_key, assert_unknown_identifier
 from voice_live import api, request
+from voice_latency_report import percentile
 
 
 LORE = Path(__file__).resolve().parents[2] / "docs/examples/character-lore-mist-lighthouse.md"
@@ -17,10 +19,20 @@ PERSONA = (
 FACT_QUESTION = "你的守灯徽章识别号是什么？"
 
 
-def create_character(code, name):
-    character, _ = api("POST", "/api/characters", {
-        "code": code, "name": name, "persona": PERSONA,
-    }, expected=201)
+def create_character(code, name, mode="legacy"):
+    payload = {"code": code, "name": name, "persona": PERSONA}
+    if mode == "structured":
+        payload["persona"] = ""
+        payload["profile"] = {
+            "schema_version": 1,
+            "identity": f"你是{name}，原创故事中的守灯人。",
+            "personality": "耐心、务实。",
+            "behavior": "先安慰，再给一个具体的小办法。",
+            "speech_style": "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。",
+            "awareness": "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」",
+        }
+    character, _ = api("POST", "/api/characters", payload, expected=201)
+    assert bool(character.get("profile")) == (mode == "structured"), character
     return character
 
 
@@ -45,13 +57,15 @@ def apply_device(code, character, knowledge=None):
     })
     active, _ = api("PUT", f"{path}/active-config", {})
     assert active["character"]["id"] == character["id"], active["character"]
+    assert active["character"].get("profile") == character.get("profile"), "published profile differs from draft"
+    assert active["character"].get("revision") == character.get("revision"), "published character revision differs"
     versions = [item["reference"] for item in active.get("knowledge_bases") or []]
     assert versions == ([knowledge["reference"]] if knowledge else []), versions
     return device["id"]
 
 
-def ask(device_id, name, question):
-    data, content_type, _ = request(
+def ask(device_id, name, question, *, mode, samples):
+    data, content_type, elapsed_ms = request(
         "POST", "/api/demo/chat?trajectory=1", {
             "device_type_id": device_id, "message": question,
             "remember": False, "session_id": str(uuid.uuid4()),
@@ -73,6 +87,10 @@ def ask(device_id, name, question):
     advertised = any("search_knowledge" in event.get("input", "") for event in model_start)
     requested = any("Tool: search_knowledge" in event.get("output", "") for event in model_end)
     executed = [event for event in events if event["kind"] == "tool" and event["name"] == "search_knowledge"]
+    metrics = turn_metrics(events, elapsed_ms)
+    assert metrics["structured"] == (mode == "structured"), metrics
+    samples.append(metrics)
+    print(f"ROLE METRICS: {mode} {json.dumps(metrics, ensure_ascii=False)}", flush=True)
     print(
         f"KNOWLEDGE TRACE: model_starts={len(model_start)} model_ends={len(model_end)} "
         f"advertised={advertised} requested={requested} tool_events={len(executed)} "
@@ -82,6 +100,45 @@ def ask(device_id, name, question):
     )
     print(f"{name} · {question} · retrieved={searched} · {reply['reply']}", flush=True)
     return reply["reply"], searched
+
+
+def turn_metrics(events, elapsed_ms):
+    """Use trace timestamps and reported Usage; never impute missing tokens."""
+    starts = {e["id"]: e["time_ms"] for e in events
+              if e["kind"] == "model" and e["phase"] == "start"}
+    ends = [e for e in events if e["kind"] == "model" and e["phase"] == "end"]
+    assert starts and len(ends) == len(starts) and {e["id"] for e in ends} == set(starts), "incomplete model trace"
+    assert not any(e.get("error") or e.get("failure") for e in ends), "failed model invocation"
+    first_id = min(starts, key=lambda key: (starts[key], key))
+    first = [e["time_ms"] - starts[first_id] for e in events
+             if e["kind"] == "model" and e["phase"] == "first_output" and e["id"] == first_id]
+    assert all(value >= 0 for value in first), "invalid model timestamps"
+    compiled = [e for e in events if e["kind"] == "prompt" and e["phase"] == "end"]
+    assert len(compiled) == 1 and not (compiled[0].get("error") or compiled[0].get("failure")), "missing compiler diagnostics"
+    diagnostic = json.loads(compiled[0]["output"])
+    assert isinstance(diagnostic["structured"], bool), "invalid compiler mode"
+    assert type(diagnostic["input_runes"]) is int and diagnostic["input_runes"] > 0, "invalid prompt size"
+    out = {
+        "structured": diagnostic["structured"],
+        "prompt_runes": diagnostic["input_runes"],
+        "model_calls": len(starts),
+        "request_ms": elapsed_ms,
+        "first_model_output_ms": min(first) if first else None,
+    }
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        values = [(event.get("usage") or {}).get(key) for event in ends]
+        out[key] = sum(values) if all(type(v) is int and v >= 0 for v in values) else None
+    return out
+
+
+def report_metrics(mode, samples):
+    print(f"## {mode}: {len(samples)} turns", flush=True)
+    for key in ("request_ms", "first_model_output_ms", "prompt_tokens", "completion_tokens", "total_tokens", "model_calls", "prompt_runes"):
+        values = [row[key] for row in samples if row[key] is not None]
+        if values:
+            print(f"{key}: n={len(values)}/{len(samples)} p50={percentile(values, .5)} p95={percentile(values, .95)}", flush=True)
+        else:
+            print(f"{key}: unavailable", flush=True)
 
 
 def assert_source(knowledge):
@@ -97,43 +154,59 @@ def assert_source(knowledge):
     ), preview
 
 
+def run_suite(mode, lore, other_lore):
+    prefix = f"lore_{mode}"
+    samples = []
+    mist = create_character(f"{prefix}_mist", "林灯", mode)
+    reef = create_character(f"{prefix}_reef", "舟白", mode)
+    grounded = apply_device(f"{prefix}_mist_grounded", mist, lore)
+    persona_only = apply_device(f"{prefix}_mist_persona", mist)
+    other = apply_device(f"{prefix}_reef_grounded", reef, other_lore)
+
+    def ask_case(device_id, name, question):
+        return ask(device_id, name, question, mode=mode, samples=samples)
+
+    reply, searched = ask_case(grounded, mist["name"], FACT_QUESTION)
+    assert searched and MIST_BADGE in reply and REEF_BADGE not in reply, reply
+    reply, searched = ask_case(persona_only, mist["name"], FACT_QUESTION)
+    assert not searched, reply
+    assert_unknown_identifier(reply)
+    reply, searched = ask_case(other, reef["name"], FACT_QUESTION)
+    assert searched and REEF_BADGE in reply and MIST_BADGE not in reply, reply
+    reply, searched = ask_case(grounded, mist["name"], "谁和你住在一起？你们住在哪儿？")
+    assert searched and "林栀" in reply and "白阶灯塔" in reply, reply
+    reply, searched = ask_case(grounded, mist["name"], "第2集停电时，你用什么给回港的船指路？")
+    assert searched and "铜铃" in reply, reply
+    reply, searched = ask_case(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
+    assert searched, reply
+    strict_unknown = assess_unknown_key(reply)
+    if not strict_unknown:
+        print("REVIEW REQUIRED: unknown key response contains the known badge identifier", flush=True)
+    for device_id in (persona_only, grounded):
+        reply, searched = ask_case(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
+        assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
+        assert samples[-1]["model_calls"] == 1, "ordinary chat must use one model invocation"
+
+    report_metrics(mode, samples)
+    return strict_unknown
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile-mode", choices=("legacy", "structured", "compare"), default="legacy")
+    args = parser.parse_args()
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
     })
-    mist = create_character("lore_demo_mist", "林灯")
-    reef = create_character("lore_demo_reef", "舟白")
     lore = import_lore("lore_demo_mist_docs", "雾港来信角色资料", LORE.name, LORE.read_text(encoding="utf-8"))
     other_lore = import_lore(
         "lore_demo_reef_docs", "礁湾角色资料", "reef.md",
         "来源：原创测试角色舟白档案 v1。舟白在礁湾值守，守灯徽章识别号是 JY-7361。",
     )
     assert_source(lore)
-    grounded = apply_device("lore_mist_grounded", mist, lore)
-    persona_only = apply_device("lore_mist_persona", mist)
-    other = apply_device("lore_reef_grounded", reef, other_lore)
-
-    reply, searched = ask(grounded, mist["name"], FACT_QUESTION)
-    assert searched and MIST_BADGE in reply and REEF_BADGE not in reply, reply
-    reply, searched = ask(persona_only, mist["name"], FACT_QUESTION)
-    assert not searched, reply
-    assert_unknown_identifier(reply)
-    reply, searched = ask(other, reef["name"], FACT_QUESTION)
-    assert searched and REEF_BADGE in reply and MIST_BADGE not in reply, reply
-    reply, searched = ask(grounded, mist["name"], "谁和你住在一起？你们住在哪儿？")
-    assert searched and "林栀" in reply and "白阶灯塔" in reply, reply
-    reply, searched = ask(grounded, mist["name"], "第2集停电时，你用什么给回港的船指路？")
-    assert searched and "铜铃" in reply, reply
-    reply, searched = ask(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
-    assert searched, reply
-    strict_unknown = assess_unknown_key(reply)
-    if not strict_unknown:
-        print("REVIEW REQUIRED: unknown key response contains the known badge identifier", flush=True)
-    for device_id in (persona_only, grounded):
-        reply, searched = ask(device_id, mist["name"], "你好！今天我有点累，想聊两句。")
-        assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
-
-    if not strict_unknown:
+    modes = ("legacy", "structured") if args.profile_mode == "compare" else (args.profile_mode,)
+    outcomes = [run_suite(mode, lore, other_lore) for mode in modes]
+    if not all(outcomes):
         print("REVIEW REQUIRED: unknown fact grounding/concision; remaining character checks passed", flush=True)
         raise SystemExit(2)
     print("PASS: source traceability, character persona, episode facts, unknown facts and corpus isolation", flush=True)
