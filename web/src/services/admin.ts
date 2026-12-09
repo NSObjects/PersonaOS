@@ -1194,6 +1194,29 @@ export async function getDemoMemory(deviceId: number, signal?: AbortSignal): Pro
   return response.data;
 }
 
+export type DemoMemoryEntry = {
+  id: string;
+  kind: string;
+  content: string;
+  source_quote: string;
+  source_at: string;
+  revision: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DemoMemoryEntryPage = {
+  entries: DemoMemoryEntry[];
+  next_cursor?: string;
+};
+
+export async function listDemoMemoryEntries(deviceId: number, after: string, signal?: AbortSignal): Promise<DemoMemoryEntryPage> {
+  const response = await request<Envelope<DemoMemoryEntryPage>>(`/api/demo/memory/${deviceId}/entries`, {
+    params: { after_id: after }, signal,
+  });
+  return response.data;
+}
+
 export async function clearDemoMemory(deviceId: number): Promise<void> {
   await request(`/api/demo/memory/${deviceId}/all`, { method: 'DELETE' });
 }

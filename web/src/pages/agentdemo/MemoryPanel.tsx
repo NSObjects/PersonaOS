@@ -2,6 +2,8 @@ import { Alert, Button, Modal, Popconfirm, Space, Typography, message } from 'an
 import React, { useEffect, useState } from 'react';
 import { type DemoMemorySnapshot, clearDemoMemory, getDemoMemory } from '@/services/admin';
 
+import MemoryEntries from './MemoryEntries';
+
 export default function MemoryPanel({ deviceId, onClose }: { deviceId: number; onClose: () => void }) {
   const [snapshot, setSnapshot] = useState<DemoMemorySnapshot>();
   const [revision, setRevision] = useState(0);
@@ -45,7 +47,7 @@ export default function MemoryPanel({ deviceId, onClose }: { deviceId: number; o
         {snapshot?.extracting && <Alert type="warning" showIcon message="后台正在保存记忆，请稍后刷新。" />}
         {error && <Alert type="error" showIcon message="记忆读取失败，请检查权限和服务端连接。" />}
         <Button disabled={loading || deleting} onClick={() => setRevision((current) => current + 1)}>刷新记忆</Button>
-        {snapshot && (
+        {!loading && snapshot && (
           <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
             <Typography.Text strong>长期偏好与约定</Typography.Text>
             <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
@@ -55,6 +57,7 @@ export default function MemoryPanel({ deviceId, onClose }: { deviceId: number; o
             <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
               {snapshot.dynamic || '暂无近期记忆'}
             </Typography.Paragraph>
+            <MemoryEntries key={`${deviceId}:${revision}`} deviceId={deviceId} disabled={deleting} />
             <Popconfirm title="清除该角色的全部长期记忆及待整理内容？" onConfirm={clear}>
               <Button danger disabled={loading || deleting || snapshot.extracting}>清除长期记忆</Button>
             </Popconfirm>
