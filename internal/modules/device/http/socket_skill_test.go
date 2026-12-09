@@ -18,6 +18,7 @@ import (
 const (
 	socketMotionRef  = "action:raise_hand"
 	socketMotionTool = "self.otto.action"
+	socketMotionList = `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer","minimum":-1,"maximum":1},"speed":{"type":"integer","minimum":100,"maximum":3000}},"required":["action","direction","speed"]}}]}}`
 )
 
 func socketSkillConfig(deviceTypeID int64) catalog.PublishedDeviceConfig {
@@ -69,7 +70,7 @@ func TestDeviceSkillDispatchBeforeVoiceWithoutACK(t *testing.T) {
 	conn := deviceTestConn(t, simulateRecognition, skillTestReply)
 	sid := readFirmwareHelloWithMCP(t, conn)
 	initializeMCPTestDevice(t, conn, sid)
-	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"self.otto.action","inputSchema":{"type":"object","properties":{"action":{"type":"string"},"direction":{"type":"integer","minimum":-1,"maximum":1},"speed":{"type":"integer","minimum":100,"maximum":3000}},"required":["action","direction","speed"]}}]}}`)
+	writeMCPTestResponse(t, conn, sid, socketMotionList)
 	sendTestUtterance(t, conn, sid)
 	assertReplyEvent(t, conn, sid, sttMessage, "")
 	request := readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20))
@@ -136,4 +137,46 @@ func TestDeviceActionWindowDoesNotTreatACKAsCompletion(t *testing.T) {
 	if !window.allows(2, now.Add(demoActionInterval)) {
 		t.Fatal("later turn blocked")
 	}
+}
+
+func TestSilentDeviceActionCompletesAndNextTurnSpeaks(t *testing.T) {
+	first := make(chan struct{}, 1)
+	first <- struct{}{}
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		if len(in.History) != 0 {
+			return agent.ChatOutput{}, errors.New("silent action polluted dialog history")
+		}
+		select {
+		case <-first:
+			plan := agent.ResolveDeviceSkills(ctx, socketSkillConfig(in.DeviceTypeID))
+			if plan.MaxControls != 1 || plan.Dispatch == nil {
+				return agent.ChatOutput{}, errors.New("missing device action budget")
+			}
+			if err := plan.Dispatch(socketMotionRef); err != nil {
+				return agent.ChatOutput{}, err
+			}
+			return agent.ChatOutput{DeviceTypeID: in.DeviceTypeID, DeviceControls: 1}, nil
+		default:
+			return testReply(ctx, in, emit)
+		}
+	})
+	sid := readFirmwareHelloWithMCP(t, conn)
+	initializeMCPTestDevice(t, conn, sid)
+	writeMCPTestResponse(t, conn, sid, socketMotionList)
+
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	readMCPTestRequest(t, conn, sid, "tools/call", uint32(1<<20))
+	// No TTS start or binary audio may precede the terminal stop.
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+
+	// The firmware has not acknowledged the first action. Neither ACK
+	// nor audio should be required to release a successfully submitted turn.
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	for range 2 {
+		assertTestPacket(t, conn)
+	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 }
