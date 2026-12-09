@@ -59,11 +59,11 @@ func (h *Handler) LiveVoice(c *echo.Context) error {
 		writeASREvent(conn, asrSocketEvent{Type: streamEventError, Error: usecase.DescribeExecutionFailure(err, "", "turn")})
 		return nil
 	}
-	serveVoiceTurn(ctx, cancel, conn, turn, format, h.voice.RecognizeLiveCaptureDetailed, h.voice.ReplyRuntime(h.chat))
+	serveVoiceTurn(ctx, cancel, conn, turn, format, h.voice.RecognizeLiveCaptureDetailed, h.voice.ReplyRuntime(h.chat), h.voice.StartTTSWarmup)
 	return nil
 }
 
-func serveVoiceTurn(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, turn *usecase.ConversationTurn, format string, recognize func(context.Context, io.ReadCloser, string) (usecase.SpeechRecognition, error), reply func(context.Context, usecase.ChatInput, func(audio.Chunk) error) (usecase.ChatOutput, error)) {
+func serveVoiceTurn(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, turn *usecase.ConversationTurn, format string, recognize func(context.Context, io.ReadCloser, string) (usecase.SpeechRecognition, error), reply func(context.Context, usecase.ChatInput, func(audio.Chunk) error) (usecase.ChatOutput, error), warmup func(context.Context, int64) func()) {
 	input := &socketAudioReader{conn: conn, onEnd: func() {
 		// Capture has reached EOF. The sole reader now watches for a close
 		// or unexpected further messages during the reply.
@@ -82,6 +82,7 @@ func serveVoiceTurn(ctx context.Context, cancel context.CancelFunc, conn *websoc
 	}
 	err := runTrajectoryFrames(ctx, write, func(ctx context.Context, emitAudio func(audio.Chunk) error, emitFrame func(trajectoryFrame) error, deliver func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
 		return turn.RunSpeech(ctx, usecase.SpeechTurn{
+			Warmup: warmup,
 			Recognize: func(ctx context.Context) (usecase.SpeechRecognition, error) {
 				if err := emitFrame(trajectoryFrame{Type: streamEventReady}); err != nil {
 					return usecase.SpeechRecognition{}, err
