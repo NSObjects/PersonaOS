@@ -156,7 +156,7 @@ func validatePublishResource(candidate Resource, kind ResourceKind) (Resource, e
 	}
 	resource, err = resource.WithToolConfig(candidate.ToolConfig)
 	if err != nil {
-		return Resource{}, fmt.Errorf("%w: invalid %s configuration (resource %d): %v", ErrInvalidPublishedConfig, kind, candidate.ID, err)
+		return Resource{}, fmt.Errorf("%w: invalid %s configuration (resource %d): %w", ErrInvalidPublishedConfig, kind, candidate.ID, err)
 	}
 	return resource, nil
 }
