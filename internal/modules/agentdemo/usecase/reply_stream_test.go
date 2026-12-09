@@ -318,3 +318,56 @@ func TestSpeechInputTimingRecordsFirstSubmissionAndPunctuation(t *testing.T) {
 		t.Fatalf("unexpected waiting timing: %+v", waiting)
 	}
 }
+
+func TestCanceledReplySkipsProviderOpen(t *testing.T) {
+	for _, device := range []bool{false, true} {
+		t.Run(map[bool]string{false: "eager", true: "lazy"}[device], func(t *testing.T) {
+			testCanceledReplySkipsProviderOpen(t, device)
+		})
+	}
+}
+
+func testCanceledReplySkipsProviderOpen(t *testing.T, device bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// Cancel exactly at the open boundary, after the lazy sender needs
+	// synthesis. The stub ignores cancellation when opening immediately,
+	// so this test observes whether the provider was actually invoked.
+	ctx = WithExecutionObserver(ctx, func(event ExecutionEvent) {
+		if event.Name == "Open TTS" && event.Phase == executionStart {
+			cancel()
+		}
+	})
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		DeviceType: domain.DeviceType{ID: 7},
+		Character:  domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice:      &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	if device {
+		ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+			return DeviceSkillPlan{
+				Skills: []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
+				Dispatch: func(string) error {
+					return nil
+				},
+			}
+		})
+	}
+	opened := make(chan time.Time, 1)
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return &duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}, deadline: opened}, nil
+	}, audio.Format{})
+	chat := NewChatUsecase(config, &deviceControlTestModel{raw: streamTestMessage})
+	run := voice.ReplyRuntime(chat)
+	if device {
+		run = voice.DeviceReplyRuntime(chat)
+	}
+	_, err := run(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(audio.Chunk) error {
+		t.Error("canceled reply produced audio")
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || len(opened) != 0 {
+		t.Fatalf("device=%t provider opens=%d err=%v", device, len(opened), err)
+	}
+}

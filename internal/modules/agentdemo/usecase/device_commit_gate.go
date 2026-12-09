@@ -13,7 +13,7 @@ const (
 )
 
 // deviceCommitGate belongs to one Assistant message. A possible Tool Call
-// delays the first authorized device event and every subsequent event, so
+// delays the first device event and every subsequent event, so
 // dependent speech cannot overtake a device action or falsely acknowledge it.
 // Neither this gate nor the Decoder authorizes physical execution.
 type deviceCommitGate struct {
