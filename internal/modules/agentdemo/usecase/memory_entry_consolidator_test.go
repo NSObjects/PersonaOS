@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	entryFixtureOld = "曾经喜欢拼图"
-	entryFixtureNew = "现在喜欢木工"
+	entryFixtureOld  = "曾经喜欢拼图"
+	entryFixtureNew  = "现在喜欢木工"
 	entryFixtureGoal = "计划制作书架"
 )
 

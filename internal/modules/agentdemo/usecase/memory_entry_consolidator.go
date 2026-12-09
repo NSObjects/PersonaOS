@@ -41,6 +41,7 @@ func withEntryCandidates(input consolidationInput, candidates []memory.Entry) co
 	for i := range input.Dialogs {
 		input.Dialogs[i].SourceIndex = i + 1
 	}
+	input.ExistingEntries = make([]consolidationCandidate, 0, len(candidates))
 	for i, entry := range candidates {
 		input.ExistingEntries = append(input.ExistingEntries, consolidationCandidate{
 			Index: i + 1, Kind: entry.Kind, Content: entry.Content,

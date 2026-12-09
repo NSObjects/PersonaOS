@@ -39,8 +39,11 @@ type MemoryConsolidator struct {
 
 // NewMemoryConsolidator uses the existing durable conversation archive.
 func NewMemoryConsolidator(store memory.ConsolidationStore) *MemoryConsolidator {
-	entries, _ := store.(entryConsolidationStore)
-	return &MemoryConsolidator{store: store, entries: entries}
+	c := &MemoryConsolidator{store: store}
+	if entries, ok := store.(entryConsolidationStore); ok {
+		c.entries = entries
+	}
+	return c
 }
 
 type consolidationDialog struct {
@@ -101,6 +104,9 @@ func (c *MemoryConsolidator) publishBatch(ctx context.Context, scope memory.Scop
 		candidates, err = c.entries.ListRecentEntries(ctx, scope, consolidationCandidateLimit)
 		if err != nil {
 			return fmt.Errorf("read memory entry candidates: %w", err)
+		}
+		if len(candidates) > consolidationCandidateLimit {
+			return errors.New("memory candidate limit exceeded")
 		}
 		input = withEntryCandidates(input, candidates)
 		instruction += entryConsolidationInstruction
