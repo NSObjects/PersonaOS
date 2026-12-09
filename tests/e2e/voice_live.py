@@ -490,7 +490,7 @@ def live_configured_tool_feedback(device_id, voice_id):
 
 
 
-def configure_paid_providers():
+def configure_paid_providers(character_only=False):
     configs_path = "/api/system/provider-configs"
     statuses, _ = api("GET", "/api/demo/status")
     assert not statuses["llm"] and not statuses["knowledge"], statuses
@@ -512,26 +512,32 @@ def configure_paid_providers():
         "base_url": os.environ.get("PERSONAOS_LLM_BASE_URL", ""),
         "extra_fields": os.environ.get("PERSONAOS_LLM_EXTRA_FIELDS", ""),
     }, ("api_key",))
-    configure("asr", {"provider": "aliyun"})
-    configure("aliyun", {"api_key": os.environ["DASHSCOPE_API_KEY"]}, ("api_key",))
-    configure("volcengine", {
-        "ark_api_key": os.environ["PERSONAOS_EMBEDDING_API_KEY"],
-        "speech_api_key": os.environ.get("VOLCENGINE_API_KEY", ""),
-    }, ("ark_api_key", "speech_api_key"))
-    configure("deepseek", {"api_key": os.environ.get("DEEPSEEK_API_KEY", "")}, ("api_key",))
-
-    request("PATCH", f"{configs_path}/asr", {"provider": "invalid"}, expected=400)
+    ark = {"ark_api_key": os.environ["PERSONAOS_EMBEDDING_API_KEY"]}
+    if character_only:
+        configure("volcengine", ark, ("ark_api_key",))
+    else:
+        configure("asr", {"provider": "aliyun"})
+        configure("aliyun", {"api_key": os.environ["DASHSCOPE_API_KEY"]}, ("api_key",))
+        configure("volcengine", {
+            **ark, "speech_api_key": os.environ.get("VOLCENGINE_API_KEY", ""),
+        }, ("ark_api_key", "speech_api_key"))
+        configure("deepseek", {"api_key": os.environ.get("DEEPSEEK_API_KEY", "")}, ("api_key",))
+        request("PATCH", f"{configs_path}/asr", {"provider": "invalid"}, expected=400)
     views, _ = api("GET", configs_path)
     operation_logs, _, _ = request("GET", "/api/logs/operations")
     assert b"provider_config" in operation_logs, "No provider config audit entry"
     system_configs, _, _ = request("GET", "/api/system/configs")
     for record in (json.dumps(views).encode(), operation_logs, system_configs):
         assert all(secret.encode() not in record for secret in secrets), "Management response exposed a credential"
-    asr = next(view for view in views if view["id"] == "asr")
-    assert asr["source"] == "database" and asr["values"]["provider"] == "aliyun", asr
     statuses, _ = api("GET", "/api/demo/status")
-    assert statuses["llm"] and statuses["asr"] and statuses["knowledge"] and statuses["tts"]["aliyun"], statuses
-    print("PASS: admin-managed paid credentials are redacted and hot-applied; invalid update was rejected", flush=True)
+    assert statuses["llm"] and statuses["knowledge"], statuses
+    if character_only:
+        print("PASS: admin-managed LLM and embedding credentials are redacted and hot-applied", flush=True)
+    else:
+        asr = next(view for view in views if view["id"] == "asr")
+        assert asr["source"] == "database" and asr["values"]["provider"] == "aliyun", asr
+        assert statuses["asr"] and statuses["tts"]["aliyun"], statuses
+        print("PASS: admin-managed paid credentials are redacted and hot-applied; invalid update was rejected", flush=True)
 
 
 def live_admin_volcengine(device_id, original_voice, directory):
@@ -706,8 +712,12 @@ def main():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configure", action="store_true", help="configure the disposable API before acceptance")
-    if parser.parse_args().configure:
+    parser.add_argument("--character-only", action="store_true", help="configure only LLM and embedding; requires --configure")
+    args = parser.parse_args()
+    if args.character_only and not args.configure:
+        parser.error("--character-only requires --configure")
+    if args.configure:
         api("POST", "/api/auth/login", {"username": "ciadmin", "password": "ci-administrator-only"})
-        configure_paid_providers()
+        configure_paid_providers(character_only=args.character_only)
     else:
         main()

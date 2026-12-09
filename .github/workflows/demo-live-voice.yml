@@ -6,10 +6,10 @@ on:
       target:
         description: Acceptance target
         type: choice
-        options: [device, web, controls]
+        options: [device, web, controls, character]
         default: device
       character_mode:
-        description: Character knowledge profile mode (web target only; compare doubles chat cases)
+        description: Character knowledge profile mode (web or character; compare doubles chat cases)
         type: choice
         options: [legacy, structured, compare]
         default: legacy
@@ -23,8 +23,8 @@ concurrency:
 
 jobs:
   live:
-    if: inputs.target == 'web'
-    name: Real Aliyun Opus / Eino / memory
+    if: inputs.target == 'web' || inputs.target == 'character'
+    name: Real character knowledge / optional web voice
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -64,9 +64,15 @@ jobs:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
           DASHSCOPE_WS_ENDPOINT: ${{ vars.DASHSCOPE_WS_ENDPOINT }}
           DASHSCOPE_TTS_VOICE: ${{ vars.DASHSCOPE_TTS_VOICE || 'longanyang' }}
+          PERSONAOS_EMBEDDING_API_KEY: ${{ secrets.PERSONAOS_EMBEDDING_API_KEY }}
+          ACCEPTANCE_TARGET: ${{ inputs.target }}
         run: |
           missing=0
-          for name in DASHSCOPE_API_KEY DASHSCOPE_TTS_VOICE PERSONAOS_LLM_API_KEY PERSONAOS_LLM_MODEL; do
+          required=(PERSONAOS_LLM_API_KEY PERSONAOS_LLM_MODEL PERSONAOS_EMBEDDING_API_KEY)
+          if [ "$ACCEPTANCE_TARGET" = web ]; then
+            required+=(DASHSCOPE_API_KEY DASHSCOPE_TTS_VOICE)
+          fi
+          for name in "${required[@]}"; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing repository secret or variable: $name"
               missing=1
@@ -76,6 +82,7 @@ jobs:
             echo "Live voice NOT VALIDATED: configuration missing." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          if [ "$ACCEPTANCE_TARGET" != web ]; then exit 0; fi
           case "$DASHSCOPE_WS_ENDPOINT" in
             ""|wss://*/api-ws/v1/inference) ;;
             *) echo "::error::DASHSCOPE_WS_ENDPOINT must be empty or a secure inference endpoint"; exit 1 ;;
@@ -89,11 +96,14 @@ jobs:
           go mod download
           go mod verify
           git diff --exit-code -- go.mod go.sum
-      - name: Verify test script and install audio tools
-        timeout-minutes: 4
+      - name: Verify test scripts offline
         run: |
           python3 -m py_compile tests/e2e/voice_live.py tests/e2e/character_knowledge_live.py
           (cd tests/e2e && python3 -m unittest -v test_knowledge_assertions test_voice_assertions test_character_knowledge_live)
+      - name: Install audio tools
+        if: inputs.target == 'web'
+        timeout-minutes: 4
+        run: |
           # Avoid slow and inconsistent Ubuntu package mirrors. Use the
           # version-pinned static releases and verify both published digests.
           set -euo pipefail
@@ -140,10 +150,13 @@ jobs:
           VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           PERSONAOS_CHARACTER_MODE: ${{ inputs.character_mode }}
+          ACCEPTANCE_TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          printf '月光徽章的编号是 LX-7429。\n' > /tmp/personaos-ci-lore.txt
-          /tmp/personaos-live --config configs/config.ci.toml knowledge-index ci-lore /tmp/personaos-ci-lore.txt
+          if [ "$ACCEPTANCE_TARGET" = web ]; then
+            printf '月光徽章的编号是 LX-7429。\n' > /tmp/personaos-ci-lore.txt
+            /tmp/personaos-live --config configs/config.ci.toml knowledge-index ci-lore /tmp/personaos-ci-lore.txt
+          fi
           # Keep credentials available to the acceptance client only. The app
           # must resolve every paid credential from the admin-managed database.
           env -u PERSONAOS_LLM_API_KEY -u PERSONAOS_LLM_MODEL -u PERSONAOS_LLM_BASE_URL \
@@ -169,18 +182,24 @@ jobs:
             -H 'Content-Type: application/json' \
             --data '{"username":"ciadmin","display_name":"CI Admin","password":"ci-administrator-only","site_name":"PersonaOS Voice CI"}' \
             http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
-          python3 -u tests/e2e/voice_live.py --configure | tee -a "$GITHUB_STEP_SUMMARY"
+          configure_args=(--configure)
+          if [ "$ACCEPTANCE_TARGET" = character ]; then configure_args+=(--character-only); fi
+          python3 -u tests/e2e/voice_live.py "${configure_args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           knowledge_status=0
           python3 -u tests/e2e/character_knowledge_live.py --profile-mode "$PERSONAOS_CHARACTER_MODE" | tee -a "$GITHUB_STEP_SUMMARY" || knowledge_status=$?
           voice_status=0
-          python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY" || voice_status=$?
+          if [ "$ACCEPTANCE_TARGET" = web ]; then
+            python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY" || voice_status=$?
+            echo "Web voice exit: $voice_status (0=pass)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Web voice: not requested" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           echo "Character knowledge exit: $knowledge_status (0=pass, 2=review required)" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Web voice exit: $voice_status (0=pass)" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$knowledge_status" != 0 ] || [ "$voice_status" != 0 ]; then
             exit 1
           fi
       - name: Report server voice timing
-        if: always()
+        if: always() && inputs.target == 'web'
         run: |
           if [ -f /tmp/personaos-live.log ]; then
             jq -Rrc 'fromjson? | select(.message == "demo voice reply timing") | {tts_open_ms,llm_first_text_ms,tts_first_text_sent_ms,tts_first_punctuation_sent_ms,llm_done_ms,tts_input_closed_ms,tts_first_send_runes,tts_text_sends,tts_first_send_waiting,first_audio_bytes_ms,total_ms}' /tmp/personaos-live.log | tee -a "$GITHUB_STEP_SUMMARY"
@@ -192,7 +211,7 @@ jobs:
           if [ -f /tmp/personaos-live.log ]; then
             jq -Rrc 'fromjson? | select((.message == "API internal error" and ((.path // "") | startswith("/api/demo/"))) or .message == "demo voice stream failed" or .message == "demo execution diagnostic" or .message == "demo memory lookup skipped" or .message == "demo memory background job failed") | {request_id, path, detail, error, execution_failure, error_type}' /tmp/personaos-live.log
           fi
-          echo "Live voice NOT VALIDATED. See the failed step and request ID." >> "$GITHUB_STEP_SUMMARY"
+          echo "Selected acceptance target not fully passed. See character review status and failed step." >> "$GITHUB_STEP_SUMMARY"
 
   device:
     if: inputs.target == 'device'
