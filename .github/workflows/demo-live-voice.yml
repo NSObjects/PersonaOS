@@ -8,6 +8,11 @@ on:
         type: choice
         options: [device, web, controls]
         default: device
+      character_mode:
+        description: Character knowledge profile mode (web target only; compare doubles chat cases)
+        type: choice
+        options: [legacy, structured, compare]
+        default: legacy
 
 permissions:
   contents: read
@@ -134,6 +139,7 @@ jobs:
           VOLCENGINE_API_KEY: ${{ secrets.VOLCENGINE_API_KEY }}
           VOLCENGINE_TTS_VOICE: ${{ vars.VOLCENGINE_TTS_VOICE }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          PERSONAOS_CHARACTER_MODE: ${{ inputs.character_mode }}
         run: |
           set -euo pipefail
           printf '月光徽章的编号是 LX-7429。\n' > /tmp/personaos-ci-lore.txt
@@ -165,7 +171,7 @@ jobs:
             http://127.0.0.1:9322/api/setup | jq -e '.data.initialized == true'
           python3 -u tests/e2e/voice_live.py --configure | tee -a "$GITHUB_STEP_SUMMARY"
           knowledge_status=0
-          python3 -u tests/e2e/character_knowledge_live.py | tee -a "$GITHUB_STEP_SUMMARY" || knowledge_status=$?
+          python3 -u tests/e2e/character_knowledge_live.py --profile-mode "$PERSONAOS_CHARACTER_MODE" | tee -a "$GITHUB_STEP_SUMMARY" || knowledge_status=$?
           voice_status=0
           python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY" || voice_status=$?
           echo "Character knowledge exit: $knowledge_status (0=pass, 2=review required)" | tee -a "$GITHUB_STEP_SUMMARY"
