@@ -64,9 +64,10 @@ type ExampleMessage struct {
 
 // ParseCharacterProfile decodes a bounded, versioned JSON definition.
 func ParseCharacterProfile(raw string) (CharacterProfile, error) {
-	var profile CharacterProfile
+	type wireProfile CharacterProfile
+	var profile wireProfile
 	if len(raw) == 0 || len(raw) > MaxCharacterProfileBytes || !utf8.ValidString(raw) {
-		return profile, ErrInvalidCharacterProfile
+		return CharacterProfile{}, ErrInvalidCharacterProfile
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -77,10 +78,21 @@ func ParseCharacterProfile(raw string) (CharacterProfile, error) {
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return CharacterProfile{}, ErrInvalidCharacterProfile
 	}
-	if err := profile.Validate(); err != nil {
+	value := CharacterProfile(profile)
+	if err := value.Validate(); err != nil {
 		return CharacterProfile{}, err
 	}
-	return profile, nil
+	return value, nil
+}
+
+// UnmarshalJSON enforces the same definition contract inside published snapshots.
+func (p *CharacterProfile) UnmarshalJSON(raw []byte) error {
+	value, err := ParseCharacterProfile(string(raw))
+	if err != nil {
+		return err
+	}
+	*p = value
+	return nil
 }
 
 // Validate checks storage bounds and complete examples without changing authored text.
