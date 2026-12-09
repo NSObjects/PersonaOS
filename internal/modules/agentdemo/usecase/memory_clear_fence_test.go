@@ -85,10 +85,14 @@ func TestCoreCacheDoesNotReturnClearedInFlightRead(t *testing.T) {
 	cache := NewCachedMemoryStore(blocked)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	done := make(chan memory.CoreMemory, 1)
+	type readResult struct {
+		value memory.CoreMemory
+		err   error
+	}
+	done := make(chan readResult, 1)
 	go func() {
-		value, _ := cache.ReadCore(ctx, scope)
-		done <- value
+		value, err := cache.ReadCore(ctx, scope)
+		done <- readResult{value: value, err: err}
 	}()
 	select {
 	case <-blocked.started:
@@ -101,7 +105,7 @@ func TestCoreCacheDoesNotReturnClearedInFlightRead(t *testing.T) {
 	close(blocked.release)
 	select {
 	case got := <-done:
-		if got != (memory.CoreMemory{}) || len(cache.entries) != 0 || len(cache.reads) != 0 {
+		if got.err != nil || got.value != (memory.CoreMemory{}) || len(cache.entries) != 0 || len(cache.reads) != 0 {
 			t.Fatalf("cleared read returned or cached: %+v", got)
 		}
 	case <-ctx.Done():
