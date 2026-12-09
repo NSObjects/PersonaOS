@@ -56,7 +56,7 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate
 			t.Errorf("unexpected snapshot: %v", active.DeviceType.ID)
 		}
 		return DeviceSkillPlan{
-			Skills:      []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
+			Skills: []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
 			Dispatch: func(ref string) error {
 				if ref != runtimeGestureRef {
 					t.Errorf("unexpected reference: %q", ref)
@@ -75,6 +75,26 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate
 		Character:  domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
 		Voice:      &domain.Resource{Provider: provider, Reference: streamTestVoice, Enabled: true},
 	}}
+	raw, marker, wantText, wantAudio := deviceControlTestOutput(expressive, silent, unknown, duplicate)
+	m := &deviceControlTestModel{raw: raw}
+	opened := make(chan time.Time, 1)
+	client := &expressiveStubClient{duplexClientStub: duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}, deadline: opened}, inline: expressive}
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return client, nil
+	}, audio.Format{})
+	var spoken strings.Builder
+	out, err := voice.DeviceReplyRuntime(NewChatUsecase(config, m))(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
+		if sent.Load() != 1 {
+			t.Errorf("audio arrived before device submission")
+		}
+		spoken.Write(chunk.Data)
+		return nil
+	})
+	assertDeviceControlReply(t, unknown, silent, out, err, sent.Load(), len(opened), spoken.String(), wantText, wantAudio)
+	assertDeviceControlInstruction(t, testMessageText(m.last[0]), marker)
+}
+
+func deviceControlTestOutput(expressive, silent, unknown, duplicate bool) (string, string, string, string) {
 	action := control.Event{Kind: control.Action, Value: runtimeWaveCode}
 	marker := control.FormatMarker(action)
 	raw, wantText, wantAudio := marker, "", ""
@@ -92,22 +112,7 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate
 	if unknown {
 		raw = control.FormatMarker(control.Event{Kind: control.Action, Value: "unknown_gesture"})
 	}
-	m := &deviceControlTestModel{raw: raw}
-	opened := make(chan time.Time, 1)
-	client := &expressiveStubClient{duplexClientStub: duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}, deadline: opened}, inline: expressive}
-	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
-		return client, nil
-	}, audio.Format{})
-	var spoken strings.Builder
-	out, err := voice.DeviceReplyRuntime(NewChatUsecase(config, m))(ctx, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
-		if sent.Load() != 1 {
-			t.Errorf("audio arrived before device submission")
-		}
-		spoken.Write(chunk.Data)
-		return nil
-	})
-	assertDeviceControlReply(t, unknown, silent, out, err, sent.Load(), len(opened), spoken.String(), wantText, wantAudio)
-	assertDeviceControlInstruction(t, testMessageText(m.last[0]), marker)
+	return raw, marker, wantText, wantAudio
 }
 
 func assertDeviceControlReply(t *testing.T, unknown, silent bool, out ChatOutput, err error, sent int32, opens int, spoken, wantText, wantAudio string) {
@@ -275,6 +280,7 @@ func TestCombinedCharacterControlsPreserveSpeechAndDispatchOrder(t *testing.T) {
 }
 
 func TestDeviceControlPerKindAttempts(t *testing.T) {
+	expressionRef := string(control.Expression) + ":" + expressiveHappyCode
 	var submitted []string
 	ctx := WithDeviceReplyProgress(t.Context(), nil)
 	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
@@ -282,7 +288,7 @@ func TestDeviceControlPerKindAttempts(t *testing.T) {
 			Skills: []DeviceSkill{
 				{Reference: runtimeGestureRef, Name: runtimeWaveName},
 				{Reference: "action:lower_hand", Name: "放手"},
-				{Reference: "expression:happy", Name: "开心"},
+				{Reference: expressionRef, Name: expressiveHappyCode},
 			},
 			Dispatch: func(ref string) error {
 				submitted = append(submitted, ref)
@@ -292,7 +298,7 @@ func TestDeviceControlPerKindAttempts(t *testing.T) {
 	})
 	turn := newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{})
 	action := control.Event{Kind: control.Action, Value: runtimeWaveCode}
-	expression := control.Event{Kind: control.Expression, Value: "happy"}
+	expression := control.Event{Kind: control.Expression, Value: expressiveHappyCode}
 	for _, event := range []control.Event{action, action, expression, expression} {
 		if err := turn.submit(ctx, event); err != nil {
 			t.Fatal(err)
@@ -301,7 +307,7 @@ func TestDeviceControlPerKindAttempts(t *testing.T) {
 	if err := turn.submit(ctx, control.Event{Kind: control.Action, Value: "lower_hand"}); err == nil {
 		t.Fatal("conflicting action was allowed")
 	}
-	if !slices.Equal(submitted, []string{runtimeGestureRef, "expression:happy"}) || turn.count() != 2 {
+	if !slices.Equal(submitted, []string{runtimeGestureRef, expressionRef}) || turn.count() != 2 {
 		t.Fatalf("submissions=%v count=%d", submitted, turn.count())
 	}
 }
