@@ -102,7 +102,7 @@ func TestPublishedDeviceSkillsRejectDuplicateReferences(t *testing.T) {
 	}
 	// Catalog entries with the same semantics can exist for different device
 	// types; distinct references in a single selection remain valid.
-	in.Skills[1].Reference = "expression:sad"
+	in.Skills[1].Reference = testSadExpression
 	if _, err := NewPublishedDeviceConfig(in); err != nil {
 		t.Fatal(err)
 	}

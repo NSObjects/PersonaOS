@@ -9,6 +9,7 @@ import (
 
 const (
 	testHappyExpression        = "expression:happy"
+	testSadExpression          = "expression:sad"
 	testInvalidDeviceReference = "system:reboot"
 )
 
@@ -35,7 +36,7 @@ func TestAuthorizedDeviceSkillsRequirePublishedSelectionAndHardware(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, supported := range [][]string{nil, {"expression:sad"}, {"action:happy"}} {
+	for _, supported := range [][]string{nil, {testSadExpression}, {"action:happy"}} {
 		if got := published.AuthorizedDeviceSkills(supported); len(got) != 0 {
 			t.Fatalf("hardware %v: got %v, want no commands", supported, got)
 		}
@@ -45,7 +46,7 @@ func TestAuthorizedDeviceSkillsRequirePublishedSelectionAndHardware(t *testing.T
 	if len(got) != 1 || got[0].ID != in.Skills[0].ID {
 		t.Fatalf("authorized = %v, want only the applied expression", got)
 	}
-	got[0].Reference = "expression:sad"
+	got[0].Reference = testSadExpression
 	if published.Skills[0].Reference != testHappyExpression {
 		t.Fatal("authorization result mutated the applied snapshot")
 	}
