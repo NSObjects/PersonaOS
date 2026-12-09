@@ -105,3 +105,9 @@ type EntryPublisher interface {
 type EntryReader interface {
 	ListEntries(context.Context, Scope, int64, int) ([]Entry, error)
 }
+
+// EntryCandidateReader loads a bounded recent candidate set for an eligible
+// consolidation batch. It is not called on the interactive reply path.
+type EntryCandidateReader interface {
+	ListRecentEntries(context.Context, Scope, int) ([]Entry, error)
+}

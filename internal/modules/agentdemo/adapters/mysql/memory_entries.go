@@ -14,9 +14,9 @@ import (
 )
 
 type memoryEntryModel struct {
-	ID              int64            `gorm:"primaryKey;index:idx_memory_entry_scope,priority:3"`
-	OwnerID         int64            `gorm:"not null;index:idx_memory_entry_scope,priority:1"`
-	CharacterID     int64            `gorm:"not null;index:idx_memory_entry_scope,priority:2"`
+	ID              int64            `gorm:"primaryKey;index:idx_memory_entry_scope,priority:3;index:idx_memory_entry_recent,priority:4"`
+	OwnerID         int64            `gorm:"not null;index:idx_memory_entry_scope,priority:1;index:idx_memory_entry_recent,priority:1"`
+	CharacterID     int64            `gorm:"not null;index:idx_memory_entry_scope,priority:2;index:idx_memory_entry_recent,priority:2"`
 	Kind            memory.EntryKind `gorm:"type:varchar(16);not null"`
 	Content         string           `gorm:"type:varchar(300);not null"`
 	SourceMessageID int64            `gorm:"not null"`
@@ -24,14 +24,15 @@ type memoryEntryModel struct {
 	Revision        uint64           `gorm:"not null"`
 	SourceAt        time.Time        `gorm:"not null"`
 	CreatedAt       time.Time        `gorm:"not null"`
-	UpdatedAt       time.Time        `gorm:"not null"`
+	UpdatedAt       time.Time        `gorm:"not null;index:idx_memory_entry_recent,priority:3"`
 }
 
 func (memoryEntryModel) TableName() string { return "memory_entries" }
 
 var (
-	_ memory.EntryPublisher = (*Store)(nil)
-	_ memory.EntryReader    = (*Store)(nil)
+	_ memory.EntryPublisher       = (*Store)(nil)
+	_ memory.EntryReader          = (*Store)(nil)
+	_ memory.EntryCandidateReader = (*Store)(nil)
 )
 
 // PublishMemoryEntries validates the current claim and commits the entire
@@ -136,6 +137,23 @@ func (s *Store) ListEntries(ctx context.Context, scope memory.Scope, afterID int
 		Where("id > ?", afterID).Order("id ASC").Limit(limit).Find(&rows).Error; err != nil {
 		return nil, apperr.WrapDatabase(err, "list memory entries")
 	}
+	return memoryEntries(scope, rows), nil
+}
+
+// ListRecentEntries loads the newest scoped candidates with stable tie order.
+func (s *Store) ListRecentEntries(ctx context.Context, scope memory.Scope, limit int) ([]memory.Entry, error) {
+	if ctx == nil || scope.OwnerID <= 0 || scope.CharacterID <= 0 || limit < 1 || limit > memory.MaxEntryPageSize {
+		return nil, apperr.NewBadRequest("invalid memory candidate limit")
+	}
+	var rows []memoryEntryModel
+	if err := s.db.WithContext(ctx).Where(scopePredicate, scope.OwnerID, scope.CharacterID).
+		Order("updated_at DESC, id DESC").Limit(limit).Find(&rows).Error; err != nil {
+		return nil, apperr.WrapDatabase(err, "list recent memory entries")
+	}
+	return memoryEntries(scope, rows), nil
+}
+
+func memoryEntries(scope memory.Scope, rows []memoryEntryModel) []memory.Entry {
 	entries := make([]memory.Entry, 0, len(rows))
 	for _, row := range rows {
 		entries = append(entries, memory.Entry{
@@ -144,5 +162,5 @@ func (s *Store) ListEntries(ctx context.Context, scope memory.Scope, afterID int
 			SourceAt: row.SourceAt, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		})
 	}
-	return entries, nil
+	return entries
 }

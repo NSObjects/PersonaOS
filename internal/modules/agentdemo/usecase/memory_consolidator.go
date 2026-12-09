@@ -33,23 +33,30 @@ const consolidationInstruction = "你负责整理角色陪伴的长期记忆，�
 // MemoryConsolidator performs one bounded background consolidation. The caller
 // supplies the pinned model and schedules this outside the reply path.
 type MemoryConsolidator struct {
-	store memory.ConsolidationStore
+	store   memory.ConsolidationStore
+	entries entryConsolidationStore
 }
 
 // NewMemoryConsolidator uses the existing durable conversation archive.
 func NewMemoryConsolidator(store memory.ConsolidationStore) *MemoryConsolidator {
-	return &MemoryConsolidator{store: store}
+	c := &MemoryConsolidator{store: store}
+	if entries, ok := store.(entryConsolidationStore); ok {
+		c.entries = entries
+	}
+	return c
 }
 
 type consolidationDialog struct {
-	User      string `json:"user"`
-	Assistant string `json:"assistant"`
+	User        string `json:"user"`
+	Assistant   string `json:"assistant"`
+	SourceIndex int    `json:"source_index,omitempty"`
 }
 
 type consolidationInput struct {
-	Stable  string                `json:"stable"`
-	Dynamic string                `json:"dynamic"`
-	Dialogs []consolidationDialog `json:"dialogs"`
+	Stable          string                   `json:"stable"`
+	Dynamic         string                   `json:"dynamic"`
+	Dialogs         []consolidationDialog    `json:"dialogs"`
+	ExistingEntries []consolidationCandidate `json:"existing_entries,omitempty"`
 }
 
 // Consolidate processes at most one ordered batch. Force permits a previously
@@ -85,16 +92,34 @@ func (c *MemoryConsolidator) consolidate(ctx context.Context, scope memory.Scope
 	if chatModel == nil {
 		return false, errors.New("memory consolidation model is not configured")
 	}
-	next, err := consolidateWithModel(ctx, chatModel, input, batch.Core.CoreMemory)
-	if err != nil {
-		return false, err
-	}
-	if next != batch.Core.CoreMemory {
-		if err := c.store.PublishCore(ctx, scope, batch.Core.Version+1, next); err != nil {
-			return false, fmt.Errorf("publish memory consolidation: %w", err)
+	err = c.publishBatch(ctx, scope, batch.Core, input, ids, chatModel)
+	return err == nil, err
+}
+
+func (c *MemoryConsolidator) publishBatch(ctx context.Context, scope memory.Scope, core memory.CoreState, input consolidationInput, ids []int64, chatModel model.AgenticModel) error {
+	instruction := consolidationInstruction
+	var candidates []memory.Entry
+	if c.entries != nil {
+		var err error
+		candidates, err = c.entries.ListRecentEntries(ctx, scope, consolidationCandidateLimit)
+		if err != nil {
+			return fmt.Errorf("read memory entry candidates: %w", err)
 		}
+		if len(candidates) > consolidationCandidateLimit {
+			return errors.New("memory candidate limit exceeded")
+		}
+		input = withEntryCandidates(input, candidates)
+		instruction += entryConsolidationInstruction
 	}
-	return true, nil
+	raw, err := generateConsolidation(ctx, chatModel, input, instruction)
+	if err != nil {
+		return err
+	}
+	next, err := parseConsolidationResult(raw, core.CoreMemory)
+	if err != nil {
+		return err
+	}
+	return c.publishResult(ctx, scope, core, next, raw, input, ids, candidates)
 }
 
 func selectConsolidationBatch(batch memory.PendingBatch, force bool) (consolidationInput, []int64) {
@@ -142,25 +167,25 @@ func boundedConsolidationText(text string, limit int) string {
 	return string([]rune(text)[:keep]) + notice
 }
 
-func consolidateWithModel(ctx context.Context, chatModel model.AgenticModel, input consolidationInput, old memory.CoreMemory) (memory.CoreMemory, error) {
+func generateConsolidation(ctx context.Context, chatModel model.AgenticModel, input consolidationInput, instruction string) (string, error) {
 	data, err := json.Marshal(input)
 	if err != nil {
-		return old, fmt.Errorf("encode memory consolidation input: %w", err)
+		return "", fmt.Errorf("encode memory consolidation input: %w", err)
 	}
 	result, err := chatModel.Generate(ctx, []*schema.AgenticMessage{
-		schema.SystemAgenticMessage(consolidationInstruction),
+		schema.SystemAgenticMessage(instruction),
 		schema.UserAgenticMessage(string(data)),
 	})
 	if err != nil {
-		return old, fmt.Errorf("generate memory consolidation: %w", err)
+		return "", fmt.Errorf("generate memory consolidation: %w", err)
 	}
 	if result == nil {
-		return old, errors.New("empty memory consolidation result")
+		return "", errors.New("empty memory consolidation result")
 	}
 	if err := checkAgenticStatus(result); err != nil {
-		return old, err
+		return "", err
 	}
-	return parseConsolidationResult(agenticAssistantText(result), old)
+	return agenticAssistantText(result), nil
 }
 
 func parseConsolidationResult(raw string, old memory.CoreMemory) (memory.CoreMemory, error) {
