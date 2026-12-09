@@ -3,10 +3,12 @@ package mysql_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	catalogmysql "github.com/NSObjects/PersonaOS/internal/modules/catalog/adapters/mysql"
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/promptcompiler"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/usecase"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
@@ -129,17 +131,60 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	if err != nil || stored.Version != 2 || stored.Character.Persona != "New persona" {
 		t.Fatalf("reopened FindActive() = %+v, %v", stored, err)
 	}
-	profileDraft := stored.Character
-	profileDraft.Profile = &domain.CharacterProfile{
-		SchemaVersion: domain.CharacterProfileSchemaVersion, Identity: "Structured keeper",
+	checkStructuredPublication(t, ctx, uc, reopened, stored)
+}
+
+func checkStructuredPublication(t *testing.T, ctx context.Context, uc *usecase.Usecase, active *catalogmysql.ActiveConfigStore, legacy domain.PublishedDeviceConfig) {
+	t.Helper()
+	profile := &domain.CharacterProfile{
+		SchemaVersion: domain.CharacterProfileSchemaVersion,
+		Identity:      "Structured keeper",
+		Examples: []domain.DialogueExample{{
+			ID: "example_1", Enabled: true,
+			Messages: []domain.ExampleMessage{
+				{Role: "user", Content: "Who are you?"},
+				{Role: "assistant", Content: "I guard the lighthouse."},
+			},
+		}},
 	}
-	if _, err := catalog.UpdateCharacter(ctx, profileDraft); err != nil {
+	draft, err := uc.UpdateCharacter(ctx, legacy.Character.ID, usecase.CharacterInput{
+		Name: legacy.Character.Name, Profile: profile, ExpectedRevision: legacy.Character.Revision,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = active.Apply(ctx, device.ID, 99)
-	assertAppError(t, err, apperr.ErrBadRequest)
-	unchanged, err = active.FindActive(ctx, device.ID)
-	if err != nil || unchanged.Version != second.Version || unchanged.Character.Profile != nil {
-		t.Fatalf("staged profile replaced legacy active configuration: %+v, %v", unchanged, err)
+	unchanged, err := active.FindActive(ctx, legacy.DeviceType.ID)
+	if err != nil || unchanged.Version != legacy.Version || unchanged.Character.Profile != nil {
+		t.Fatalf("draft replaced legacy active configuration: %+v, %v", unchanged, err)
+	}
+	published, err := active.Apply(ctx, legacy.DeviceType.ID, 99)
+	if err != nil || published.Version != legacy.Version+1 || published.Character.Revision != draft.Revision || published.Character.Profile == nil {
+		t.Fatalf("structured Apply() = %+v, %v", published, err)
+	}
+	profile.Identity = "Edited keeper"
+	profile.Examples[0].Messages[1].Content = "Edited answer"
+	if _, err := uc.UpdateCharacter(ctx, draft.ID, usecase.CharacterInput{
+		Name: draft.Name, Profile: profile, ExpectedRevision: draft.Revision,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertPublishedProfile(t, ctx, active, published, "Structured keeper", "I guard the lighthouse.")
+	next, err := active.Apply(ctx, legacy.DeviceType.ID, 99)
+	if err != nil || next.Version != published.Version+1 || next.Character.Revision != draft.Revision+1 {
+		t.Fatalf("reapply structured configuration: %+v, %v", next, err)
+	}
+	assertPublishedProfile(t, ctx, active, next, profile.Identity, profile.Examples[0].Messages[1].Content)
+}
+
+func assertPublishedProfile(t *testing.T, ctx context.Context, active *catalogmysql.ActiveConfigStore, expected domain.PublishedDeviceConfig, identity, example string) {
+	t.Helper()
+	stored, err := active.FindActive(ctx, expected.DeviceType.ID)
+	if err != nil || stored.Version != expected.Version || stored.Character.Revision != expected.Character.Revision || stored.Character.Profile == nil {
+		t.Fatalf("stored structured configuration: %+v, %v", stored, err)
+	}
+	compiled, err := promptcompiler.CompileCharacter(stored.Character, domain.MaxCharacterExampleRunes)
+	if err != nil || !strings.Contains(compiled.Instruction, identity) || !strings.Contains(compiled.Instruction, example) ||
+		strings.Contains(compiled.Instruction, stored.Character.Persona) {
+		t.Fatalf("published profile did not compile correctly: %v", err)
 	}
 }

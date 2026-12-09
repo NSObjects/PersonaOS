@@ -62,10 +62,6 @@ func (s *ActiveConfigStore) Apply(ctx context.Context, deviceTypeID, actorID int
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return apperr.WrapDatabase(err, "read current device configuration")
 		}
-		// The structured runtime is not enabled until the prompt compiler is wired.
-		if candidate.Character.Profile != nil {
-			return apperr.NewBadRequest("structured character runtime is not enabled")
-		}
 		candidate.Version = current.Revision + 1
 		candidate.PublishedBy = actorID
 		candidate.PublishedAt = time.Now().UTC()
@@ -106,9 +102,26 @@ func (s *ActiveConfigStore) FindActive(ctx context.Context, deviceTypeID int64) 
 		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(err, "decode active configuration")
 	}
 	if snapshot.Character.Profile != nil {
-		return domain.PublishedDeviceConfig{}, apperr.NewBadRequest("structured character runtime is not enabled")
+		return validateStoredStructuredConfig(snapshot, row)
 	}
 	return snapshot.Clone(), nil
+}
+
+// validateStoredStructuredConfig rejects corrupt structured snapshots without
+// imposing new constraints on historical legacy snapshots.
+func validateStoredStructuredConfig(snapshot domain.PublishedDeviceConfig, row activeConfigModel) (domain.PublishedDeviceConfig, error) {
+	if snapshot.Version != row.Revision || snapshot.DeviceType.ID != row.DeviceTypeID || snapshot.Character.Revision <= 0 {
+		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(domain.ErrInvalidPublishedConfig, "invalid stored structured configuration")
+	}
+	validated, err := domain.NewPublishedDeviceConfig(domain.PublishSnapshotInput{
+		Version: snapshot.Version, PublishedBy: snapshot.PublishedBy, PublishedAt: snapshot.PublishedAt,
+		DeviceType: snapshot.DeviceType, Character: snapshot.Character, Draft: snapshot.Capabilities,
+		Voice: snapshot.Voice, Tools: snapshot.Tools, Skills: snapshot.Skills, KnowledgeBases: snapshot.KnowledgeBases,
+	})
+	if err != nil {
+		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(err, "invalid stored structured configuration")
+	}
+	return validated, nil
 }
 
 func loadActiveCandidate(tx *gorm.DB, deviceTypeID int64) (domain.PublishSnapshotInput, error) {
