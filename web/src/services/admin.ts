@@ -1810,6 +1810,11 @@ export type DeviceActionReceipt = {
   updated_at: string;
 };
 
+export type DeviceControlReceipt = Omit<DeviceActionReceipt, 'rpc_id'> & {
+  kind: 'action' | 'expression';
+  rpc_id?: number;
+};
+
 export type DeviceTrace = {
   request_id: string;
   session_id: string;
@@ -1824,6 +1829,7 @@ export type DeviceTrace = {
   downlink_packets: number;
   dropped_events: number;
   events: DemoExecutionEvent[];
+  controls?: DeviceControlReceipt[];
   actions?: DeviceActionReceipt[];
   failure?: DemoExecutionFailure;
 };

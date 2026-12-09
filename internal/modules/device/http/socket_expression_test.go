@@ -19,7 +19,7 @@ const (
 )
 
 func TestExpressionWithoutMCPCompletesSilentTurn(t *testing.T) {
-	conn := deviceTestConn(t, simulateRecognition, expressionTestReply)
+	conn, handler := connectedTestDevice(t, simulateRecognition, expressionTestReply)
 	sid := readExpressionHello(t, conn, false)
 	sendTestUtterance(t, conn, sid)
 	assertReplyEvent(t, conn, sid, sttMessage, "")
@@ -28,6 +28,21 @@ func TestExpressionWithoutMCPCompletesSilentTurn(t *testing.T) {
 		t.Fatalf("expression event=%+v err=%v", event, err)
 	}
 	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		traces := handler.RecentTraces(7)
+		if len(traces) != 0 {
+			trace := traces[0]
+			if len(trace.Controls) != 1 || len(trace.Actions) != 0 ||
+				trace.Controls[0].Reference != "expression:"+expressionHappy ||
+				trace.Controls[0].Status != controlSent || trace.Controls[0].RPCID != 0 {
+				t.Fatalf("silent expression trace=%+v", trace)
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("silent expression trace was not completed")
 }
 
 func expressionTestReply(ctx context.Context, in agent.ChatInput, _ func(audio.Chunk) error) (agent.ChatOutput, error) {
@@ -73,7 +88,7 @@ func TestExpressionCannotDispatchAfterAbort(t *testing.T) {
 		t.Fatal(err)
 	}
 	session.turns.Abort()
-	if err := session.dispatchExpression(turn, expressionHappy); !errors.Is(err, context.Canceled) {
+	if err := session.dispatchExpression(turn, "expression:"+expressionHappy, expressionHappy); !errors.Is(err, context.Canceled) {
 		t.Fatalf("stale expression dispatch: %v", err)
 	}
 }

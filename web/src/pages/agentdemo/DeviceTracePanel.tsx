@@ -1,11 +1,11 @@
 import { Alert, Button, Drawer, Empty, Select, Space, Spin, Tag, Typography } from 'antd';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { type DeviceActionReceipt, type DeviceInstance, type DeviceTrace, listDeviceTraces } from '@/services/admin';
+import { type DeviceControlReceipt, type DeviceInstance, type DeviceTrace, listDeviceTraces } from '@/services/admin';
 import Trajectory from './Trajectory';
 import { buildDeviceTraceExport, downloadTraceJSON } from './trajectoryExport';
 import { applyExecutionEvent, type ExecutionRecord, settleExecutionTurn } from './trajectoryModel';
 
-const actionStatus: Record<DeviceActionReceipt['status'], { label: string; color: string }> = {
+const actionStatus: Record<DeviceControlReceipt['status'], { label: string; color: string }> = {
   sent: { label: '已发送，等待确认', color: 'default' },
   accepted: { label: '设备接受或排队', color: 'success' },
   rejected: { label: '设备拒绝', color: 'error' },
@@ -30,6 +30,7 @@ export default function DeviceTracePanel({ device, onClose }: { device: DeviceIn
   }, [device.id]);
   useEffect(() => { void refresh(); }, [refresh]);
   const trace = traces.find((item) => item.request_id === selected) ?? traces[0];
+  const controls: DeviceControlReceipt[] = trace?.controls ?? trace?.actions?.map((action) => ({ ...action, kind: 'action' })) ?? [];
   const records = useMemo(() => {
     if (!trace) return [];
     const events = trace.events ?? [];
@@ -52,14 +53,16 @@ export default function DeviceTracePanel({ device, onClose }: { device: DeviceIn
           <Typography.Text>会话：{trace.session_id} · 模式：{trace.mode}</Typography.Text>
           <Typography.Text>总耗时 {trace.duration_ms} ms · 首包 {trace.downlink_packets ? trace.first_downlink_ms + ' ms' : '—'} · 下行 {trace.downlink_packets} 包</Typography.Text>
           {trace.failure && <Alert type="error" showIcon message={trace.failure.code} description={JSON.stringify(trace.failure)} />}
-          {!!trace.actions?.length && <Space direction="vertical" style={{ width: '100%' }}>
-            <Typography.Title level={5}>设备动作回执</Typography.Title>
-            <Typography.Text type="secondary">接受不代表物理动作完成。时间为服务端观测时间；刷新可获取迟到的回执。</Typography.Text>
-            {trace.actions.map((action) => {
-              const status = actionStatus[action.status] ?? actionStatus.unknown;
-              return <Space key={action.rpc_id} direction="vertical" size={2} style={{ width: '100%' }}>
-                <Space wrap><Typography.Text code>{action.reference}</Typography.Text><Tag color={status.color}>{status.label}</Tag></Space>
-                <Typography.Text type="secondary">RPC #{action.rpc_id} · 首次观测 {new Date(action.first_observed_at).toLocaleString()} · 更新 {new Date(action.updated_at).toLocaleString()}</Typography.Text>
+          {!!controls.length && <Space direction="vertical" style={{ width: '100%' }}>
+            <Typography.Title level={5}>设备控制记录</Typography.Title>
+            <Typography.Text type="secondary">动作接受不代表物理完成；表情无回执，不代表已显示。时间为服务端观测时间，刷新可获取迟到的动作回执。</Typography.Text>
+            {controls.map((control) => {
+              const status = control.kind === 'expression' && control.status === 'sent'
+                ? { label: '已发送，无设备回执', color: 'default' }
+                : actionStatus[control.status] ?? actionStatus.unknown;
+              return <Space key={control.kind + ':' + (control.rpc_id ?? control.reference)} direction="vertical" size={2} style={{ width: '100%' }}>
+                <Space wrap><Typography.Text>{control.kind === 'action' ? '动作' : '表情'}</Typography.Text><Typography.Text code>{control.reference}</Typography.Text><Tag color={status.color}>{status.label}</Tag></Space>
+                <Typography.Text type="secondary">{control.rpc_id !== undefined ? 'RPC #' + control.rpc_id + ' · ' : ''}首次观测 {new Date(control.first_observed_at).toLocaleString()} · 更新 {new Date(control.updated_at).toLocaleString()}</Typography.Text>
               </Space>;
             })}
           </Space>}

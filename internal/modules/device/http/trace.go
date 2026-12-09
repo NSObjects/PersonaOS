@@ -45,7 +45,7 @@ func newDeviceTurnTrace(s *deviceCaptureSession, turn *xiaozhi.Turn, mode xiaozh
 		deviceTypeID: s.deviceTypeID, number: turn.Number(), mode: mode, store: s.traces,
 	}
 	if trace.store != nil {
-		trace.store.beginActions(deviceTraceKey{deviceID: trace.deviceID, sessionID: trace.sessionID, turn: trace.number})
+		trace.store.beginControls(deviceTraceKey{deviceID: trace.deviceID, sessionID: trace.sessionID, turn: trace.number})
 	}
 	return trace
 }

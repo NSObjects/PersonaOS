@@ -44,7 +44,7 @@ func (s *deviceCaptureSession) skillResolver(turn *xiaozhi.Turn) agent.DeviceSki
 					return xiaozhi.ErrMCPActionUnavailable
 				}
 				if binding.Emotion != "" {
-					return s.dispatchExpression(turn, binding.Emotion)
+					return s.dispatchExpression(turn, ref, binding.Emotion)
 				}
 				return s.dispatchAction(turn, ref, binding)
 			},
@@ -67,13 +67,25 @@ func describeDeviceBindings(bindings map[string]device.DeviceSkillBinding) []age
 }
 
 // Native llm/emotion has no ACK. Successful write means sent only, not rendered.
-func (s *deviceCaptureSession) dispatchExpression(turn *xiaozhi.Turn, emotion string) error {
+func (s *deviceCaptureSession) dispatchExpression(turn *xiaozhi.Turn, ref, emotion string) error {
 	return s.turns.Emit(turn, func() error {
 		if s.expressionTurn == turn.Number() {
 			return xiaozhi.ErrMCPActionUnavailable
 		}
 		s.expressionTurn = turn.Number()
-		return s.writeEvent(deviceEvent{Type: "llm", Emotion: emotion})
+		err := s.writeEvent(deviceEvent{Type: "llm", Emotion: emotion})
+		status := controlSent
+		if err != nil {
+			status = controlUnknown
+		}
+		if s.traces != nil {
+			s.traces.recordControl(deviceTraceKey{deviceID: s.deviceID, sessionID: s.sessionID, turn: turn.Number()}, DeviceControlTrace{
+				Kind: catalog.DeviceSkillExpression, Reference: ref, Status: status,
+			}, time.Now())
+		}
+		log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
+			Uint64("turn", turn.Number()).Str("skill", ref).Str("status", status).Msg("device skill expression")
+		return err
 	})
 }
 
