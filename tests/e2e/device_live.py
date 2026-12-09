@@ -15,7 +15,10 @@ from voice_live import BASE, COOKIE_JAR, api, request
 
 SAMPLE = "你好，我最喜欢的颜色是紫色。"
 RATE = 16000
-FRAME = 960
+DOWNLINK_RATE = 24000
+FRAME_MS = 60
+FRAME = RATE * FRAME_MS // 1000
+DOWNLINK_FRAME_SAMPLES = DOWNLINK_RATE * FRAME_MS // 1000
 
 
 def ogg_pages(data):
@@ -75,8 +78,10 @@ class Opus:
             for packet in packets:
                 n = self.lib.opus_decode(decoder, packet, len(packet), buf, len(buf), 0)
                 assert n > 0, f"Opus decoder error {n}"
-                if rate == 24000:
-                    assert n == 480, f"unexpected device downlink samples {n}"
+                if rate == DOWNLINK_RATE:
+                    assert n == DOWNLINK_FRAME_SAMPLES, (
+                        f"unexpected device downlink samples {n}, expected {DOWNLINK_FRAME_SAMPLES}"
+                    )
                 samples.extend(buf[:n])
         finally:
             self.lib.opus_decoder_destroy(decoder)
@@ -145,19 +150,28 @@ def open_device(device, *, mac=None):
         header={"Authorization": "Bearer " + device["token"], "Device-Id": mac or device["device"]["mac"],
                 "Client-Id": str(uuid.uuid4()), "Protocol-Version": "1"},
     )
-    ws.send(json.dumps({"type": "hello", "version": 1, "transport": "websocket",
-                       "audio_params": {"format": "opus", "sample_rate": RATE, "channels": 1, "frame_duration": 60}}))
-    hello = json.loads(ws.recv())
-    assert hello["type"] == "hello" and hello["session_id"]
-    assert hello["audio_params"] == {"format": "opus", "sample_rate": 24000, "channels": 1, "frame_duration": 20}
-    return ws, hello["session_id"]
+    try:
+        ws.send(json.dumps({"type": "hello", "version": 1, "transport": "websocket",
+                           "audio_params": {"format": "opus", "sample_rate": RATE, "channels": 1,
+                                            "frame_duration": FRAME_MS}}))
+        hello = json.loads(ws.recv())
+        assert hello["type"] == "hello" and hello["session_id"]
+        expected = {"format": "opus", "sample_rate": DOWNLINK_RATE, "channels": 1,
+                    "frame_duration": FRAME_MS}
+        assert hello["audio_params"] == expected, (
+            f"unexpected device audio parameters: {hello['audio_params']!r}, expected {expected!r}"
+        )
+        return ws, hello["session_id"]
+    except Exception:
+        ws.close()
+        raise
 
 
 def turn(ws, sid, codec, samples, mode, abort=False):
     control(ws, sid, "listen", state="start", mode=mode)
     start = time.monotonic()
     for index, packet in enumerate(codec.capture(samples)):
-        time.sleep(max(0, start + index * .06 - time.monotonic()))
+        time.sleep(max(0, start + index * FRAME_MS / 1000 - time.monotonic()))
         ws.send_binary(packet)
     if mode == "manual":
         control(ws, sid, "listen", state="stop")
@@ -187,7 +201,7 @@ def turn(ws, sid, codec, samples, mode, abort=False):
                 break
     assert recognized and speaking
     if not abort:
-        pcm = codec.decode(packets, 24000)
+        pcm = codec.decode(packets, DOWNLINK_RATE)
         assert len(pcm) >= 2400 and max(map(abs, pcm)) > 100
     print(f"PASS device {mode}: downlink packets={len(packets)} abort={abort}", flush=True)
 
