@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"unicode/utf8"
+
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/promptcompiler"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
@@ -17,9 +19,17 @@ type CharacterPreview struct {
 
 // PreviewCharacter compiles an unsaved definition without a store or model.
 func PreviewCharacter(in CharacterInput) (CharacterPreview, error) {
-	result, err := promptcompiler.CompileCharacter(domain.Character{
+	return PreviewCharacterForMessage(in, "")
+}
+
+// PreviewCharacterForMessage matches only the supplied synthetic turn.
+func PreviewCharacterForMessage(in CharacterInput, sample string) (CharacterPreview, error) {
+	if !utf8.ValidString(sample) || utf8.RuneCountInString(sample) > 4000 {
+		return CharacterPreview{}, apperr.NewBadRequest("invalid preview sample")
+	}
+	result, err := promptcompiler.CompileCharacterForMessage(domain.Character{
 		Code: in.Code, Name: in.Name, Persona: in.Persona, Description: in.Description, Profile: in.Profile,
-	}, domain.MaxCharacterExampleRunes)
+	}, domain.MaxCharacterExampleRunes, sample)
 	if err != nil {
 		return CharacterPreview{}, apperr.WrapBadRequest(err, "invalid character preview")
 	}

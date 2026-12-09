@@ -1,7 +1,7 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { type ActionType, ModalForm, PageContainer, type ProColumns, type ProFormInstance, ProFormText, ProFormTextArea, ProTable } from '@ant-design/pro-components';
 import { useAccess } from '@umijs/max';
-import { Alert, Button, message, Modal, Popconfirm, Radio, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Input, message, Modal, Popconfirm, Radio, Space, Table, Tag, Typography } from 'antd';
 import React, { useRef, useState } from 'react';
 import CharacterProfileFields from './characters/CharacterProfileFields';
 import { characterSaveInput } from './characters/profileForm';
@@ -16,6 +16,7 @@ const Characters: React.FC = () => {
   const formRef = useRef<ProFormInstance<CharacterInput> | undefined>(undefined);
   const [preview, setPreview] = useState<CharacterPreview>();
   const [previewing, setPreviewing] = useState(false);
+  const [sampleMessage, setSampleMessage] = useState("");
 
   const showPreview = async () => {
     setPreviewing(true);
@@ -23,7 +24,7 @@ const Characters: React.FC = () => {
       const values = await formRef.current?.validateFields();
       if (!values) return;
       const input = characterSaveInput({ ...values, code: editing?.code ?? values.code }, structured, editing);
-      setPreview(await previewCharacter(input));
+      setPreview(await previewCharacter({ ...input, sample_message: sampleMessage }));
     } catch (error) {
       if (error instanceof Error) message.error(error.message);
     } finally {
@@ -32,6 +33,7 @@ const Characters: React.FC = () => {
   };
 
   const openEditor = (character?: Character) => {
+    setSampleMessage("");
     setEditing(character);
     setStructured(Boolean(character?.profile));
     setOpen(true);
@@ -122,12 +124,13 @@ const Characters: React.FC = () => {
             rules={[{ required: true, message: '请输入人格设定' }]} />
         )}
         <ProFormTextArea name="description" label="说明" fieldProps={{ rows: 2, maxLength: 2000 }} />
-        <Button loading={previewing} onClick={showPreview}>静态 Prompt 预览</Button>
+        {structured && <Input.TextArea aria-label="预览测试消息" placeholder="可选：输入测试消息，预览场景示例选择（不保存）" value={sampleMessage} onChange={(event) => setSampleMessage(event.target.value)} maxLength={4000} rows={2} style={{ marginBottom: 8 }} />}
+        <Button loading={previewing} onClick={showPreview}>角色 Prompt 预览</Button>
       </ModalForm>
-      <Modal title="静态角色 Prompt 预览" open={Boolean(preview)} onCancel={() => setPreview(undefined)} footer={null} width={860}>
+      <Modal title="角色 Prompt 预览" open={Boolean(preview)} onCancel={() => setPreview(undefined)} footer={null} width={860}>
         {preview && (
           <Space direction="vertical" style={{ width: '100%' }}>
-            <Alert type="info" showIcon message="仅编译当前表单。示例预算为静态上限，实际对话还受设备能力、历史和上下文预算影响。不会保存、发布或调用模型。" />
+            <Alert type="info" showIcon message="仅编译当前表单与可选测试消息，示例预算为静态上限；实际对话还受设备能力、历史和上下文预算影响。不会保存、发布或调用模型。" />
             <Typography.Paragraph copyable={{ text: preview.instruction }}>
               <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 400, overflow: 'auto' }}>{preview.instruction}</pre>
             </Typography.Paragraph>

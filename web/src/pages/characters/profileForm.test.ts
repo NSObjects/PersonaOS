@@ -31,3 +31,17 @@ describe('characterSaveInput', () => {
     }, true)).toThrow();
   });
 });
+
+describe('contextual examples', () => {
+  it('requires valid triggers only for enabled contextual examples', () => {
+    const example = { id: 'game_1', priority: 50, enabled: true, messages: [{ role: 'user' as const, content: 'question' }, { role: 'assistant' as const, content: 'answer' }] };
+    const input: CharacterInput = { ...values, profile: { schema_version: 1, identity: 'Keeper', example_selection: 'contextual', examples: [example] } };
+    expect(() => characterSaveInput(input, true)).toThrow();
+    input.profile!.examples = [{ ...example, keywords: ['比赛', 'WIN'] }];
+    expect(characterSaveInput(input, true).profile?.examples?.[0].keywords).toEqual(['比赛', 'WIN']);
+    input.profile!.examples = [{ ...example, keywords: ['Win', ' win '] }];
+    expect(() => characterSaveInput(input, true)).toThrow();
+    input.profile!.examples = [{ ...example, enabled: false }];
+    expect(() => characterSaveInput(input, true)).not.toThrow();
+  });
+});

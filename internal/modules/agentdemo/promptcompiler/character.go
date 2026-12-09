@@ -48,6 +48,12 @@ type CharacterResult struct {
 // counts rendered runes, including framing; zero disables examples. Legacy
 // persona text is not subjected to the structured profile budgets.
 func CompileCharacter(character domain.Character, exampleBudget int) (CharacterResult, error) {
+	return CompileCharacterForMessage(character, exampleBudget, "")
+}
+
+// CompileCharacterForMessage previews the same example policy used at runtime.
+// The sample message is only used for matching, never included in the instruction.
+func CompileCharacterForMessage(character domain.Character, exampleBudget int, message string) (CharacterResult, error) {
 	if exampleBudget < 0 || exampleBudget > domain.MaxCharacterExampleRunes {
 		return CharacterResult{}, ErrInvalidBudget
 	}
@@ -63,7 +69,7 @@ func CompileCharacter(character domain.Character, exampleBudget int) (CharacterR
 		}, nil
 	}
 	instruction := renderProfile(normalized.Name, *normalized.Profile)
-	examples, decisions, err := selectExamples(normalized.Profile.Examples, exampleBudget)
+	examples, decisions, err := selectExamples(*normalized.Profile, exampleBudget, message)
 	if err != nil {
 		return CharacterResult{}, err
 	}
@@ -110,9 +116,29 @@ func renderProfile(name string, p domain.CharacterProfile) string {
 	return out.String()
 }
 
-func selectExamples(input []domain.DialogueExample, budget int) (string, []ExampleDecision, error) {
-	ordered := slices.Clone(input)
+const maxContextualExamples = 3
+
+func selectExamples(profile domain.CharacterProfile, budget int, message string) (string, []ExampleDecision, error) {
+	ordered := slices.Clone(profile.Examples)
+	contextual := profile.ExampleSelection == domain.ExampleSelectionContextual
+	matches := make(map[string]int, len(ordered))
+	if contextual {
+		query := strings.ToLower(message)
+		for _, example := range ordered {
+			if !example.Enabled {
+				continue
+			}
+			for _, keyword := range example.Keywords {
+				if strings.Contains(query, strings.ToLower(strings.TrimSpace(keyword))) {
+					matches[example.ID]++
+				}
+			}
+		}
+	}
 	slices.SortFunc(ordered, func(a, b domain.DialogueExample) int {
+		if contextual && matches[a.ID] != matches[b.ID] {
+			return cmp.Compare(matches[b.ID], matches[a.ID])
+		}
 		if a.Priority != b.Priority {
 			return cmp.Compare(b.Priority, a.Priority)
 		}
@@ -120,10 +146,19 @@ func selectExamples(input []domain.DialogueExample, budget int) (string, []Examp
 	})
 	var out strings.Builder
 	remaining := budget
+	selected := 0
 	decisions := make([]ExampleDecision, 0, len(ordered))
 	for _, example := range ordered {
 		if !example.Enabled {
 			decisions = append(decisions, ExampleDecision{ID: example.ID, Reason: "disabled"})
+			continue
+		}
+		if contextual && matches[example.ID] == 0 {
+			decisions = append(decisions, ExampleDecision{ID: example.ID, Reason: "no_match"})
+			continue
+		}
+		if contextual && selected >= maxContextualExamples {
+			decisions = append(decisions, ExampleDecision{ID: example.ID, Reason: "limit"})
 			continue
 		}
 		rendered, err := renderExample(example)
@@ -140,6 +175,7 @@ func selectExamples(input []domain.DialogueExample, budget int) (string, []Examp
 		} else {
 			out.WriteString(rendered)
 			remaining -= cost
+			selected++
 			decision.Selected = true
 			decision.Reason = "selected"
 		}

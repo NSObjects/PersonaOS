@@ -25,6 +25,11 @@ const (
 	// MaxCharacterExampleRunes bounds a complete example's text.
 	MaxCharacterExampleRunes = 1500
 
+	// ExampleSelectionContextual opts in to literal keyword selection.
+	ExampleSelectionContextual = "contextual"
+	MaxExampleKeywords        = 8
+	MaxExampleKeywordRunes    = 32
+
 	maxCharacterGreetings = 8
 	maxCharacterExamples  = 32
 	maxExampleMessages    = 12
@@ -45,6 +50,7 @@ type CharacterProfile struct {
 	Instructions  string            `json:"instructions,omitempty"`
 	Greetings     []string          `json:"greetings,omitempty"`
 	Examples      []DialogueExample `json:"examples,omitempty"`
+	ExampleSelection string          `json:"example_selection,omitempty"`
 }
 
 // DialogueExample is an illustrative exchange, never actual conversation history.
@@ -54,6 +60,7 @@ type DialogueExample struct {
 	Messages []ExampleMessage `json:"messages"`
 	Priority int              `json:"priority"`
 	Enabled  bool             `json:"enabled"`
+	Keywords []string         `json:"keywords,omitempty"`
 }
 
 // ExampleMessage contains only text and an illustrative speaker.
@@ -118,6 +125,14 @@ func (p CharacterProfile) Validate() error {
 			return err
 		}
 	}
+	if p.ExampleSelection != "" && p.ExampleSelection != "static" && p.ExampleSelection != ExampleSelectionContextual {
+		return fmt.Errorf("%w: example selection", ErrInvalidCharacterProfile)
+	}
+	for _, example := range p.Examples {
+		if p.ExampleSelection == ExampleSelectionContextual && example.Enabled && len(example.Keywords) == 0 {
+			return fmt.Errorf("%w: contextual example requires keywords", ErrInvalidCharacterProfile)
+		}
+	}
 	if err := validateDialogueExamples(p.Examples); err != nil {
 		return err
 	}
@@ -158,6 +173,20 @@ func validateDialogueExamples(examples []DialogueExample) error {
 }
 
 func validateDialogueExample(example DialogueExample) error {
+	if len(example.Keywords) > MaxExampleKeywords {
+		return fmt.Errorf("%w: too many example keywords", ErrInvalidCharacterProfile)
+	}
+	seen := make(map[string]bool, len(example.Keywords))
+	for _, keyword := range example.Keywords {
+		key := strings.ToLower(strings.TrimSpace(keyword))
+		if key == "" || seen[key] {
+			return fmt.Errorf("%w: blank or duplicate example keyword", ErrInvalidCharacterProfile)
+		}
+		if err := validateProfileText(MaxExampleKeywordRunes, keyword); err != nil {
+			return err
+		}
+		seen[key] = true
+	}
 	if len(example.Messages) == 0 || len(example.Messages) > maxExampleMessages || len(example.Messages)%2 != 0 {
 		return fmt.Errorf("%w: incomplete example", ErrInvalidCharacterProfile)
 	}
@@ -182,6 +211,7 @@ func (p CharacterProfile) Clone() CharacterProfile {
 	p.Examples = slices.Clone(p.Examples)
 	for i := range p.Examples {
 		p.Examples[i].Messages = slices.Clone(p.Examples[i].Messages)
+		p.Examples[i].Keywords = slices.Clone(p.Examples[i].Keywords)
 	}
 	return p
 }

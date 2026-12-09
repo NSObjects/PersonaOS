@@ -107,3 +107,43 @@ func TestCharacterProfileClone(t *testing.T) {
 		t.Fatal("clone mutated original profile")
 	}
 }
+
+func TestContextualExampleKeywords(t *testing.T) {
+	p := characterProfileFixture()
+	p.ExampleSelection = ExampleSelectionContextual
+	if err := p.Validate(); !errors.Is(err, ErrInvalidCharacterProfile) {
+		t.Fatalf("missing keywords accepted: %v", err)
+	}
+	p.Examples[0].Keywords = []string{"游戏", "Win"}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	clone := p.Clone()
+	clone.Examples[0].Keywords[0] = "changed"
+	if p.Examples[0].Keywords[0] != "游戏" {
+		t.Fatal("keyword slice aliased")
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseCharacterProfile(string(raw))
+	if err != nil || !reflect.DeepEqual(got, p) {
+		t.Fatalf("round trip: %v", err)
+	}
+	for _, words := range [][]string{{" "}, {"Win", " win "}, {strings.Repeat("字", 33)}, {"a","b","c","d","e","f","g","h","i"}} {
+		p.Examples[0].Keywords = words
+		if err := p.Validate(); !errors.Is(err, ErrInvalidCharacterProfile) {
+			t.Fatalf("invalid keywords accepted: %v", words)
+		}
+	}
+	p.Examples[0].Keywords = nil
+	p.Examples[0].Enabled = false
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	p.ExampleSelection = "bad"
+	if err := p.Validate(); !errors.Is(err, ErrInvalidCharacterProfile) {
+		t.Fatalf("unknown mode accepted: %v", err)
+	}
+}
