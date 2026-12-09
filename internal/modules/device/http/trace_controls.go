@@ -18,11 +18,11 @@ type deviceTraceKey struct {
 // DeviceActionTrace is the legacy action-only projection of Controls.
 // Acceptance is not proof of physical completion.
 type DeviceActionTrace struct {
-	RPCID           uint32                 `json:"rpc_id"`
-	Reference       string                 `json:"reference"`
+	RPCID           uint32                  `json:"rpc_id"`
+	Reference       string                  `json:"reference"`
 	Status          xiaozhi.MCPActionStatus `json:"status"`
-	FirstObservedAt time.Time              `json:"first_observed_at"`
-	UpdatedAt       time.Time              `json:"updated_at"`
+	FirstObservedAt time.Time               `json:"first_observed_at"`
+	UpdatedAt       time.Time               `json:"updated_at"`
 }
 
 // DeviceControlTrace records an actual authorized transport attempt. Only
