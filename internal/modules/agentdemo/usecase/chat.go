@@ -124,22 +124,15 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if err != nil {
 		return "", scope, err
 	}
-	tools, err := u.toolRegistry.Resolve(ctx, active.Tools)
+	tools, knowledge, err := u.resolveTurnTools(ctx, in, active, scope)
 	if err != nil {
 		return "", scope, err
-	}
-	knowledgeTool, err := newKnowledgeTool(u.knowledge, active.KnowledgeBases)
-	if err != nil {
-		return "", scope, err
-	}
-	if knowledgeTool != nil {
-		tools = append(tools, knowledgeTool)
 	}
 	handlers, err := demoSkillHandlers(ctx, active.Skills)
 	if err != nil {
 		return "", scope, err
 	}
-	compiled, err := u.compileRuntimePrompt(ctx, in, active, recalled, knowledgeTool != nil, tools)
+	compiled, err := u.compileRuntimePrompt(ctx, in, active, recalled, knowledge, tools)
 	if err != nil {
 		return "", scope, err
 	}
