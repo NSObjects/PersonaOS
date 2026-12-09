@@ -143,7 +143,7 @@ func TestActiveChatDoesNotRestoreClearedMemory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(requestctx.WithUserID(t.Context(), scope.OwnerID), 5*time.Second)
 	defer cancel()
 	in := ChatInput{
-		DeviceTypeID: 1, Message: "hello", Remember: true,
+		DeviceTypeID: 1, Message: "我想继续讨论今天的安排", Remember: true,
 		SessionID: "6cd7b268-c143-4a8e-96e6-fb0872e3efcb",
 	}
 	type chatResult struct {
