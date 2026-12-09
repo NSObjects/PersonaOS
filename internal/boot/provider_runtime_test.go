@@ -16,6 +16,11 @@ import (
 )
 
 const (
+	probeLLMAPIKeyEnv     = "PERSONAOS_LLM_API_KEY"
+	probeLLMModelEnv      = "PERSONAOS_LLM_MODEL"
+	probeLLMBaseURLEnv    = "PERSONAOS_LLM_BASE_URL"
+	probeResponsesPath    = "/responses"
+
 	responseReasoningNone = "none"
 	responseReasoningOff  = `{"reasoning":{"effort":"none"}}`
 )
@@ -30,7 +35,7 @@ func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 			return
 		}
 		reasoning, ok := body["reasoning"].(map[string]any)
-		if !ok || r.URL.Path != "/responses" || reasoning["effort"] != responseReasoningNone || body["stream"] != true ||
+		if !ok || r.URL.Path != probeResponsesPath || reasoning["effort"] != responseReasoningNone || body["stream"] != true ||
 			body["model"] != modelName || body["store"] != false || body["previous_response_id"] != nil ||
 			body["conversation"] != nil || body["messages"] != nil || body["input"] == nil {
 			t.Errorf("unexpected Responses request: %v", body)
@@ -42,9 +47,9 @@ func TestConfiguredChatModelSendsVendorOptions(t *testing.T) {
 	}))
 	defer server.Close()
 	env := map[string]string{
-		"PERSONAOS_LLM_API_KEY":          "test-key",
-		"PERSONAOS_LLM_MODEL":            modelName,
-		"PERSONAOS_LLM_BASE_URL":         server.URL,
+		probeLLMAPIKeyEnv:                "test-key",
+		probeLLMModelEnv:                 modelName,
+		probeLLMBaseURLEnv:               server.URL,
 		providerconfig.EnvLLMExtraFields: responseReasoningOff,
 	}
 	ctx := context.Background()
@@ -89,9 +94,9 @@ func TestConfiguredDeviceChatModelUsesReplyCancellation(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	env := map[string]string{
-		"PERSONAOS_LLM_API_KEY":  "test-key",
-		"PERSONAOS_LLM_MODEL":    "test-model",
-		"PERSONAOS_LLM_BASE_URL": server.URL,
+		probeLLMAPIKeyEnv:  "test-key",
+		probeLLMModelEnv:   "test-model",
+		probeLLMBaseURLEnv: server.URL,
 	}
 	ctx := agentdemo.WithDeviceReplyProgress(t.Context(), nil)
 	mdl, _, err := configuredChatModel(ctx, func(key string) string { return env[key] })

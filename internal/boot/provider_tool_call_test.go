@@ -82,7 +82,7 @@ func probeModelHandler(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if r.URL.Path != "/responses" || body.Reasoning.Effort != responseReasoningNone || body.Store == nil || *body.Store || !body.Stream {
+		if r.URL.Path != probeResponsesPath || body.Reasoning.Effort != responseReasoningNone || body.Store == nil || *body.Store || !body.Stream {
 			t.Error("expected stateless streamed Responses request with reasoning disabled")
 		}
 		switch calls.Add(1) {
@@ -169,9 +169,9 @@ func TestNonThinkingStreamToolCalling(t *testing.T) {
 	}))
 	defer toolServer.Close()
 	env := map[string]string{
-		"PERSONAOS_LLM_API_KEY":          "fixture-key",
-		"PERSONAOS_LLM_MODEL":            "fixture-model",
-		"PERSONAOS_LLM_BASE_URL":         modelServer.URL,
+		probeLLMAPIKeyEnv:                "fixture-key",
+		probeLLMModelEnv:                 "fixture-model",
+		probeLLMBaseURLEnv:               modelServer.URL,
 		providerconfig.EnvLLMExtraFields: responseReasoningOff,
 	}
 	chat := agentdemo.NewChatUsecase(toolProbeConfig{}, nil).

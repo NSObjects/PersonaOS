@@ -60,9 +60,9 @@ func TestStructuredProfileResponsesRequest(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	env := map[string]string{
-		"PERSONAOS_LLM_API_KEY":  "fixture-key",
-		"PERSONAOS_LLM_MODEL":    "fixture-model",
-		"PERSONAOS_LLM_BASE_URL": server.URL,
+		probeLLMAPIKeyEnv:  "fixture-key",
+		probeLLMModelEnv:   "fixture-model",
+		probeLLMBaseURLEnv: server.URL,
 	}
 	ctx := agentdemo.WithReplyObserver(t.Context(), func(string) {})
 	mdl, _, err := configuredChatModel(ctx, func(key string) string { return env[key] })
@@ -93,10 +93,14 @@ func assertStructuredRequest(t *testing.T, r *http.Request) {
 		t.Error(err)
 		return
 	}
-	if r.URL.Path != "/responses" || !body.Stream || len(body.Tools) != 0 || body.Store == nil || *body.Store {
+	if r.URL.Path != probeResponsesPath || !body.Stream || len(body.Tools) != 0 || body.Store == nil || *body.Store {
 		t.Error("unexpected structured Responses request")
 	}
-	system := body.Instructions
+	assertStructuredMessages(t, body.toolProbeRequest, body.Instructions)
+}
+
+func assertStructuredMessages(t *testing.T, body toolProbeRequest, system string) {
+	t.Helper()
 	var roles, texts []string
 	for _, item := range body.Input {
 		if item.Role == probeUserRole || item.Role == probeAssistantRole {
