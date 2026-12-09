@@ -62,10 +62,6 @@ func (s *ActiveConfigStore) Apply(ctx context.Context, deviceTypeID, actorID int
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return apperr.WrapDatabase(err, "read current device configuration")
 		}
-		// The structured runtime is not enabled until the prompt compiler is wired.
-		if candidate.Character.Profile != nil {
-			return apperr.NewBadRequest("structured character runtime is not enabled")
-		}
 		candidate.Version = current.Revision + 1
 		candidate.PublishedBy = actorID
 		candidate.PublishedAt = time.Now().UTC()
@@ -108,9 +104,25 @@ func (s *ActiveConfigStore) FindActive(ctx context.Context, deviceTypeID int64) 
 		return domain.PublishedDeviceConfig{}, apperr.WrapDatabase(err, "decode active configuration")
 	}
 	if snapshot.Character.Profile != nil {
-		return domain.PublishedDeviceConfig{}, apperr.NewBadRequest("structured character runtime is not enabled")
+		if err := validateStoredStructuredConfig(snapshot, row); err != nil {
+			return domain.PublishedDeviceConfig{}, err
+		}
 	}
 	return snapshot.Clone(), nil
+}
+
+// Validate only structured snapshot identity and the authored character on
+// read. Capability publication policy belongs to Apply, not historical reads.
+func validateStoredStructuredConfig(snapshot domain.PublishedDeviceConfig, row activeConfigModel) error {
+	if snapshot.Version <= 0 || snapshot.Version != row.Revision ||
+		snapshot.DeviceType.ID != row.DeviceTypeID || snapshot.Character.ID <= 0 ||
+		snapshot.DeviceType.CharacterID != snapshot.Character.ID || snapshot.Character.Revision <= 0 {
+		return apperr.WrapDatabase(domain.ErrInvalidPublishedConfig, "invalid stored structured configuration")
+	}
+	if _, err := snapshot.Character.Normalize(); err != nil {
+		return apperr.WrapDatabase(err, "invalid stored structured character")
+	}
+	return nil
 }
 
 func loadActiveCandidate(tx *gorm.DB, deviceTypeID int64) (domain.PublishSnapshotInput, error) {
