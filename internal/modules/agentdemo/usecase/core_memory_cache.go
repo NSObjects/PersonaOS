@@ -18,6 +18,8 @@ type CoreMemoryStore interface {
 	MemorySchedulerStore
 	memory.CoreReader
 	memory.CoreClearer
+	memory.EntryPublisher
+	memory.EntryCandidateReader
 }
 
 type coreCacheEntry struct {

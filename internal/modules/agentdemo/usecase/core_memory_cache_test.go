@@ -29,6 +29,18 @@ func (s *coreCacheStoreStub) PublishCore(_ context.Context, scope memory.Scope, 
 	return nil
 }
 
+func (s *coreCacheStoreStub) PublishMemoryEntries(_ context.Context, scope memory.Scope, _ uint64, next memory.CoreMemory, _ []memory.EntryMutation) error {
+	if s.commitErr != nil {
+		return s.commitErr
+	}
+	s.values[scope] = next
+	return nil
+}
+
+func (*coreCacheStoreStub) ListRecentEntries(context.Context, memory.Scope, int) ([]memory.Entry, error) {
+	return nil, nil
+}
+
 func coreCacheFixture() (*coreCacheStoreStub, *CachedMemoryStore) {
 	store := &coreCacheStoreStub{
 		schedulerStoreStub: &schedulerStoreStub{consolidationStoreStub: consolidationFixture()},
