@@ -240,7 +240,14 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 		}
 	}
 	openStage := startExecutionStage(ctx, "audio", "Open TTS", detail)
-	opened, err := duplex.OpenDuplex(ctx, request)
+	// Cancellation may win after the sender requests a stream, or while
+	// the stage observer runs. Avoid invoking the provider when already
+	// canceled, but still join the sender through the common error path.
+	var opened tts.DuplexStream
+	err := ctx.Err()
+	if err == nil {
+		opened, err = duplex.OpenDuplex(ctx, request)
+	}
 	openStage.finish("", err)
 	if err != nil {
 		cancel()
@@ -274,6 +281,9 @@ func startDuplexReplySender(ctx context.Context, cancel context.CancelFunc, chat
 
 func (s *duplexReplySender) await(ctx context.Context) func() (tts.DuplexStream, error) {
 	return func() (tts.DuplexStream, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		select {
 		case s.needed <- struct{}{}:
 		default:
@@ -282,6 +292,9 @@ func (s *duplexReplySender) await(ctx context.Context) func() (tts.DuplexStream,
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-s.ready:
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			return s.stream, nil
 		}
 	}
