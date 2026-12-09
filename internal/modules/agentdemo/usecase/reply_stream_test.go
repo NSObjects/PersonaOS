@@ -240,10 +240,15 @@ func TestDeviceReplyStreamsAudioPastFormerSizeLimit(t *testing.T) {
 }
 
 func TestVoiceReplyOverlapsHandshakeAndEmitsAudioBeforeModelCompletes(t *testing.T) {
+	testCharacterModes(t, testVoiceReplyOverlap)
+}
+
+func testVoiceReplyOverlap(t *testing.T, structured bool) {
+	t.Helper()
 	release := make(chan struct{})
 	started := make(chan struct{})
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
-		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Character: runtimeTestCharacter(domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona}, structured),
 		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
 	chatModel := &incrementalModel{release: release, started: started}
@@ -273,8 +278,13 @@ func TestVoiceReplyOverlapsHandshakeAndEmitsAudioBeforeModelCompletes(t *testing
 }
 
 func TestVoiceReplyCancelsWhenAudioConsumerFails(t *testing.T) {
+	testCharacterModes(t, testVoiceReplyCancellation)
+}
+
+func testVoiceReplyCancellation(t *testing.T, structured bool) {
+	t.Helper()
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
-		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Character: runtimeTestCharacter(domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona}, structured),
 		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
 	chat := NewChatUsecase(config, &incrementalModel{release: make(chan struct{})})

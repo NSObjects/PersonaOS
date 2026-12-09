@@ -37,15 +37,20 @@ func (m *deviceControlTestModel) Stream(_ context.Context, messages []*schema.Ag
 }
 
 func TestDeviceControlReplyWithoutOrWithSpeech(t *testing.T) {
+	testCharacterModes(t, testDeviceControlReplyModes)
+}
+
+func testDeviceControlReplyModes(t *testing.T, structured bool) {
+	t.Helper()
 	for _, expressive := range []bool{false, true} {
 		for _, silent := range []bool{false, true} {
-			testDeviceControlReply(t, expressive, silent, false, false)
-			testDeviceControlReply(t, expressive, silent, false, true)
+			testDeviceControlReply(t, expressive, silent, false, false, structured)
+			testDeviceControlReply(t, expressive, silent, false, true, structured)
 		}
 	}
 }
 
-func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate bool) {
+func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate, structured bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -72,7 +77,7 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate
 	}
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
 		DeviceType: domain.DeviceType{ID: 7},
-		Character:  domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Character:  runtimeTestCharacter(domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona}, structured),
 		Voice:      &domain.Resource{Provider: provider, Reference: streamTestVoice, Enabled: true},
 	}}
 	raw, marker, wantText, wantAudio := deviceControlTestOutput(expressive, silent, unknown, duplicate)
@@ -91,7 +96,7 @@ func testDeviceControlReply(t *testing.T, expressive, silent, unknown, duplicate
 		return nil
 	})
 	assertDeviceControlReply(t, unknown, silent, out, err, sent.Load(), len(opened), spoken.String(), wantText, wantAudio)
-	assertDeviceControlInstruction(t, testMessageText(m.last[0]), marker)
+	assertDeviceControlInstruction(t, m.last, marker, structured)
 }
 
 func deviceControlTestOutput(expressive, silent, unknown, duplicate bool) (string, string, string, string) {
@@ -132,8 +137,13 @@ func assertDeviceControlReply(t *testing.T, unknown, silent bool, out ChatOutput
 }
 
 func TestDeviceControlReplyRejectsUnknownOnly(t *testing.T) {
+	testCharacterModes(t, testDeviceControlReplyRejectsUnknown)
+}
+
+func testDeviceControlReplyRejectsUnknown(t *testing.T, structured bool) {
+	t.Helper()
 	for _, expressive := range []bool{false, true} {
-		testDeviceControlReply(t, expressive, true, true, false)
+		testDeviceControlReply(t, expressive, true, true, false, structured)
 	}
 }
 
@@ -179,13 +189,30 @@ func TestDeviceControlTurnRejectsUnavailableAndCanceledEvents(t *testing.T) {
 	}
 }
 
-func assertDeviceControlInstruction(t *testing.T, instruction, marker string) {
+func assertDeviceControlInstruction(t *testing.T, messages []*schema.AgenticMessage, marker string, structured bool) {
 	t.Helper()
-	for _, want := range []string{marker, "本轮动作最多一次", "设备轮次 1：" + runtimeGestureRef + "，状态 accepted"} {
+	instruction := testMessageText(messages[0])
+	for _, want := range []string{marker, "本轮动作最多一次"} {
 		if !strings.Contains(instruction, want) {
 			t.Fatalf("missing instruction %q", want)
 		}
 	}
+	fact := "设备轮次 1：" + runtimeGestureRef + "，状态 accepted"
+	if !structured {
+		if !strings.Contains(instruction, fact) {
+			t.Fatal("missing legacy action history")
+		}
+		return
+	}
+	if strings.Contains(instruction, fact) {
+		t.Fatal("structured action fact was injected into system instructions")
+	}
+	for _, message := range messages[1:] {
+		if message.Role == schema.AgenticRoleTypeUser && strings.Contains(testMessageText(message), fact) {
+			return
+		}
+	}
+	t.Fatal("missing structured action history")
 }
 
 func TestDeviceControlTurnRequiresDispatch(t *testing.T) {
@@ -201,17 +228,22 @@ func TestDeviceControlTurnRequiresDispatch(t *testing.T) {
 }
 
 func TestVoiceWithoutControlsRejectsUnapprovedHardwareMarkers(t *testing.T) {
+	testCharacterModes(t, testVoiceWithoutControlsModes)
+}
+
+func testVoiceWithoutControlsModes(t *testing.T, structured bool) {
+	t.Helper()
 	for _, device := range []bool{false, true} {
-		testVoiceWithoutControls(t, device)
+		testVoiceWithoutControls(t, device, structured)
 	}
 }
 
-func testVoiceWithoutControls(t *testing.T, device bool) {
+func testVoiceWithoutControls(t *testing.T, device, structured bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
-		Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Character: runtimeTestCharacter(domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona}, structured),
 		Voice:     &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
 	marker := control.FormatMarker(control.Event{Kind: control.Action, Value: runtimeWaveCode})
@@ -240,6 +272,11 @@ func testVoiceWithoutControls(t *testing.T, device bool) {
 }
 
 func TestCombinedCharacterControlsPreserveSpeechAndDispatchOrder(t *testing.T) {
+	testCharacterModes(t, testCombinedCharacterControls)
+}
+
+func testCombinedCharacterControls(t *testing.T, structured bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	expressionRef := string(control.Expression) + ":" + expressiveHappyCode
@@ -258,7 +295,7 @@ func TestCombinedCharacterControlsPreserveSpeechAndDispatchOrder(t *testing.T) {
 	})
 	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
 		DeviceType: domain.DeviceType{ID: 7},
-		Character:  domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Character:  runtimeTestCharacter(domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona}, structured),
 		Voice:      &domain.Resource{Provider: expressiveTestProvider, Reference: streamTestVoice, Enabled: true},
 	}}
 	raw := control.FormatMarker(control.Event{Kind: control.Action, Value: runtimeWaveCode}) +

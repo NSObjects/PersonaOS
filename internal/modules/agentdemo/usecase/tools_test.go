@@ -72,9 +72,14 @@ func (m *toolCallingModel) Stream(ctx context.Context, messages []*schema.Agenti
 }
 
 func TestAgentExecutesPublishedToolAndReturnsResult(t *testing.T) {
+	testCharacterModes(t, testAgentExecutesPublishedTool)
+}
+
+func testAgentExecutesPublishedTool(t *testing.T, structured bool) {
+	t.Helper()
 	for _, streaming := range []bool{false, true} {
 		active := domain.PublishedDeviceConfig{
-			Character: domain.Character{Name: testCharacterName, Persona: "自然回答"},
+			Character: runtimeTestCharacter(domain.Character{Name: testCharacterName, Persona: "自然回答"}, structured),
 			Tools:     []domain.Resource{{Kind: domain.ResourceTool, Reference: currentTimeToolName, Enabled: true}},
 		}
 		chatModel := &toolCallingModel{}

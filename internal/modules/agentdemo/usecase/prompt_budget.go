@@ -15,22 +15,22 @@ import (
 const (
 	structuredPromptInputRunes = 12000
 	structuredPromptEnvelope   = 24000
-	defaultOutputReserve      = 4096
-	toolLoopReserve           = 4096
-	toolSchemaFramingReserve  = 128
-	skillFramingReserve       = 1024
+	defaultOutputReserve       = 4096
+	toolLoopReserve            = 4096
+	toolSchemaFramingReserve   = 128
+	skillFramingReserve        = 1024
 )
 
 // promptBudget is a conservative, model-independent accounting policy, not a
 // token limit. Schema and skill bytes are charged as units; prompt text is
 // charged in runes. Actual provider token usage remains authoritative.
 type promptBudget struct {
-	InputRunes   int `json:"input_runes"`
-	ToolBytes    int `json:"tool_bytes"`
-	SkillBytes   int `json:"skill_bytes"`
-	Output       int `json:"output_units"`
-	Loop         int `json:"loop_units"`
-	Envelope     int `json:"envelope_units"`
+	InputRunes int `json:"input_runes"`
+	ToolBytes  int `json:"tool_bytes"`
+	SkillBytes int `json:"skill_bytes"`
+	Output     int `json:"output_units"`
+	Loop       int `json:"loop_units"`
+	Envelope   int `json:"envelope_units"`
 }
 
 func resolvePromptBudget(ctx context.Context, tools []tool.BaseTool, skills []domain.Resource, options map[string]any) (promptBudget, error) {
