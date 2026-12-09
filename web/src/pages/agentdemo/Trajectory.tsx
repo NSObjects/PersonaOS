@@ -12,10 +12,21 @@ type Props = {
   onExport?: () => void;
 };
 
-const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', tool_network: '工具网络', turn: '轮次', audio: '语音', asr: '语音识别', memory: '记忆', rag: '知识检索', skill: '技能' };
+const labels: Record<string, string> = { context: '上下文', model: '模型', tool: '工具', tool_network: '工具网络', turn: '轮次', audio: '语音', asr: '语音识别', memory: '记忆', rag: '知识检索', skill: '技能', device_skill: '设备控制' };
 const colors: Record<string, string> = { context: '#8a96a6', model: '#527ac1', tool: '#b18b4f', audio: '#4d9b8b', memory: '#8c70b5', rag: '#388e91', skill: '#b477a0' };
 
+const decisionLabels: Record<NonNullable<ExecutionRecord['controlDecision']>['outcome'], string> = {
+  submitted: '已提交',
+  duplicate_ignored: '重复已忽略',
+  budget_exceeded: '超出预算',
+  dispatch_failed: '提交失败',
+  unauthorized: '未授权',
+};
+
 function RecordStatus({ record }: { record: ExecutionRecord }) {
+  if (record.controlDecision) {
+    return <Typography.Text type={record.error ? 'danger' : 'secondary'}>{decisionLabels[record.controlDecision.outcome]}</Typography.Text>;
+  }
   if (record.error || record.interrupted) return <Typography.Text type="danger">{record.error || '未完成'}</Typography.Text>;
   if (record.end !== undefined) return <Typography.Text type="secondary">完成</Typography.Text>;
   return <Typography.Text type="secondary">运行中</Typography.Text>;
@@ -92,6 +103,11 @@ function Inspector({ record, close }: { record: ExecutionRecord; close: () => vo
               <DetailText value={JSON.stringify(record.failure, null, 2)} />
             </>}
             <div>类型：{labels[record.kind] || record.kind}</div>
+            {record.controlDecision && <>
+              <div>控制类型：{record.controlDecision.kind === 'action' ? '动作' : '表情'}</div>
+              <div>授权引用：{record.controlDecision.reference ?? '—'}</div>
+              <Typography.Text type="secondary">Agent 决策，不代表设备确认或物理执行完成。</Typography.Text>
+            </>}
             <div>耗时：{elapsed === undefined ? '—' : `${elapsed} ms`}</div>
             {first !== undefined && <div>首输出等待：{first} ms</div>}
             {record.kind === 'audio' ? <>
@@ -136,7 +152,7 @@ export default function Trajectory({ records, messages, incomplete, onExport }: 
   const visible = useMemo(() => turn === 'all' ? records : records.filter((item) => item.turn === turn), [records, turn]);
   const record = visible.find((item) => item.key === selected);
   const filtered = useMemo(() => visible.filter((item) =>
-    [item.name, item.kind, item.input, item.output, item.error, item.failure && JSON.stringify(item.failure)].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
+    [item.name, item.kind, item.input, item.output, item.error, item.controlDecision && JSON.stringify(item.controlDecision), item.failure && JSON.stringify(item.failure)].some((value) => value?.toLowerCase().includes(query.toLowerCase())),
   ), [query, visible]);
   const columns: ColumnsType<ExecutionRecord> = [
     { title: '轮次', dataIndex: 'turn', width: 64 },

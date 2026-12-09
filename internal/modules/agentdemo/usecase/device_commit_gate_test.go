@@ -178,8 +178,13 @@ func TestDeviceCommitGateBoundsPendingSuffix(t *testing.T) {
 }
 
 func TestUnapprovedDeviceSuffixIsRejectedOnlyWhenCommitted(t *testing.T) {
-	ctx := WithDeviceReplyProgress(t.Context(), nil)
 	for _, toolCalling := range []bool{false, true} {
+		var decisions []DeviceControlDecision
+		ctx := WithExecutionObserver(WithDeviceReplyProgress(t.Context(), nil), func(event ExecutionEvent) {
+			if event.ControlDecision != nil {
+				decisions = append(decisions, *event.ControlDecision)
+			}
+		})
 		var delivered []control.Event
 		output := gateTestOutput(&delivered)
 		marker := control.FormatMarker(control.Event{Kind: control.Action, Value: "not_authorized"})
@@ -196,6 +201,13 @@ func TestUnapprovedDeviceSuffixIsRejectedOnlyWhenCommitted(t *testing.T) {
 		reply, err := output.read(ctx, message, nil, false)
 		if (err == nil) != toolCalling || reply != "" || len(delivered) != 0 {
 			t.Fatalf("toolCalling=%t reply=%q events=%v err=%v", toolCalling, reply, delivered, err)
+		}
+		var want []DeviceControlDecision
+		if !toolCalling {
+			want = []DeviceControlDecision{{Kind: control.Action, Outcome: DeviceControlUnauthorized}}
+		}
+		if !slices.Equal(decisions, want) {
+			t.Fatalf("toolCalling=%t decisions=%v", toolCalling, decisions)
 		}
 	}
 }

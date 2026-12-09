@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/control"
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 )
 
@@ -42,5 +43,21 @@ func TestDeviceTraceRedactsAndBoundsExecutionDetails(t *testing.T) {
 	trace.record(agent.ExecutionEvent{})
 	if trace.dropped != 1 {
 		t.Fatal("closed trace accepted late event")
+	}
+}
+
+func TestDeviceTracePreservesOnlySafeControlDecision(t *testing.T) {
+	trace := &deviceTurnTrace{}
+	decision := &agent.DeviceControlDecision{Kind: control.Action, Reference: traceActionRef, Outcome: agent.DeviceControlDuplicateIgnored}
+	trace.record(agent.ExecutionEvent{Input: "private candidate", Output: "private text", ControlDecision: decision})
+	decision.Outcome = agent.DeviceControlUnauthorized
+	trace.record(agent.ExecutionEvent{ControlDecision: decision})
+	got := trace.events[0]
+	if got.Input != "" || got.Output != "" || got.ControlDecision == nil ||
+		got.ControlDecision.Outcome != agent.DeviceControlDuplicateIgnored || got.ControlDecision.Reference != traceActionRef {
+		t.Fatalf("safe decision lost or mutated: %+v", got)
+	}
+	if trace.events[1].ControlDecision != nil {
+		t.Fatal("unauthorized reference leaked")
 	}
 }

@@ -98,7 +98,9 @@ func (o *controlReplyOutput) deliver(ctx context.Context, event control.Event, p
 		return err
 	}
 	if isDeviceControl(event) && !o.capabilities.Allows(event) {
-		return apperr.NewBadRequest("unapproved device control")
+		err := apperr.NewBadRequest("unapproved device control")
+		startControlDecision(ctx, event.Kind, "")(DeviceControlUnauthorized, err)
+		return err
 	}
 	if event.Kind == control.Text {
 		plain.WriteString(event.Value)

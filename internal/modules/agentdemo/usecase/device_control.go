@@ -86,28 +86,30 @@ func (t *deviceControlTurn) submit(ctx context.Context, event control.Event) err
 	}
 	ref, ok := t.references[event]
 	if !ok || !t.capabilities.Allows(event) {
-		return apperr.NewBadRequest("device control is unavailable")
+		err := apperr.NewBadRequest("device control is unavailable")
+		startControlDecision(ctx, event.Kind, "")(DeviceControlUnauthorized, err)
+		return err
 	}
-	stage := startExecutionStage(ctx, "device_skill", "Device control dispatch", ref)
+	finish := startControlDecision(ctx, event.Kind, ref)
 	if prior, attempted := t.attempts[event.Kind]; attempted {
 		if prior.sent && prior.reference == ref {
-			stage.finish("duplicate_ignored", nil)
+			finish(DeviceControlDuplicateIgnored, nil)
 			return nil
 		}
 		// A different command was not submitted, or the first attempt was
 		// ambiguous. Do not speak a dependent acknowledgement or retry.
 		err := apperr.NewBadRequest("device control exceeds per-kind attempt budget")
-		stage.finish("", err)
+		finish(DeviceControlBudgetExceeded, err)
 		return err
 	}
 	t.attempts[event.Kind] = deviceControlAttempt{reference: ref}
 	if err := t.dispatch(ref); err != nil {
-		stage.finish("", err)
+		finish(DeviceControlDispatchFailed, err)
 		return err
 	}
 	t.attempts[event.Kind] = deviceControlAttempt{reference: ref, sent: true}
 	t.sent++
-	stage.finish("sent", nil)
+	finish(DeviceControlSubmitted, nil)
 	return reportDeviceReplyProgress(ctx)
 }
 

@@ -29,6 +29,7 @@ export function buildTurnExport(
       output: record.output ?? null,
       usage: record.usage ?? null,
       finish_reason: record.finishReason ?? null,
+      ...(record.controlDecision ? { control_decision: record.controlDecision } : {}),
       error: record.error ?? null,
       failure: record.failure ?? null,
     })),
