@@ -1,5 +1,5 @@
 import type { DemoMemoryEntry, DemoMemorySnapshot } from '@/services/admin';
-import { buildReviewedDeletion } from './memoryDeletionReview';
+import { buildReviewedDeletion } from './reviewedDeletionPayload';
 
 const entry: DemoMemoryEntry = {
   id: '9007199254740993', revision: '9007199254740995', kind: 'preference',

@@ -2,7 +2,7 @@ import { Alert, Button, Card, Checkbox, Input, Space, Typography } from 'antd';
 import React, { useState } from 'react';
 import type { DemoMemoryEntry, DemoMemorySnapshot } from '@/services/admin';
 
-import { buildReviewedDeletion, maxReviewedCoreRunes, type ReviewedMemoryDeletion } from './memoryDeletionReview';
+import { buildReviewedDeletion, maxReviewedCoreRunes, type ReviewedMemoryDeletion } from './reviewedDeletionPayload';
 
 type Props = {
   entry: DemoMemoryEntry;

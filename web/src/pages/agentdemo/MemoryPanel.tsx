@@ -4,7 +4,7 @@ import { type DemoMemoryEntry, type DemoMemorySnapshot, clearDemoMemory, deleteD
 
 import MemoryEntries from './MemoryEntries';
 import MemoryDeletionReview from './MemoryDeletionReview';
-import { type ReviewedMemoryDeletion } from './memoryDeletionReview';
+import { type ReviewedMemoryDeletion } from './reviewedDeletionPayload';
 
 export default function MemoryPanel({ deviceId, onClose }: { deviceId: number; onClose: () => void }) {
   const [snapshot, setSnapshot] = useState<DemoMemorySnapshot>();
