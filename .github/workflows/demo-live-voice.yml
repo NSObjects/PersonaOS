@@ -6,7 +6,7 @@ on:
       target:
         description: Acceptance target
         type: choice
-        options: [device, web]
+        options: [device, web, controls]
         default: device
 
 permissions:
@@ -189,7 +189,7 @@ jobs:
           echo "Live voice NOT VALIDATED. See the failed step and request ID." >> "$GITHUB_STEP_SUMMARY"
 
   device:
-    if: inputs.target != 'web'
+    if: inputs.target == 'device'
     name: Real device Opus / Eino / Seed
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -266,3 +266,22 @@ jobs:
           if [ -f /tmp/personaos-device-live.log ]; then
             jq -Rrc 'fromjson? | select(.message == "device voice execution") | {device_session_id,turn,stage,duration_ms,first_downlink_ms,downlink_packets,execution_failure}' /tmp/personaos-device-live.log | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+
+  controls:
+    if: inputs.target == 'controls'
+    name: Real Responses model / simulated device controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
+      PERSONAOS_TEST_DEVICE_CONTROLS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify control selection
+        run: |
+          set -euo pipefail
+          go test -count=1 -v ./internal/modules/agentdemo/usecase -run '^TestLiveDeviceControlSelection$' | tee -a "$GITHUB_STEP_SUMMARY"
