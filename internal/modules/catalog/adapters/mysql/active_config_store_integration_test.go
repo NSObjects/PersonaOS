@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	catalogmysql "github.com/NSObjects/PersonaOS/internal/modules/catalog/adapters/mysql"
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/promptcompiler"
+	catalogmysql "github.com/NSObjects/PersonaOS/internal/modules/catalog/adapters/mysql"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/usecase"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
