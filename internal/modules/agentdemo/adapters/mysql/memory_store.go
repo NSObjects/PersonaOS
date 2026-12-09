@@ -20,7 +20,7 @@ func NewStore(ctx context.Context, db *gorm.DB) (*Store, error) {
 	if ctx == nil || db == nil {
 		return nil, errors.New("create memory store: context and database required")
 	}
-	if err := db.WithContext(ctx).AutoMigrate(&conversationMessageModel{}, &memoryFactModel{}, &coreMemoryModel{}, &pendingExchangeModel{}); err != nil {
+	if err := db.WithContext(ctx).AutoMigrate(&conversationMessageModel{}, &memoryFactModel{}, &coreMemoryModel{}, &pendingExchangeModel{}, &memoryEntryModel{}); err != nil {
 		return nil, apperr.WrapDatabase(err, "migrate demo memory")
 	}
 	return &Store{db: db}, nil
