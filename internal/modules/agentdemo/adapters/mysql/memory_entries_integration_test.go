@@ -8,6 +8,11 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/memory"
 )
 
+const (
+	entryPreferencePottery  = "喜欢陶艺"
+	entryPreferencePainting = "喜欢绘画"
+)
+
 func claimEntrySource(t *testing.T, store *memorymysql.Store, scope memory.Scope, text string) (uint64, int64) {
 	t.Helper()
 	ctx := t.Context()
@@ -36,10 +41,10 @@ func testMemoryEntriesMySQL(t *testing.T, store *memorymysql.Store, scope, other
 	ctx := context.Background()
 	version, id := claimEntrySource(t, store, scope, "我喜欢陶艺")
 	mutation := memory.EntryMutation{
-		Kind: memory.EntryPreference, Content: "喜欢陶艺",
-		Evidence: memory.EntryEvidence{MessageID: id, Quote: "喜欢陶艺"},
+		Kind: memory.EntryPreference, Content: entryPreferencePottery,
+		Evidence: memory.EntryEvidence{MessageID: id, Quote: entryPreferencePottery},
 	}
-	next := memory.CoreMemory{Stable: "喜欢陶艺"}
+	next := memory.CoreMemory{Stable: entryPreferencePottery}
 	assertInvalidEntryBatch(t, store, scope, version, mutation, next)
 	if err := store.PublishMemoryEntries(ctx, scope, version, next, []memory.EntryMutation{mutation}); err != nil {
 		t.Fatal(err)
@@ -73,9 +78,11 @@ func assertInvalidEntryBatch(t *testing.T, store *memorymysql.Store, scope memor
 func assertEntryReplacementMySQL(t *testing.T, store *memorymysql.Store, scope memory.Scope, old memory.Entry) {
 	t.Helper()
 	version, id := claimEntrySource(t, store, scope, "我改成喜欢绘画了")
-	item := memory.EntryMutation{ID: old.ID, Revision: old.Revision, Kind: memory.EntryPreference,
-		Content: "喜欢绘画", Evidence: memory.EntryEvidence{MessageID: id, Quote: "喜欢绘画"}}
-	next := memory.CoreMemory{Stable: "喜欢绘画"}
+	item := memory.EntryMutation{
+		ID: old.ID, Revision: old.Revision, Kind: memory.EntryPreference,
+		Content: entryPreferencePainting, Evidence: memory.EntryEvidence{MessageID: id, Quote: entryPreferencePainting},
+	}
+	next := memory.CoreMemory{Stable: entryPreferencePainting}
 	stale := item
 	stale.Revision++
 	if err := store.PublishMemoryEntries(t.Context(), scope, version, next, []memory.EntryMutation{stale}); err == nil {
@@ -98,8 +105,10 @@ func assertEntryClearMySQL(t *testing.T, store *memorymysql.Store, scope memory.
 		t.Fatal(err)
 	}
 	entryPage(t, store, scope, 0)
-	item := memory.EntryMutation{Kind: memory.EntryGoal, Content: "准备旅行",
-		Evidence: memory.EntryEvidence{MessageID: id, Quote: "准备旅行"}}
+	item := memory.EntryMutation{
+		Kind: memory.EntryGoal, Content: "准备旅行",
+		Evidence: memory.EntryEvidence{MessageID: id, Quote: "准备旅行"},
+	}
 	if err := store.PublishMemoryEntries(t.Context(), scope, version, memory.CoreMemory{}, []memory.EntryMutation{item}); err == nil {
 		t.Fatal("pre-clear claim restored entries")
 	}
