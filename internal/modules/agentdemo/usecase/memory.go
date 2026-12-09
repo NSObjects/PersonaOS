@@ -30,6 +30,7 @@ type MemoryService struct {
 	mu      sync.Mutex
 	pending map[memory.Scope]int
 	tails   map[memory.Scope]chan struct{}
+	turns   map[memory.Scope]*memoryTurnLease
 }
 
 // NewMemoryService shares the core cache with the consolidation scheduler.
@@ -37,19 +38,23 @@ func NewMemoryService(core *CachedMemoryStore) *MemoryService {
 	return &MemoryService{
 		core: core, slots: make(chan struct{}, 4),
 		pending: make(map[memory.Scope]int),
-		tails:   make(map[memory.Scope]chan struct{}),
+		tails:   make(map[memory.Scope]chan struct{}), turns: make(map[memory.Scope]*memoryTurnLease),
 	}
 }
 
 // Remember queues one completed turn. Queue saturation never delays replies;
 // a false return lets callers record a dropped best-effort Demo job.
 func (s *MemoryService) Remember(turn memory.Exchange) bool {
+	return s.remember(turn, nil)
+}
+
+func (s *MemoryService) remember(turn memory.Exchange, lease *memoryTurnLease) bool {
 	if s == nil || s.core == nil {
 		return false
 	}
 	select {
 	case s.slots <- struct{}{}:
-		previous, done, ok := s.reserveWrite(turn.Scope)
+		previous, done, ok := s.reserveWriteWithLease(turn.Scope, lease)
 		if !ok {
 			<-s.slots
 			return false

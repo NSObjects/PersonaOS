@@ -18,10 +18,10 @@ type MemorySnapshot struct {
 	Dynamic       string `json:"dynamic,omitempty"`
 }
 
-func (s *MemoryService) reserveWrite(scope memory.Scope) (previous <-chan struct{}, done chan struct{}, ok bool) {
+func (s *MemoryService) reserveWriteWithLease(scope memory.Scope, lease *memoryTurnLease) (previous <-chan struct{}, done chan struct{}, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pending[scope] < 0 {
+	if s.pending[scope] < 0 || (lease != nil && s.turns[scope] != lease) {
 		return nil, nil, false
 	}
 	previous = s.tails[scope]
@@ -117,5 +117,11 @@ func (s *MemoryService) mutateMemory(ctx context.Context, scope memory.Scope, mu
 	}()
 	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return mutate(writeCtx)
+	err := mutate(writeCtx)
+	if err == nil {
+		s.mu.Lock()
+		delete(s.turns, scope)
+		s.mu.Unlock()
+	}
+	return err
 }

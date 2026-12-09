@@ -42,7 +42,7 @@ func (s *entryConsolidationStub) PublishMemoryEntries(ctx context.Context, scope
 func entryConsolidationFixture() *entryConsolidationStub {
 	store := &entryConsolidationStub{
 		consolidationStoreStub: consolidationFixture(),
-		candidates: []memory.Entry{{ID: 91, Revision: 4, Kind: memory.EntryPreference, Content: entryFixtureOld}},
+		candidates:             []memory.Entry{{ID: 91, Revision: 4, Kind: memory.EntryPreference, Content: entryFixtureOld}},
 	}
 	store.batch.Exchanges[0].User = entryFixtureNew + "，" + entryFixtureGoal
 	return store

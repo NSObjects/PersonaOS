@@ -112,3 +112,69 @@ func TestCoreMemoryOptOutAndLookupFailure(t *testing.T) {
 	}
 	assertQueuedCoreExchange(t, pending.queued, scope, in, out.Reply)
 }
+
+type clearFenceChatModel struct {
+	fakeChatModel
+	started chan struct{}
+	release chan struct{}
+}
+
+func (m *clearFenceChatModel) Generate(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.AgenticMessage, error) {
+	close(m.started)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-m.release:
+		return m.fakeChatModel.Generate(ctx, messages, opts...)
+	}
+}
+
+func TestActiveChatDoesNotRestoreClearedMemory(t *testing.T) {
+	scope := memory.Scope{OwnerID: 41, CharacterID: 15}
+	store, _ := coreCacheFixture()
+	store.values[scope] = memory.CoreMemory{Stable: "old preference"}
+	pending := &coreRuntimeStoreStub{coreCacheStoreStub: store, queued: make(chan memory.Exchange, 1)}
+	service := NewMemoryService(NewCachedMemoryStore(pending))
+	cfg := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		Character: domain.Character{ID: scope.CharacterID, Name: "Keeper"},
+	}}
+	dialog := &clearFenceChatModel{started: make(chan struct{}), release: make(chan struct{})}
+	u := NewChatUsecase(cfg, dialog).WithMemory(service)
+	ctx, cancel := context.WithTimeout(requestctx.WithUserID(t.Context(), scope.OwnerID), 5*time.Second)
+	defer cancel()
+	in := ChatInput{
+		DeviceTypeID: 1, Message: "我想继续讨论今天的安排", Remember: true,
+		SessionID: "6cd7b268-c143-4a8e-96e6-fb0872e3efcb",
+	}
+	type chatResult struct {
+		out ChatOutput
+		err error
+	}
+	done := make(chan chatResult, 1)
+	go func() {
+		out, err := u.Chat(ctx, in)
+		done <- chatResult{out: out, err: err}
+	}()
+	select {
+	case <-dialog.started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := u.DeleteMemoryFact(ctx, in.DeviceTypeID, "all"); err != nil {
+		t.Fatal(err)
+	}
+	close(dialog.release)
+	select {
+	case got := <-done:
+		if got.err != nil || got.out.MemoryQueued || got.out.Reply == "" {
+			t.Fatalf("reply after clear: %+v", got)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	select {
+	case got := <-pending.queued:
+		t.Fatalf("old turn reached archive queue: %+v", got)
+	default:
+	}
+}
