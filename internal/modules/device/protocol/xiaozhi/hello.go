@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
 )
 
@@ -72,20 +73,25 @@ type HelloFeatures struct {
 
 // Hello is the shared initial message; unknown optional capabilities are tolerated.
 type Hello struct {
-	Type      string         `json:"type"`
-	Version   int            `json:"version,omitempty"`
-	Transport string         `json:"transport"`
-	SessionID string         `json:"session_id,omitempty"`
-	Audio     AudioParams    `json:"audio_params"`
-	Features  *HelloFeatures `json:"features,omitempty"`
+	Type        string         `json:"type"`
+	Version     int            `json:"version,omitempty"`
+	Transport   string         `json:"transport"`
+	SessionID   string         `json:"session_id,omitempty"`
+	Audio       AudioParams    `json:"audio_params"`
+	Features    *HelloFeatures `json:"features,omitempty"`
+	Expressions []string       `json:"expressions,omitempty"`
 }
 
 // ParseHello validates the pinned firmware's v1, mono 16kHz, 60ms uplink.
 func ParseHello(data []byte) (Hello, error) {
-	var msg Hello
-	if len(data) == 0 || len(data) > MaxHelloBytes || json.Unmarshal(data, &msg) != nil {
+	var wire struct {
+		Hello
+		Expressions json.RawMessage `json:"expressions"`
+	}
+	if len(data) == 0 || len(data) > MaxHelloBytes || json.Unmarshal(data, &wire) != nil {
 		return Hello{}, ErrInvalidHello
 	}
+	msg := wire.Hello
 	if msg.Version != Version {
 		return Hello{}, ErrUnsupportedVersion
 	}
@@ -93,7 +99,26 @@ func ParseHello(data []byte) (Hello, error) {
 		msg.Audio != (AudioParams{Format: Encoding, SampleRate: InputRate, Channels: 1, FrameDuration: FrameDuration}) {
 		return Hello{}, ErrInvalidHello
 	}
+	// Invalid optional display metadata disables expressions, not voice.
+	if json.Unmarshal(wire.Expressions, &msg.Expressions) != nil || !validExpressions(msg.Expressions) {
+		msg.Expressions = nil
+	}
 	return msg, nil
+}
+
+func validExpressions(codes []string) bool {
+	const maxExpressions = 32
+	if len(codes) > maxExpressions {
+		return false
+	}
+	seen := make(map[string]bool, len(codes))
+	for _, code := range codes {
+		if seen[code] || !catalog.ValidDeviceSkillReference(string(catalog.DeviceSkillExpression)+":"+code) {
+			return false
+		}
+		seen[code] = true
+	}
+	return true
 }
 
 // ServerHello announces the actual output format, selected by the server.

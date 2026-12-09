@@ -17,9 +17,11 @@ type DeviceSkill struct {
 
 // DeviceSkillPlan pins the allowed commands for a single reply. Dispatch
 // submits a reference, not a model-supplied method or argument object.
+// MaxControls is the connection policy's budget for this reply; zero denies.
 type DeviceSkillPlan struct {
-	Skills   []DeviceSkill
-	Dispatch func(string) error
+	Skills      []DeviceSkill
+	MaxControls int
+	Dispatch    func(string) error
 }
 
 // DeviceSkillResolver derives the plan from the same applied configuration
