@@ -15,6 +15,7 @@ type DeviceControlDecision struct {
 	Outcome   string       `json:"outcome"`
 }
 
+// Supported Agent decision outcomes, independent of device acknowledgements.
 const (
 	DeviceControlSubmitted        = "submitted"
 	DeviceControlDuplicateIgnored = "duplicate_ignored"

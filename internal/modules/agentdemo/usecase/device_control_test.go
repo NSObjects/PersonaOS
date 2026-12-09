@@ -422,6 +422,7 @@ func testControlAndSpeechSubmissionOrder(t *testing.T, expressive bool) {
 
 func TestDeviceControlDecisionsAreNotTransportReceipts(t *testing.T) {
 	var decisions []DeviceControlDecision
+	dispatchErr := errors.New("transport failed")
 	ctx := WithExecutionObserver(WithDeviceReplyProgress(t.Context(), nil), func(event ExecutionEvent) {
 		if event.ControlDecision != nil {
 			decisions = append(decisions, *event.ControlDecision)
@@ -437,7 +438,7 @@ func TestDeviceControlDecisionsAreNotTransportReceipts(t *testing.T) {
 			},
 			Dispatch: func(ref string) error {
 				if ref == expressionRef {
-					return errors.New("transport failed")
+					return dispatchErr
 				}
 				return nil
 			},
@@ -445,13 +446,19 @@ func TestDeviceControlDecisionsAreNotTransportReceipts(t *testing.T) {
 	})
 	turn := newDeviceControlTurn(ctx, domain.PublishedDeviceConfig{})
 	action := control.Event{Kind: control.Action, Value: runtimeWaveCode}
-	for _, event := range []control.Event{
+	for i, event := range []control.Event{
 		action, action,
 		{Kind: control.Action, Value: runtimeLowerCode},
 		{Kind: control.Expression, Value: expressiveHappyCode},
 		{Kind: control.Action, Value: "not_authorized"},
 	} {
-		_ = turn.submit(ctx, event)
+		err := turn.submit(ctx, event)
+		if (err == nil) != (i < 2) {
+			t.Fatalf("submission %d: unexpected error %v", i, err)
+		}
+		if event.Kind == control.Expression && !errors.Is(err, dispatchErr) {
+			t.Fatalf("dispatch error lost: %v", err)
+		}
 	}
 	want := []DeviceControlDecision{
 		{Kind: control.Action, Reference: runtimeGestureRef, Outcome: DeviceControlSubmitted},
