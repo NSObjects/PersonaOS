@@ -334,3 +334,49 @@ func TestDeviceControlAmbiguousWriteCannotRetry(t *testing.T) {
 		t.Fatalf("ambiguous write retried: attempts=%d count=%d err=%v", attempts, turn.count(), err)
 	}
 }
+
+func TestDeviceControlAndSpeechSubmissionOrder(t *testing.T) {
+	for _, expressive := range []bool{false, true} {
+		testControlAndSpeechSubmissionOrder(t, expressive)
+	}
+}
+
+func testControlAndSpeechSubmissionOrder(t *testing.T, expressive bool) {
+	t.Helper()
+	ctx := WithDeviceReplyProgress(t.Context(), nil)
+	var before, after strings.Builder
+	var submitted int
+	ctx = WithDeviceSkillResolver(ctx, func(domain.PublishedDeviceConfig) DeviceSkillPlan {
+		return DeviceSkillPlan{
+			Skills: []DeviceSkill{{Reference: runtimeGestureRef, Name: runtimeWaveName}},
+			Dispatch: func(ref string) error {
+				if ref != runtimeGestureRef || before.String() != gateTestPrefix {
+					t.Errorf("control submitted at unexpected text boundary: %q %q", ref, before.String())
+				}
+				submitted++
+				return nil
+			},
+		}
+	})
+	active := domain.PublishedDeviceConfig{
+		DeviceType: domain.DeviceType{ID: 7},
+		Character:  domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+	}
+	config := &fakeConfigReader{value: active}
+	marker := control.FormatMarker(control.Event{Kind: control.Action, Value: runtimeWaveCode})
+	chat := NewChatUsecase(config, &deviceControlTestModel{raw: gateTestPrefix + marker + gateTestSuffix})
+	in := ChatInput{DeviceTypeID: 7, Message: streamTestMessage, spoken: true, expressive: expressive}
+	in.deviceControls = newDeviceControlTurn(ctx, active)
+	result := runSpeechReply(ctx, chat, in, active, func(text string, _ bool) error {
+		if submitted == 0 {
+			before.WriteString(text)
+		} else {
+			after.WriteString(text)
+		}
+		return nil
+	}, time.Now())
+	if result.err != nil || result.deviceControls != 1 || submitted != 1 ||
+		result.reply != gateTestPrefix+gateTestSuffix || before.String() != gateTestPrefix || after.String() != gateTestSuffix {
+		t.Fatalf("expressive=%t reply=%q before=%q after=%q submitted=%d err=%v", expressive, result.reply, before.String(), after.String(), submitted, result.err)
+	}
+}
