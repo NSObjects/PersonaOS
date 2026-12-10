@@ -13,6 +13,13 @@ type memoryTurnLease struct {
 	active int
 }
 
+// The session owns this one-shot decision. Closing done publishes committed
+// to every admitted writer; an unsuccessful or unwound turn leaves it false.
+type memoryTurnDelivery struct {
+	done      chan struct{}
+	committed bool
+}
+
 func (s *MemoryService) beginTurn(scope memory.Scope) *memoryTurnLease {
 	s.mu.Lock()
 	defer s.mu.Unlock()
