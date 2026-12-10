@@ -59,6 +59,7 @@ type ChatOutput struct {
 	Reply          string `json:"reply"`
 	MemoryQueued   bool   `json:"memory_queued"`
 	DeviceControls int    `json:"device_controls,omitempty"`
+	SessionTurn    string `json:"session_turn,omitempty"`
 }
 
 // ChatUsecase uses Eino ADK, not an application-specific orchestration framework.
@@ -163,7 +164,9 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 		runCtx, cancel = context.WithTimeout(ctx, demoModelTimeout)
 		defer cancel()
 	}
-	emit = observeReplyText(runCtx, emit)
+	if in.origin != TurnOriginIdleFollowUp {
+		emit = observeReplyText(runCtx, emit)
+	}
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil || in.controlReply != nil})
 	reply, err := collectAgentReply(runCtx, runner, compiled.Messages, emit, in.controlReply, toolCallingAllowed)
 	if err != nil {

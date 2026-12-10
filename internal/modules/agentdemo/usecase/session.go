@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -230,6 +231,9 @@ func (t *ConversationTurn) run(ctx context.Context, run func(context.Context, Ch
 	}
 	if err == nil {
 		err = ctx.Err()
+	}
+	if err == nil {
+		out.SessionTurn = strconv.FormatUint(t.number, 10)
 	}
 	return out, t.finishWithDelivery(ctx, out, err, deliver)
 }
