@@ -371,3 +371,40 @@ func testCanceledReplySkipsProviderOpen(t *testing.T, device bool) {
 		t.Fatalf("device=%t provider opens=%d err=%v", device, len(opened), err)
 	}
 }
+
+type lateAudioStream struct {
+	duplexStreamStub
+	cancel context.CancelFunc
+	eof    bool
+	calls  int
+}
+
+func (s *lateAudioStream) Recv(context.Context) (audio.Chunk, error) {
+	s.calls++
+	// Simulate a provider returning a successful buffered result, or EOF,
+	// concurrently with cancellation rather than returning ctx.Err().
+	if s.calls == 2 {
+		s.cancel()
+		if s.eof {
+			return audio.Chunk{}, io.EOF
+		}
+	}
+	return audio.Chunk{Format: s.format, Data: []byte{0, 0}}, nil
+}
+
+func TestReceiveReplyAudioRejectsLateChunkAndEOFOnCancellation(t *testing.T) {
+	for _, eof := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		format := audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: deviceReplyRate, Channels: 1}
+		stream := &lateAudioStream{duplexStreamStub: duplexStreamStub{format: format}, cancel: cancel, eof: eof}
+		emitted := 0
+		err := receiveReplyAudio(ctx, stream, format, 0, func(audio.Chunk) error {
+			emitted++
+			return nil
+		})
+		cancel()
+		if !errors.Is(err, context.Canceled) || emitted != 1 || stream.calls != 2 {
+			t.Fatalf("eof=%t emitted=%d calls=%d err=%v", eof, emitted, stream.calls, err)
+		}
+	}
+}

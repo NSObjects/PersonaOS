@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -68,5 +70,48 @@ func TestReadAgentStreamEmitsNormalChunksSeparately(t *testing.T) {
 	})
 	if err != nil || reply != streamTestMessage+"呀！" || len(chunks) != 2 || chunks[0] != streamTestMessage || chunks[1] != "呀！" {
 		t.Fatalf("reply=%q chunks=%q err=%v", reply, chunks, err)
+	}
+}
+
+func TestReadAgentReplyDiscardsCanceledProviderOutput(t *testing.T) {
+	for _, streaming := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		msg := testAssistantMessage(streamTestFirstReply, nil)
+		out := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+			AgenticRole: schema.AgenticRoleTypeAssistant, IsStreaming: streaming, Message: msg,
+		}
+		if streaming {
+			out.Message = nil
+			out.MessageStream = schema.StreamReaderFromArray([]*schema.AgenticMessage{msg})
+		}
+		reply, err := readAgentReply(ctx, out, func(string) error {
+			t.Error("canceled provider output was emitted")
+			return nil
+		})
+		if !errors.Is(err, context.Canceled) || reply != "" {
+			t.Fatalf("streaming=%t reply=%q err=%v", streaming, reply, err)
+		}
+	}
+}
+
+func TestReadAgentStreamStopsAfterConsumerCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+		AgenticRole: schema.AgenticRoleTypeAssistant, IsStreaming: true,
+		MessageStream: schema.StreamReaderFromArray([]*schema.AgenticMessage{
+			testAssistantMessage(streamTestFirstReply, nil),
+			testAssistantMessage(streamTestFullReply, nil),
+		}),
+	}
+	calls := 0
+	reply, err := readAgentReply(ctx, out, func(string) error {
+		calls++
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || reply != "" || calls != 1 {
+		t.Fatalf("reply=%q calls=%d err=%v", reply, calls, err)
 	}
 }
