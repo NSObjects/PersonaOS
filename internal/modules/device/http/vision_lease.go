@@ -3,17 +3,34 @@ package devicehttp
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 )
 
-// visionFor returns the exact negotiated lease's frame store. The store
-// remains fenced after retirement even if a caller has retained its pointer.
+// visionLink owns both the frame grant and delivery status for exactly one
+// negotiated lease. Publication changes are serialized by the registry.
+type visionLink struct {
+	frames *vision.Session
+	sync   *vision.ConfigSync
+}
+
+func newVisionLink(deviceID int64, sessionID, websocketURL string) (*visionLink, error) {
+	config, err := vision.NewConfigSync(sessionID, websocketURL)
+	if err != nil {
+		return nil, err
+	}
+	return &visionLink{frames: vision.NewSession(deviceID, sessionID), sync: config}, nil
+}
+
+// visionFor returns the exact negotiated lease. Its frame store remains
+// fenced after retirement even if a caller has retained its pointer.
 // Future ingress and readers must also revalidate published authorization.
-func (r *connectionRegistry) visionFor(id int64, sessionID string) *vision.Session {
+func (r *connectionRegistry) visionFor(id int64, sessionID string) *visionLink {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	lease := r.active[id]
@@ -23,9 +40,8 @@ func (r *connectionRegistry) visionFor(id int64, sessionID string) *vision.Sessi
 	return lease.vision
 }
 
-// applyVisionConfig serializes lease retirement with local revision changes.
-// An older publication callback can arrive after a newer one; the frame
-// store rejects it rather than resurrecting an older grant.
+// applyVisionConfig serializes retirement with revision changes. Older
+// callbacks cannot resurrect grants or replace the desired configuration.
 func (r *connectionRegistry) applyVisionConfig(snapshot catalog.PublishedDeviceConfig) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -33,53 +49,99 @@ func (r *connectionRegistry) applyVisionConfig(snapshot catalog.PublishedDeviceC
 		if lease.deviceTypeID != snapshot.DeviceType.ID || lease.vision == nil || lease.retired || lease.ctx.Err() != nil {
 			continue
 		}
-		applyVisionPolicy(lease.vision, snapshot)
+		lease.vision.apply(snapshot)
 	}
 }
 
-func applyVisionPolicy(frames *vision.Session, snapshot catalog.PublishedDeviceConfig) {
+func (v *visionLink) apply(snapshot catalog.PublishedDeviceConfig) {
 	policy := snapshot.Capabilities.Vision
 	if snapshot.Version <= 0 || (policy.Enabled && !snapshot.DeviceType.HasCamera) {
-		frames.Close()
+		v.frames.Close()
 		return
 	}
-	if err := frames.Configure(uint64(snapshot.Version), policy); err != nil && !errors.Is(err, vision.ErrStale) {
-		frames.Close()
+	revision := uint64(snapshot.Version)
+	// Invalidate the data plane before making the next config sendable.
+	if err := v.frames.Configure(revision, policy); err != nil {
+		if !errors.Is(err, vision.ErrStale) {
+			v.frames.Close()
+		}
+		return
+	}
+	if err := v.sync.Update(revision, policy); err != nil {
+		v.frames.Close()
 	}
 }
 
-// startVisionLease runs only for negotiated vision sessions. Register the
-// disabled lease before reading the snapshot so a concurrent publication
-// cannot be missed; the revision fence rejects out-of-order initial loads.
-// No image data or network writer is involved in this cleanup loop.
-func (h *SocketHandler) startVisionLease(ctx context.Context, device domain.Instance, sessionID string) func() {
-	frames := h.connections.visionFor(device.ID, sessionID)
-	if frames == nil {
+// runDeviceSession binds the optional vision lifecycle to the same lease as
+// voice. The negotiated feature remains disabled until HTTP ingress is ready.
+func (h *SocketHandler) runDeviceSession(ctx context.Context, s *deviceCaptureSession, device domain.Instance, hello xiaozhi.Hello, lease *connectionLease) {
+	var camera *visionLink
+	if hello.Features != nil && hello.Features.VisionJPEG {
+		var err error
+		camera, err = newVisionLink(device.ID, s.sessionID, h.visionURL)
+		if err != nil {
+			return
+		}
+	}
+	if !h.connections.publish(device.ID, lease, s.sessionID, device.DeviceTypeID, camera) {
+		return
+	}
+	stopVision := h.startVisionLease(ctx, device, s)
+	defer stopVision()
+	s.onDisconnect = func() {
+		h.connections.retire(device.ID, lease)
+		stopVision()
+	}
+	s.run(ctx)
+}
+
+// startVisionLease registers the disabled lease before reading the snapshot
+// so a concurrent publication cannot be missed. Monotonic revisions reject
+// a delayed initial read. Only the sender worker performs network IO.
+func (h *SocketHandler) startVisionLease(ctx context.Context, device domain.Instance, s *deviceCaptureSession) func() {
+	camera := h.connections.visionFor(device.ID, s.sessionID)
+	if camera == nil {
 		return func() {}
 	}
+	s.visionSync = camera.sync
 	if h.visionConfig != nil {
-		snapshot, err := h.visionConfig(ctx, device.DeviceTypeID)
+		loadCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+		snapshot, err := h.visionConfig(loadCtx, device.DeviceTypeID)
+		cancel()
 		if err == nil && snapshot.DeviceType.ID == device.DeviceTypeID {
-			applyVisionPolicy(frames, snapshot)
+			h.connections.applyVisionConfig(snapshot)
 		}
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-workerCtx.Done():
-				return
-			case now := <-ticker.C:
-				frames.Prune(now)
-			}
-		}
+		camera.run(workerCtx, s.writeJSON)
 	}()
-	return func() {
+	return sync.OnceFunc(func() {
 		cancel()
 		<-done
+	})
+}
+
+// run performs bounded retries and expiry even when there is no conversation.
+// Never hold registry, frame or config locks across WebSocket IO. A failed
+// delivery does not itself force-close the voice connection.
+func (v *visionLink) run(ctx context.Context, send func(any) error) {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			v.frames.Prune(now)
+			msg, ok := v.sync.Next(now)
+			if ok && ctx.Err() == nil {
+				if err := send(msg); err != nil {
+					continue
+				}
+			}
+		}
 	}
 }

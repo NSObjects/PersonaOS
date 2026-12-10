@@ -4,7 +4,6 @@ import (
 	"context"
 	"sync"
 
-	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
@@ -19,7 +18,7 @@ type connectionLease struct {
 	sessionID    string
 	deviceTypeID int64
 	retired      bool
-	vision       *vision.Session
+	vision       *visionLink
 }
 
 // connectionRegistry limits local hardware sessions. The same instance may
@@ -51,7 +50,7 @@ func (r *connectionRegistry) acquire(id int64, ctx context.Context, cancel conte
 
 // publish exposes only a successfully negotiated session. A canceled or
 // retired lease cannot be published (including after a concurrent revoke).
-func (r *connectionRegistry) publish(id int64, lease *connectionLease, sessionID string, deviceTypeID int64, negotiatedVision bool) bool {
+func (r *connectionRegistry) publish(id int64, lease *connectionLease, sessionID string, deviceTypeID int64, camera *visionLink) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if lease == nil || r.active[id] != lease || lease.retired ||
@@ -60,9 +59,7 @@ func (r *connectionRegistry) publish(id int64, lease *connectionLease, sessionID
 	}
 	lease.sessionID = sessionID
 	lease.deviceTypeID = deviceTypeID
-	if negotiatedVision && deviceTypeID > 0 {
-		lease.vision = vision.NewSession(id, sessionID)
-	}
+	lease.vision = camera
 	return true
 }
 
@@ -92,7 +89,7 @@ func (r *connectionRegistry) retire(id int64, lease *connectionLease) {
 func (l *connectionLease) retire() {
 	l.retired = true
 	if l.vision != nil {
-		l.vision.Close()
+		l.vision.frames.Close()
 	}
 }
 

@@ -2,6 +2,7 @@ package devicehttp
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/jpeg"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 )
 
@@ -18,7 +20,14 @@ func visionRegistryFixture(t *testing.T, r *connectionRegistry, id, typeID int64
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.publish(id, lease, sessionID, typeID, negotiated) {
+	var camera *visionLink
+	if negotiated {
+		camera, err = newVisionLink(id, sessionID, "wss://persona.example/api/device/ws")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !r.publish(id, lease, sessionID, typeID, camera) {
 		t.Fatal("publish failed")
 	}
 	t.Cleanup(func() { r.release(id, lease) })
@@ -50,12 +59,13 @@ func TestRegistryVisionPublicationFence(t *testing.T) {
 	visionRegistryFixture(t, &r, 2, 2, "legacy", false)
 	visionRegistryFixture(t, &r, 3, 4, "other-camera", true)
 	r.applyVisionConfig(visionPublishedFixture(2, 1, true))
-	frames := r.visionFor(1, sessionID)
-	if frames == nil || r.visionFor(1, "foreign") != nil || r.visionFor(2, "legacy") != nil {
+	camera := r.visionFor(1, sessionID)
+	if camera == nil || r.visionFor(1, "foreign") != nil || r.visionFor(2, "legacy") != nil {
 		t.Fatal("vision lease lookup accepted invalid session or capability")
 	}
+	frames := camera.frames
 	other := r.visionFor(3, "other-camera")
-	if _, err := other.BeginUpload("other-camera", 1, 1); !errors.Is(err, vision.ErrStale) {
+	if _, err := other.frames.BeginUpload("other-camera", 1, 1); !errors.Is(err, vision.ErrStale) {
 		t.Fatalf("publication crossed device type: %v", err)
 	}
 	u, err := frames.BeginUpload(sessionID, 1, 1)
@@ -65,6 +75,10 @@ func TestRegistryVisionPublicationFence(t *testing.T) {
 	t.Cleanup(u.Release)
 	r.applyVisionConfig(visionPublishedFixture(2, 2, false))
 	r.applyVisionConfig(visionPublishedFixture(2, 1, true))
+	config, ok := camera.sync.Next(time.Now())
+	if !ok || config.Enabled || config.Revision != 2 {
+		t.Fatalf("stale revision changed desired config: %+v, %v", config, ok)
+	}
 	if err := u.Commit(registryJPEG(t), time.Now()); !errors.Is(err, vision.ErrStale) {
 		t.Fatalf("old upload committed after disable: %v", err)
 	}
@@ -78,7 +92,8 @@ func TestRegistryVisionRetireFencesRetainedPointer(t *testing.T) {
 	const oldID = "old-camera"
 	old := visionRegistryFixture(t, &r, 1, 2, oldID, true)
 	r.applyVisionConfig(visionPublishedFixture(2, 1, true))
-	frames := r.visionFor(1, oldID)
+	camera := r.visionFor(1, oldID)
+	frames := camera.frames
 	u, err := frames.BeginUpload(oldID, 1, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +113,52 @@ func TestRegistryVisionRetireFencesRetainedPointer(t *testing.T) {
 	visionRegistryFixture(t, &r, 1, 2, "new-camera", true)
 	r.applyVisionConfig(visionPublishedFixture(2, 1, true))
 	r.retire(1, old)
-	if fresh := r.visionFor(1, "new-camera"); fresh == nil || fresh == frames {
+	if fresh := r.visionFor(1, "new-camera"); fresh == nil || fresh == camera {
 		t.Fatal("stale retirement affected new lease")
+	}
+}
+
+func TestVisionLeaseSendsConfigWithoutVoice(t *testing.T) {
+	var r connectionRegistry
+	const id = "sync-camera"
+	visionRegistryFixture(t, &r, 1, 2, id, true)
+	camera := r.visionFor(1, id)
+	r.applyVisionConfig(visionPublishedFixture(2, 1, true))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	sent := make(chan any, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		camera.run(ctx, func(msg any) error {
+			select {
+			case sent <- msg:
+			case <-ctx.Done():
+			}
+			return nil
+		})
+	}()
+	select {
+	case raw := <-sent:
+		msg, ok := raw.(xiaozhi.VisionConfigMessage)
+		if !ok || msg.SessionID != id || !msg.Enabled || msg.Revision != 1 {
+			t.Fatalf("unexpected config: %+v", raw)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle lease did not send config")
+	}
+	s := deviceCaptureSession{visionSync: camera.sync}
+	ack := xiaozhi.SessionControl{
+		Type: xiaozhi.SessionVision, State: xiaozhi.SessionAck,
+		SessionID: id, Revision: 1, Status: xiaozhi.VisionRunning,
+	}
+	if !s.handleSessionControl(ctx, ack) || camera.sync.Snapshot().Status != vision.SyncRunning {
+		t.Fatal("configuration ACK did not confirm running")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("vision sender leaked after cancellation")
 	}
 }

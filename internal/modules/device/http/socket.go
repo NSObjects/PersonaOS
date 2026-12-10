@@ -28,6 +28,7 @@ type SocketHandler struct {
 	authenticate func(context.Context, string, string) (domain.Instance, error)
 	checkConfig  func(context.Context, int64) error
 	visionConfig func(context.Context, int64) (catalog.PublishedDeviceConfig, error)
+	visionURL    string
 	recognize    deviceRecognizer
 	reply        deviceReply
 	warmup       func(context.Context, int64) func()
@@ -60,8 +61,9 @@ func (h *SocketHandler) WithTTSWarmup(warmup func(context.Context, int64) func()
 
 // WithVisionConfig wires the authoritative published snapshot reader.
 // It does not enable vision negotiation; the upload path must be ready first.
-func (h *SocketHandler) WithVisionConfig(load func(context.Context, int64) (catalog.PublishedDeviceConfig, error)) *SocketHandler {
+func (h *SocketHandler) WithVisionConfig(load func(context.Context, int64) (catalog.PublishedDeviceConfig, error), websocketURL string) *SocketHandler {
 	h.visionConfig = load
+	h.visionURL = websocketURL
 	return h
 }
 
@@ -175,14 +177,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	if session.mcpEnabled {
 		conn.SetReadLimit(xiaozhi.MaxMCPBytes)
 	}
-	negotiatedVision := features.Features != nil && features.Features.VisionJPEG
-	if !h.connections.publish(device.ID, lease, sessionID, device.DeviceTypeID, negotiatedVision) {
-		return
-	}
-	session.onDisconnect = func() { h.connections.retire(device.ID, lease) }
-	stopVision := h.startVisionLease(ctx, device, sessionID)
-	defer stopVision()
-	session.run(ctx)
+	h.runDeviceSession(ctx, &session, device, features, lease)
 }
 
 func (h *SocketHandler) authorize(ctx context.Context, device domain.Instance, credentials xiaozhi.Credentials) error {

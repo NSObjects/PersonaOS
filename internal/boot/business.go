@@ -155,6 +155,10 @@ func newDeviceOTA(i do.Injector) (*devicehttp.OTAHandler, error) {
 }
 
 func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
+	cfg, err := do.Invoke[configs.Config](i)
+	if err != nil {
+		return nil, err
+	}
 	uc, err := do.Invoke[*deviceusecase.Usecase](i)
 	if err != nil {
 		return nil, err
@@ -175,7 +179,7 @@ func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
 		_, err := active.Get(ctx, id)
 		return err
 	}).WithRecognition(voice.RecognizeDeviceOpus).WithReply(voice.DeviceReplyRuntime(chat)).
-		WithTTSWarmup(voice.StartTTSWarmup).WithVisionConfig(active.Get), nil
+		WithTTSWarmup(voice.StartTTSWarmup).WithVisionConfig(active.Get, cfg.DeviceOTA.WebSocketURL), nil
 }
 
 func catalogModule() Module {
