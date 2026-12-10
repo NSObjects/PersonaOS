@@ -121,15 +121,19 @@ func (d *MCPDiscovery) Expire(now time.Time) bool {
 	if d.pending == 0 || now.Before(d.deadline) {
 		return false
 	}
-	_ = d.fail()
+	d.discard()
 	return true
 }
 
 func (d *MCPDiscovery) fail() error {
+	d.discard()
+	return ErrMCPDiscovery
+}
+
+func (d *MCPDiscovery) discard() {
 	d.pending = 0
 	d.tools = nil
 	d.ready = false
-	return ErrMCPDiscovery
 }
 
 // Tools returns a detached complete snapshot, never a partial directory.
