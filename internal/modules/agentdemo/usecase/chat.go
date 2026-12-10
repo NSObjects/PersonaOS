@@ -45,6 +45,7 @@ type ChatInput struct {
 
 	memoryLease      *memoryTurnLease
 	characterBinding *conversationCharacterBinding
+	origin           TurnOrigin
 	spoken           bool
 	expressive       bool
 	controlReply     *controlReplyOutput

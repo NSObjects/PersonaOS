@@ -18,8 +18,8 @@ const (
 )
 
 // trimRecentHistory retains the newest contiguous conversation suffix. Session
-// history contains complete user/assistant pairs; never retain only the
-// assistant half of a removed pair. A caller's incomplete legacy history is
+// history contains a user message followed by one or more delivered assistant
+// messages; never retain only the assistant part of a removed exchange. A caller's incomplete legacy history is
 // accepted but also bounded. No tokenizer or external call is required.
 func trimRecentHistory(history []Message) []Message {
 	total := 0
@@ -65,4 +65,13 @@ func AppendRecentExchange(history []Message, user, reply string) []Message {
 	}
 	history = append(history, Message{Role: string(schema.User), Content: user}, Message{Role: string(schema.Assistant), Content: recentReplyExcerpt(user, reply)})
 	return trimRecentHistory(history)
+}
+
+// appendIdleFollowUp records a delivered assistant utterance without inventing
+// a user turn. The existing character budget trims complete exchange groups.
+func appendIdleFollowUp(history []Message, reply string) []Message {
+	if strings.TrimSpace(reply) == "" {
+		return history
+	}
+	return trimRecentHistory(append(history, Message{Role: string(schema.Assistant), Content: reply}))
 }

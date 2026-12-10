@@ -30,6 +30,10 @@ func bindConversationCharacter(in ChatInput, characterID int64) ChatInput {
 // commitCharacterHistory requires the session lock and successful terminal
 // delivery. An unsuccessful role switch does not replace committed state.
 func (s *conversationSession) commitCharacterHistory(in ChatInput, reply string) {
+	if in.origin == TurnOriginIdleFollowUp {
+		s.history = appendIdleFollowUp(s.history, reply)
+		return
+	}
 	if binding := in.characterBinding; binding != nil && binding.resolved && s.characterID != binding.current {
 		s.characterID = binding.current
 		s.history = nil

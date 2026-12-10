@@ -28,21 +28,26 @@ func (r *CompileResult) selectContext(snapshot contextregistry.Snapshot, remaini
 	return selected, remaining
 }
 
-// Keep the newest contiguous suffix of complete exchanges. Never cut a
-// message or leave the assistant half of a removed exchange in the result.
+// Keep the newest contiguous suffix of complete exchanges. A user message
+// may have multiple delivered assistant utterances (including an idle follow-up).
+// Never retain only a detached assistant message or cut a message.
 func selectHistory(history []Message, remaining int) ([]Message, int) {
 	start := len(history)
 	for start >= 2 {
-		user, assistant := history[start-2], history[start-1]
-		if user.Role != string(schema.User) || assistant.Role != string(schema.Assistant) {
+		index, cost := start-1, 0
+		for index >= 0 && history[index].Role == string(schema.Assistant) {
+			cost += utf8.RuneCountInString(history[index].Content)
+			index--
+		}
+		if index < 0 || index == start-1 || history[index].Role != string(schema.User) {
 			break
 		}
-		cost := utf8.RuneCountInString(user.Content) + utf8.RuneCountInString(assistant.Content)
+		cost += utf8.RuneCountInString(history[index].Content)
 		if cost > remaining {
 			break
 		}
 		remaining -= cost
-		start -= 2
+		start = index
 	}
 	return history[start:], remaining
 }
