@@ -13,11 +13,12 @@ var ErrInvalidCapabilityConfig = errors.New("invalid device-type capability conf
 // Character selection remains owned by DeviceType; hardware capabilities remain
 // independent of the Tool and Skill IDs declared here.
 type DeviceTypeCapabilities struct {
-	DeviceTypeID     int64   `json:"device_type_id"`
-	VoiceID          int64   `json:"voice_id"`
-	ToolIDs          []int64 `json:"tool_ids"`
-	SkillIDs         []int64 `json:"skill_ids"`
-	KnowledgeBaseIDs []int64 `json:"knowledge_base_ids"`
+	DeviceTypeID     int64        `json:"device_type_id"`
+	VoiceID          int64        `json:"voice_id"`
+	ToolIDs          []int64      `json:"tool_ids"`
+	SkillIDs         []int64      `json:"skill_ids"`
+	KnowledgeBaseIDs []int64      `json:"knowledge_base_ids"`
+	Vision           VisionConfig `json:"vision,omitzero"`
 }
 
 // NewDeviceTypeCapabilities validates and defensively copies draft references.

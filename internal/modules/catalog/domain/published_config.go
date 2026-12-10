@@ -98,6 +98,10 @@ func validatePublishIdentity(in PublishSnapshotInput) (DeviceType, Character, De
 	if err != nil || draft.DeviceTypeID != device.ID {
 		return DeviceType{}, Character{}, DeviceTypeCapabilities{}, fmt.Errorf("%w: invalid device draft", ErrInvalidPublishedConfig)
 	}
+	draft.Vision, err = in.Draft.Vision.Normalize()
+	if err != nil || (draft.Vision.Enabled && !device.HasCamera) {
+		return DeviceType{}, Character{}, DeviceTypeCapabilities{}, fmt.Errorf("%w: invalid vision configuration or missing camera", ErrInvalidPublishedConfig)
+	}
 	return device, character, draft, nil
 }
 
