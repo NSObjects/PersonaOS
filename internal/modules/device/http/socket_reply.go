@@ -52,13 +52,18 @@ type deviceEvent struct {
 }
 
 func (s *deviceCaptureSession) writeEvent(event deviceEvent) error {
+	event.SessionID = s.sessionID
+	return s.writeJSON(event)
+}
+
+// writeJSON is the shared bounded writer for events, MCP and session controls.
+func (s *deviceCaptureSession) writeJSON(message any) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	event.SessionID = s.sessionID
 	if err := s.conn.SetWriteDeadline(time.Now().Add(deviceWriteTimeout)); err != nil {
 		return err
 	}
-	return s.conn.WriteJSON(event)
+	return s.conn.WriteJSON(message)
 }
 
 func (s *deviceCaptureSession) sendEvent(turn *xiaozhi.Turn, event deviceEvent) error {
@@ -314,6 +319,11 @@ func nextPlaybackDeadline(previous, now time.Time, interval time.Duration) time.
 // read deadline after its generation has been canceled or replaced.
 func (s *deviceCaptureSession) refreshReplyReadDeadline(turn *xiaozhi.Turn) error {
 	return s.turns.Emit(turn, func() error {
+		// A negotiated V2 session is kept alive exclusively by the device's
+		// heartbeat; model/TTS progress must not hide a dead device.
+		if s.heartbeat != nil {
+			return nil
+		}
 		return s.conn.NetConn().SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout))
 	})
 }

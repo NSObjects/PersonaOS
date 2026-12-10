@@ -19,12 +19,7 @@ func (s *deviceCaptureSession) startMCP() bool {
 }
 
 func (s *deviceCaptureSession) writeMCP(request xiaozhi.MCPRequest) error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if err := s.conn.SetWriteDeadline(time.Now().Add(deviceWriteTimeout)); err != nil {
-		return err
-	}
-	return s.conn.WriteJSON(request)
+	return s.writeJSON(request)
 }
 
 // MCP negotiation runs on the socket reader. It cannot block waiting for a
