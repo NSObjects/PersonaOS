@@ -124,6 +124,7 @@ type deviceCaptureSession struct {
 	warmup       func(context.Context, int64) func()
 	authorize    func(context.Context) error
 	traces       *deviceTraceStore
+	onDisconnect func()
 	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
 	// Discovery is owned exclusively by the connection reader.
@@ -149,6 +150,9 @@ type deviceCaptureSession struct {
 
 func (s *deviceCaptureSession) run(ctx context.Context) {
 	defer func() {
+		if s.onDisconnect != nil {
+			s.onDisconnect()
+		}
 		s.resetRealtime(false)
 		s.turns.Close()
 		s.workers.Wait()

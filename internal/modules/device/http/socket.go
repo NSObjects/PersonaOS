@@ -101,10 +101,11 @@ func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instanc
 	req := c.Request()
 	ctx, cancel := context.WithCancel(req.Context())
 	defer cancel()
-	if err := h.connections.acquire(device.ID, cancel); err != nil {
+	lease, err := h.connections.acquire(device.ID, ctx, cancel)
+	if err != nil {
 		return err
 	}
-	defer h.connections.release(device.ID)
+	defer h.connections.release(device.ID, lease)
 	// Close the race between initial authentication and lease acquisition.
 	if err := h.authorize(ctx, device, credentials); err != nil {
 		return err
@@ -122,11 +123,11 @@ func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instanc
 	defer closeSocket(conn)
 	stop := context.AfterFunc(ctx, func() { closeSocket(conn) })
 	defer stop()
-	h.serve(ctx, conn, device, credentials)
+	h.serve(ctx, conn, device, credentials, lease)
 	return nil
 }
 
-func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials) {
+func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials, lease *connectionLease) {
 	sessionID, features := negotiate(conn)
 	if sessionID == "" {
 		return
@@ -148,6 +149,10 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	if session.mcpEnabled {
 		conn.SetReadLimit(xiaozhi.MaxMCPBytes)
 	}
+	if !h.connections.publish(device.ID, lease, sessionID) {
+		return
+	}
+	session.onDisconnect = func() { h.connections.retire(device.ID, lease) }
 	session.run(ctx)
 }
 
