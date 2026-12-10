@@ -56,6 +56,7 @@ type Session struct {
 	revision  uint64
 	policy    catalog.VisionConfig
 	lastSeq   uint64
+	accepted  uint64
 	pending   *Upload
 	frame     *Frame
 }
@@ -188,6 +189,7 @@ func (u *Upload) commitFrame(frame *Frame) error {
 		return err
 	}
 	s.lastSeq = u.sequence
+	s.accepted++
 	s.frame = frame
 	return nil
 }
@@ -226,4 +228,35 @@ func (s *Session) prune(now time.Time) {
 	if !now.Before(s.frame.ReceivedAt.Add(ttl)) {
 		s.frame = nil
 	}
+}
+
+// FrameStatus contains metadata only, never image bytes.
+type FrameStatus struct {
+	Accepted   uint64    `json:"accepted"`
+	Fresh      bool      `json:"fresh"`
+	Sequence   uint64    `json:"sequence,omitempty"`
+	ReceivedAt time.Time `json:"received_at,omitzero"`
+	Width      int       `json:"width,omitempty"`
+	Height     int       `json:"height,omitempty"`
+	Bytes      int       `json:"bytes,omitempty"`
+}
+
+// Inspect returns current-revision metadata without cloning JPEG data.
+func (s *Session) Inspect(sessionID string, revision uint64, now time.Time) (FrameStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkPolicy(sessionID, revision); err != nil {
+		return FrameStatus{}, err
+	}
+	s.prune(now)
+	status := FrameStatus{Accepted: s.accepted}
+	if s.frame != nil {
+		status.Fresh = true
+		status.Sequence = s.frame.Sequence
+		status.ReceivedAt = s.frame.ReceivedAt
+		status.Width = s.frame.Width
+		status.Height = s.frame.Height
+		status.Bytes = len(s.frame.JPEG)
+	}
+	return status, nil
 }

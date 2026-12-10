@@ -17,6 +17,8 @@ import (
 type visionLink struct {
 	frames *vision.Session
 	sync   *vision.ConfigSync
+	// Immutable before publication; rechecks the negotiated credential.
+	authorize func(context.Context) error
 	// Guarded by the owning registry lock.
 	lastUpload time.Time
 }
@@ -84,6 +86,9 @@ func (h *SocketHandler) runDeviceSession(ctx context.Context, s *deviceCaptureSe
 		if err != nil {
 			return
 		}
+	}
+	if camera != nil {
+		camera.authorize = s.authorize
 	}
 	if !h.connections.publish(device.ID, lease, s.sessionID, device.DeviceTypeID, camera) {
 		return

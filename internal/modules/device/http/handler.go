@@ -27,6 +27,7 @@ type Handler struct {
 	disconnect    func(int64)
 	traces        func(int64) []DeviceTrace
 	lockAuthority func() func()
+	visionRead    func(context.Context, int64, bool) (VisionStatus, []byte, error)
 }
 
 // New constructs the managed device handler.
@@ -52,10 +53,18 @@ func (h *Handler) WithTraces(traces func(int64) []DeviceTrace) *Handler {
 	return h
 }
 
+// WithVisionRead connects managed status and preview to the device runtime.
+func (h *Handler) WithVisionRead(read func(context.Context, int64, bool) (VisionStatus, []byte, error)) *Handler {
+	h.visionRead = read
+	return h
+}
+
 // Register mounts device administration routes.
 func Register(group *echo.Group, h *Handler) {
 	group.GET("/device-instances", h.List)
 	group.GET("/device-instances/:id/traces", h.Traces)
+	group.GET("/device-instances/:id/vision/status", h.VisionStatus)
+	group.GET("/device-instances/:id/vision/frame", h.VisionFrame)
 	group.POST("/device-instances", h.Provision)
 	group.POST("/device-instances/:id/reissue", h.Reissue)
 	group.DELETE("/device-instances/:id", h.Revoke)
