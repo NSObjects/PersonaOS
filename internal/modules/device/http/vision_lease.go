@@ -77,7 +77,7 @@ func (v *visionLink) apply(snapshot catalog.PublishedDeviceConfig) {
 }
 
 // runDeviceSession binds the optional vision lifecycle to the same lease as
-// voice. The negotiated feature remains disabled until HTTP ingress is ready.
+// voice. The published policy, not negotiated support, authorizes capture.
 func (h *SocketHandler) runDeviceSession(ctx context.Context, s *deviceCaptureSession, device domain.Instance, hello xiaozhi.Hello, lease *connectionLease) {
 	var camera *visionLink
 	if hello.Features != nil && hello.Features.VisionJPEG {

@@ -149,11 +149,11 @@ func ServerHello(sessionID string, rate, duration int) (Hello, error) {
 }
 
 // NegotiateSessionFeatures selects only implemented, mutually supported V2
-// capabilities. Legacy clients receive no feature block. Vision is withheld
-// until the separate vision authorization and runtime are connected.
-func NegotiateSessionFeatures(client *HelloFeatures, ready bool) *HelloFeatures {
+// capabilities. Legacy clients receive no feature block. Vision depends on
+// V2 and a ready server-side camera data plane, independent of policy.
+func NegotiateSessionFeatures(client *HelloFeatures, ready, visionReady bool) *HelloFeatures {
 	if !ready || client == nil || !client.DeviceSessionV2 {
 		return nil
 	}
-	return &HelloFeatures{MCP: client.MCP, DeviceSessionV2: true}
+	return &HelloFeatures{MCP: client.MCP, DeviceSessionV2: true, VisionJPEG: visionReady && client.VisionJPEG}
 }
