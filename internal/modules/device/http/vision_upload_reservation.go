@@ -49,3 +49,17 @@ func (r *connectionRegistry) reserveVisionUpload(device domain.Instance, in visi
 		delete(r.uploads, device.ID)
 	}), nil
 }
+
+// commitVisionUpload fences a canceled/retired lease even before its reader
+// finishes cleanup. The caller has already rechecked authoritative policy.
+// Lock order: authority guard -> registry -> frame. No database or IO here.
+func (r *connectionRegistry) commitVisionUpload(device domain.Instance, in visionUploadRequest, commit func() error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	lease := r.active[device.ID]
+	if lease == nil || lease.retired || lease.ctx.Err() != nil ||
+		lease.sessionID != in.sessionID || lease.deviceTypeID != device.DeviceTypeID || lease.vision == nil {
+		return vision.ErrStale
+	}
+	return commit()
+}

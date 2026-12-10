@@ -120,7 +120,7 @@ func TestVisionUploadHTTPRejectsInvalidRequests(t *testing.T) {
 		{name: "sequence", change: func(r *http.Request) { r.Header.Set(visionSequenceHeader, "0") }, want: http.StatusBadRequest},
 		{name: "size", change: func(r *http.Request) { r.ContentLength = vision.MaxFrameBytes + 1 }, want: http.StatusRequestEntityTooLarge},
 		{name: "unknown length", change: func(r *http.Request) { r.ContentLength = -1 }, want: http.StatusBadRequest},
-		{name: "type", change: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, want: http.StatusBadRequest},
+		{name: "wrong media type", change: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, want: http.StatusBadRequest},
 		{name: "invalid jpeg", change: func(*http.Request) {}, want: http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -168,4 +168,53 @@ func TestVisionUploadSlotSurvivesReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	done()
+}
+
+func TestVisionCommitHoldsAuthorityGuard(t *testing.T) {
+	f := newUploadFixture(t)
+	in := visionUploadRequest{
+		credentials: xiaozhi.Credentials{MAC: uploadTestMAC, Token: f.token},
+		sessionID: uploadTestSession, revision: 1, sequence: 1,
+	}
+	u, release, err := f.h.connections.reserveVisionUpload(f.device, in, catalog.VisionConfig{Enabled: true}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	err = u.CommitGuarded(registryJPEG(t), time.Now(), func(commit func() error) error {
+		return f.h.guardVisionCommit(t.Context(), f.device, in, func() error {
+			if f.h.visionAuthority.TryLock() {
+				f.h.visionAuthority.Unlock()
+				t.Error("managed mutation could enter during final frame commit")
+			}
+			return commit()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock := f.h.LockVisionAuthority()
+	disabled := visionPublishedFixture(2, 2, false)
+	f.snapshot.Store(&disabled)
+	f.h.ApplyVisionConfig(disabled)
+	unlock()
+	link := f.h.connections.visionFor(1, uploadTestSession)
+	if _, err := link.frames.Latest(uploadTestSession, 1, time.Now()); !errors.Is(err, vision.ErrStale) {
+		t.Fatalf("old frame survived publication: %v", err)
+	}
+}
+
+func TestVisionCommitRejectsRetiredLease(t *testing.T) {
+	f := newUploadFixture(t)
+	in := visionUploadRequest{sessionID: uploadTestSession, revision: 1, sequence: 1}
+	link := f.h.connections.visionFor(1, uploadTestSession)
+	f.h.Disconnect(1)
+	called := false
+	err := f.h.connections.commitVisionUpload(f.device, in, func() error {
+		called = true
+		return nil
+	})
+	if !errors.Is(err, vision.ErrStale) || called || link == nil {
+		t.Fatalf("retired lease entered commit: %v, called=%v", err, called)
+	}
 }

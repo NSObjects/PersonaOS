@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,11 +30,16 @@ type SocketHandler struct {
 	checkConfig  func(context.Context, int64) error
 	visionConfig func(context.Context, int64) (catalog.PublishedDeviceConfig, error)
 	visionURL    string
-	recognize    deviceRecognizer
-	reply        deviceReply
-	warmup       func(context.Context, int64) func()
-	connections  connectionRegistry
-	traces       deviceTraceStore
+
+	// Serializes managed policy/credential mutations with final vision
+	// authority checks and frame commits in this single-process runtime.
+	visionAuthority sync.RWMutex
+
+	recognize   deviceRecognizer
+	reply       deviceReply
+	warmup      func(context.Context, int64) func()
+	connections connectionRegistry
+	traces      deviceTraceStore
 }
 
 // NewSocket constructs the hardware connection boundary.
@@ -65,6 +71,14 @@ func (h *SocketHandler) WithVisionConfig(load func(context.Context, int64) (cata
 	h.visionConfig = load
 	h.visionURL = websocketURL
 	return h
+}
+
+// LockVisionAuthority serializes a managed publication or credential mutation
+// with final vision authorization and commit. The caller holds it across the
+// DB transaction and local invalidation, never audit, response or device IO.
+func (h *SocketHandler) LockVisionAuthority() func() {
+	h.visionAuthority.Lock()
+	return h.visionAuthority.Unlock
 }
 
 // ApplyVisionConfig invalidates previous image revisions on local online

@@ -92,20 +92,35 @@ func (h *SocketHandler) receiveVisionFrame(r *http.Request, in visionUploadReque
 	if err != nil || int64(len(data)) != r.ContentLength {
 		return http.StatusBadRequest
 	}
-	err = upload.CommitChecked(data, time.Now(), func() error {
-		current, err := h.authenticate(ctx, in.credentials.MAC, in.credentials.Token)
-		if err != nil {
-			return err
-		}
-		if current.ID != device.ID || current.DeviceTypeID != device.DeviceTypeID {
-			return apperr.NewUnauthorized()
-		}
-		if _, err := h.authorizeVision(ctx, current, in.revision); err != nil {
-			return err
-		}
-		return ctx.Err()
+	err = upload.CommitGuarded(data, time.Now(), func(commit func() error) error {
+		return h.guardVisionCommit(ctx, device, in, commit)
 	})
 	return visionUploadStatus(err)
+}
+
+// guardVisionCommit holds the read side only for the final authority queries
+// and short local commit. Managed mutations take the write side before their
+// database transaction and release it after invalidating local grants.
+func (h *SocketHandler) guardVisionCommit(ctx context.Context, device domain.Instance, in visionUploadRequest, commit func() error) error {
+	h.visionAuthority.RLock()
+	defer h.visionAuthority.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	current, err := h.authenticate(ctx, in.credentials.MAC, in.credentials.Token)
+	if err != nil {
+		return err
+	}
+	if current.ID != device.ID || current.DeviceTypeID != device.DeviceTypeID {
+		return apperr.NewUnauthorized()
+	}
+	if _, err := h.authorizeVision(ctx, current, in.revision); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.connections.commitVisionUpload(device, in, commit)
 }
 
 func (h *SocketHandler) authorizeVision(ctx context.Context, device domain.Instance, revision uint64) (catalog.VisionConfig, error) {
