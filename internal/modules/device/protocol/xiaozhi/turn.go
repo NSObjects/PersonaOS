@@ -118,3 +118,11 @@ func (s *Turns) FinishWith(turn *Turn, write func() error) error {
 	defer s.release()
 	return write()
 }
+
+// LastNumber returns the most recently allocated turn generation, including
+// completed or aborted turns. A conversation boundary can use it as a floor.
+func (s *Turns) LastNumber() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.next
+}

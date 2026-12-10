@@ -74,6 +74,13 @@ func TestSessionHeartbeatExpiredConnection(t *testing.T) {
 
 func openHeartbeatSocket(t *testing.T, sessionID string, heartbeat *sessionHeartbeat) *websocket.Conn {
 	t.Helper()
+	return openSessionTestSocket(t, sessionID, func(s *deviceCaptureSession) {
+		s.heartbeat = heartbeat
+	})
+}
+
+func openSessionTestSocket(t *testing.T, sessionID string, configure func(*deviceCaptureSession)) *websocket.Conn {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upgrader := websocket.Upgrader{}
 		conn, err := upgrader.Upgrade(w, r, nil)
@@ -81,7 +88,8 @@ func openHeartbeatSocket(t *testing.T, sessionID string, heartbeat *sessionHeart
 			return
 		}
 		defer closeSocket(conn)
-		s := deviceCaptureSession{conn: conn, sessionID: sessionID, heartbeat: heartbeat}
+		s := deviceCaptureSession{conn: conn, sessionID: sessionID, deviceTypeID: 2}
+		configure(&s)
 		s.run(r.Context())
 	}))
 	t.Cleanup(server.Close)

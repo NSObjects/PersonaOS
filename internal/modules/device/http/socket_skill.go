@@ -139,7 +139,11 @@ func (s *deviceCaptureSession) recentDeviceActions(turn *xiaozhi.Turn) []agent.D
 	s.expireActions(time.Now())
 	receipts := s.mcpActions.RecentBefore(turn.Number())
 	facts := make([]agent.DeviceActionFact, 0, len(receipts))
+	after := s.actionHistoryAfter.Load()
 	for _, receipt := range receipts {
+		if receipt.Turn <= after {
+			continue // An earlier conversation's receipt is diagnostic only.
+		}
 		facts = append(facts, agent.DeviceActionFact{
 			Turn: receipt.Turn, Reference: receipt.Reference, Status: string(receipt.Status),
 		})
