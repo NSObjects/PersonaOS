@@ -1,6 +1,7 @@
 package devicehttp
 
 import (
+	"sync"
 	"time"
 
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
@@ -41,10 +42,10 @@ func (r *connectionRegistry) reserveVisionUpload(device domain.Instance, in visi
 	}
 	r.uploads[device.ID] = struct{}{}
 	camera.lastUpload = now
-	return upload, func() {
+	return upload, sync.OnceFunc(func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		upload.Release()
 		delete(r.uploads, device.ID)
-	}, nil
+	}), nil
 }

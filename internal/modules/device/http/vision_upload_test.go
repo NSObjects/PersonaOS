@@ -3,6 +3,7 @@ package devicehttp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -20,19 +21,19 @@ import (
 )
 
 const (
-	uploadTestPath = "/api/device/vision/frame"
+	uploadTestPath    = "/api/device/vision/frame"
 	uploadTestSession = "upload-camera"
-	uploadTestMAC = "aa:bb:cc:dd:ee:ff"
+	uploadTestMAC     = "aa:bb:cc:dd:ee:ff"
 )
 
 type uploadFixture struct {
-	h *SocketHandler
-	e *echo.Echo
-	token string
-	device domain.Instance
-	snapshot atomic.Pointer[catalog.PublishedDeviceConfig]
+	h         *SocketHandler
+	e         *echo.Echo
+	token     string
+	device    domain.Instance
+	snapshot  atomic.Pointer[catalog.PublishedDeviceConfig]
 	authCalls atomic.Int32
-	revokeAt int32
+	revokeAt  int32
 }
 
 func newUploadFixture(t *testing.T) *uploadFixture {
@@ -110,9 +111,9 @@ func TestVisionUploadHTTP(t *testing.T) {
 
 func TestVisionUploadHTTPRejectsInvalidRequests(t *testing.T) {
 	for _, tc := range []struct {
-		name string
+		name   string
 		change func(*http.Request)
-		want int
+		want   int
 	}{
 		{name: "credential", change: func(r *http.Request) { r.Header.Del("Authorization") }, want: http.StatusUnauthorized},
 		{name: "session", change: func(r *http.Request) { r.Header.Set(visionSessionHeader, "foreign") }, want: http.StatusConflict},
@@ -136,7 +137,7 @@ func TestVisionUploadRechecksRevokedCredential(t *testing.T) {
 	f.revokeAt = 2
 	f.assertStatus(t, f.request(registryJPEG(t), 1), http.StatusUnauthorized)
 	link := f.h.connections.visionFor(1, uploadTestSession)
-	if _, err := link.frames.Latest(uploadTestSession, 1, time.Now()); err != vision.ErrNoFrame {
+	if _, err := link.frames.Latest(uploadTestSession, 1, time.Now()); !errors.Is(err, vision.ErrNoFrame) {
 		t.Fatalf("revoked upload published: %v", err)
 	}
 }
@@ -158,7 +159,7 @@ func TestVisionUploadSlotSurvivesReconnect(t *testing.T) {
 	in.sessionID = "new-upload-camera"
 	visionRegistryFixture(t, r, f.device.ID, f.device.DeviceTypeID, in.sessionID, true)
 	f.h.ApplyVisionConfig(*f.snapshot.Load())
-	if _, _, err := r.reserveVisionUpload(f.device, in, policy, time.Now()); err != vision.ErrBusy {
+	if _, _, err := r.reserveVisionUpload(f.device, in, policy, time.Now()); !errors.Is(err, vision.ErrBusy) {
 		t.Fatalf("reconnect bypassed old in-flight slot: %v", err)
 	}
 	release()

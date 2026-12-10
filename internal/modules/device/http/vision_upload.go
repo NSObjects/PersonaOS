@@ -18,17 +18,17 @@ import (
 )
 
 const (
-	visionFramePath = "/device/vision/frame"
-	visionSessionHeader = "X-Device-Session-Id"
+	visionFramePath      = "/device/vision/frame"
+	visionSessionHeader  = "X-Device-Session-Id"
 	visionRevisionHeader = "X-Vision-Revision"
 	visionSequenceHeader = "X-Frame-Sequence"
 )
 
 type visionUploadRequest struct {
 	credentials xiaozhi.Credentials
-	sessionID string
-	revision uint64
-	sequence uint64
+	sessionID   string
+	revision    uint64
+	sequence    uint64
 }
 
 func parseVisionUpload(r *http.Request) (visionUploadRequest, int) {
@@ -86,11 +86,11 @@ func (h *SocketHandler) receiveVisionFrame(r *http.Request, in visionUploadReque
 	}
 	defer release()
 	data, err := io.ReadAll(io.LimitReader(r.Body, vision.MaxFrameBytes+1))
-	if err != nil || int64(len(data)) != r.ContentLength {
-		return http.StatusBadRequest
-	}
 	if len(data) > vision.MaxFrameBytes {
 		return http.StatusRequestEntityTooLarge
+	}
+	if err != nil || int64(len(data)) != r.ContentLength {
+		return http.StatusBadRequest
 	}
 	err = upload.CommitChecked(data, time.Now(), func() error {
 		current, err := h.authenticate(ctx, in.credentials.MAC, in.credentials.Token)
