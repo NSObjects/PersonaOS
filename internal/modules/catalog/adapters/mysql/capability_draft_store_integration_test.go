@@ -70,11 +70,11 @@ func TestCapabilityDraftMySQLLifecycle(t *testing.T) {
 			t.Errorf("cleanup capability resources: %v", err)
 		}
 	})
-	a3Draft, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a3.ID, VoiceID: voice.ID})
+	a3Draft, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a3.ID, VoiceID: voice.ID}, false)
 	if err != nil || a3Draft.VoiceID != voice.ID {
 		t.Fatalf("Save A3 = %+v, %v", a3Draft, err)
 	}
-	a4Draft, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID, VoiceID: voice.ID, ToolIDs: []int64{tool.ID}})
+	a4Draft, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID, VoiceID: voice.ID, ToolIDs: []int64{tool.ID}}, false)
 	if err != nil || len(a4Draft.ToolIDs) != 1 {
 		t.Fatalf("Save A4 = %+v, %v", a4Draft, err)
 	}
@@ -82,16 +82,16 @@ func TestCapabilityDraftMySQLLifecycle(t *testing.T) {
 	if err != nil || len(stored.ToolIDs) != 0 || stored.VoiceID != voice.ID {
 		t.Fatalf("A3 changed by A4 configuration: %+v, %v", stored, err)
 	}
-	_, err = drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID, ToolIDs: []int64{voice.ID}})
+	_, err = drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID, ToolIDs: []int64{voice.ID}}, false)
 	assertAppError(t, err, apperr.ErrBadRequest)
 	again, err := drafts.Find(ctx, a4.ID)
 	if err != nil || again.VoiceID != voice.ID || len(again.ToolIDs) != 1 {
 		t.Fatalf("failed replacement damaged old draft: %+v, %v", again, err)
 	}
 	assertAppError(t, resources.Delete(ctx, voice.ID), apperr.ErrConflict)
-	_, err = drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID, ToolIDs: []int64{999999999}})
+	_, err = drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID, ToolIDs: []int64{999999999}}, false)
 	assertAppError(t, err, apperr.ErrBadRequest)
-	_, err = drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID})
+	_, err = drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: a4.ID}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

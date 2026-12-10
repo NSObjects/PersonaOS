@@ -55,12 +55,25 @@ func (s *CapabilityDraftStore) Find(ctx context.Context, deviceTypeID int64) (do
 	if deviceTypeID <= 0 {
 		return domain.DeviceTypeCapabilities{}, apperr.NewBadRequest("invalid device type id")
 	}
+	var selection domain.DeviceTypeCapabilities
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		selection, err = findCapabilityDraft(tx, deviceTypeID)
+		return err
+	})
+	if err != nil {
+		return domain.DeviceTypeCapabilities{}, err
+	}
+	return selection, nil
+}
+
+func findCapabilityDraft(tx *gorm.DB, deviceTypeID int64) (domain.DeviceTypeCapabilities, error) {
 	var device deviceTypeModel
-	if err := s.db.WithContext(ctx).First(&device, "id = ?", deviceTypeID).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&device, "id = ?", deviceTypeID).Error; err != nil {
 		return domain.DeviceTypeCapabilities{}, inframysql.MapReadError(err, "device type", "find device capability draft")
 	}
 	var rows []capabilityDraftLinkModel
-	if err := s.db.WithContext(ctx).Preload("Resource").Where("device_type_id = ?", deviceTypeID).Find(&rows).Error; err != nil {
+	if err := tx.Preload("Resource").Where("device_type_id = ?", deviceTypeID).Find(&rows).Error; err != nil {
 		return domain.DeviceTypeCapabilities{}, apperr.WrapDatabase(err, "read device capability draft")
 	}
 	selection := domain.DeviceTypeCapabilities{DeviceTypeID: deviceTypeID}
@@ -81,14 +94,22 @@ func (s *CapabilityDraftStore) Find(ctx context.Context, deviceTypeID int64) (do
 			return domain.DeviceTypeCapabilities{}, apperr.New(apperr.ErrInternalServer, "unknown capability resource kind")
 		}
 	}
-	return domain.NewDeviceTypeCapabilities(deviceTypeID, selection.VoiceID, selection.ToolIDs, selection.SkillIDs, selection.KnowledgeBaseIDs)
+	valid, err := domain.NewDeviceTypeCapabilities(deviceTypeID, selection.VoiceID, selection.ToolIDs, selection.SkillIDs, selection.KnowledgeBaseIDs)
+	if err != nil {
+		return domain.DeviceTypeCapabilities{}, err
+	}
+	valid.Vision, err = device.draftVision().Normalize()
+	if err != nil {
+		return domain.DeviceTypeCapabilities{}, apperr.WrapDatabase(err, "invalid stored vision draft")
+	}
+	return valid, nil
 }
 
 // Save atomically validates resource existence, active state and kind, then
 // replaces all links for a product model. It never publishes a configuration.
 //
 //nolint:funlen // Keep the validation and atomic replacement transaction together.
-func (s *CapabilityDraftStore) Save(ctx context.Context, selection domain.DeviceTypeCapabilities) (domain.DeviceTypeCapabilities, error) {
+func (s *CapabilityDraftStore) Save(ctx context.Context, selection domain.DeviceTypeCapabilities, preserveVision bool) (domain.DeviceTypeCapabilities, error) {
 	if ctx == nil {
 		return domain.DeviceTypeCapabilities{}, apperr.NewBadRequest("context is required")
 	}
@@ -99,10 +120,19 @@ func (s *CapabilityDraftStore) Save(ctx context.Context, selection domain.Device
 	if err != nil {
 		return domain.DeviceTypeCapabilities{}, apperr.WrapBadRequest(err, "invalid capability selection")
 	}
+	if !preserveVision {
+		valid.Vision, err = selection.Vision.Normalize()
+		if err != nil {
+			return domain.DeviceTypeCapabilities{}, apperr.WrapBadRequest(err, "invalid vision configuration")
+		}
+	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var device deviceTypeModel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&device, "id = ?", valid.DeviceTypeID).Error; err != nil {
 			return inframysql.MapReadError(err, "device type", "lock device capability draft")
+		}
+		if err := saveVisionDraft(tx, device, &valid, preserveVision); err != nil {
+			return err
 		}
 		links := make([]capabilityDraftLinkModel, 0, 1+len(valid.ToolIDs)+len(valid.SkillIDs)+len(valid.KnowledgeBaseIDs))
 		add := func(ids []int64, kind domain.ResourceKind) error {
@@ -152,4 +182,23 @@ func (s *CapabilityDraftStore) Save(ctx context.Context, selection domain.Device
 		return domain.DeviceTypeCapabilities{}, err
 	}
 	return valid.Clone(), nil
+}
+
+// saveVisionDraft is called with the device row exclusively locked. A
+// resource-only update preserves the actual stored policy, not a stale read.
+func saveVisionDraft(tx *gorm.DB, device deviceTypeModel, valid *domain.DeviceTypeCapabilities, preserve bool) error {
+	if preserve {
+		vision, err := device.draftVision().Normalize()
+		if err != nil {
+			return apperr.WrapDatabase(err, "invalid stored vision draft")
+		}
+		valid.Vision = vision
+		return nil
+	}
+	if err := tx.Model(&deviceTypeModel{}).Where("id = ?", device.ID).Updates(map[string]any{
+		"vision_enabled": valid.Vision.Enabled, "vision_interval_ms": valid.Vision.IntervalMS,
+	}).Error; err != nil {
+		return apperr.WrapDatabase(err, "save vision draft")
+	}
+	return nil
 }

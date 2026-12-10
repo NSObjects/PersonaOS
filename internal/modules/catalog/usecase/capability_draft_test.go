@@ -19,7 +19,10 @@ func (f *draftFake) Find(_ context.Context, _ int64) (domain.DeviceTypeCapabilit
 	return f.current.Clone(), nil
 }
 
-func (f *draftFake) Save(_ context.Context, v domain.DeviceTypeCapabilities) (domain.DeviceTypeCapabilities, error) {
+func (f *draftFake) Save(_ context.Context, v domain.DeviceTypeCapabilities, preserveVision bool) (domain.DeviceTypeCapabilities, error) {
+	if preserveVision {
+		v.Vision = f.current.Vision
+	}
 	f.saves++
 	f.current = v.Clone()
 	return f.current.Clone(), nil
@@ -61,5 +64,31 @@ func TestCapabilityDraftUsecaseStopsCanceledContext(t *testing.T) {
 	_, err := uc.Save(ctx, 7, usecase.CapabilityDraftInput{})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Save(canceled) = %v, want context.Canceled", err)
+	}
+}
+
+func TestCapabilityDraftVisionInput(t *testing.T) {
+	store := &draftFake{current: domain.DeviceTypeCapabilities{DeviceTypeID: 9}}
+	uc := usecase.NewCapabilityDraftUsecase(store)
+	ctx := t.Context()
+	enabled := domain.VisionConfig{Enabled: true}
+	saved, err := uc.Save(ctx, 9, usecase.CapabilityDraftInput{Vision: &enabled})
+	if err != nil || !saved.Vision.Enabled || saved.Vision.IntervalMS != domain.DefaultVisionIntervalMS {
+		t.Fatalf("enabled vision: %+v, %v", saved.Vision, err)
+	}
+	saved, err = uc.Save(ctx, 9, usecase.CapabilityDraftInput{ToolIDs: []int64{2}})
+	if err != nil || !saved.Vision.Enabled {
+		t.Fatalf("resource-only update lost vision: %+v, %v", saved.Vision, err)
+	}
+	invalid := domain.VisionConfig{IntervalMS: -1}
+	_, err = uc.Save(ctx, 9, usecase.CapabilityDraftInput{Vision: &invalid})
+	requireCode(t, err, apperr.ErrBadRequest)
+	if store.saves != 2 {
+		t.Fatal("invalid vision reached storage")
+	}
+	disabled := domain.VisionConfig{}
+	saved, err = uc.Save(ctx, 9, usecase.CapabilityDraftInput{Vision: &disabled})
+	if err != nil || saved.Vision.Enabled {
+		t.Fatalf("explicit disable: %+v, %v", saved.Vision, err)
 	}
 }

@@ -11,7 +11,7 @@ import (
 // CapabilityDraftStore reads and atomically replaces unpublished device-type selections.
 type CapabilityDraftStore interface {
 	Find(context.Context, int64) (domain.DeviceTypeCapabilities, error)
-	Save(context.Context, domain.DeviceTypeCapabilities) (domain.DeviceTypeCapabilities, error)
+	Save(context.Context, domain.DeviceTypeCapabilities, bool) (domain.DeviceTypeCapabilities, error)
 }
 
 // CapabilityDraftUsecase coordinates draft reads and writes without publishing them.
@@ -24,10 +24,11 @@ func NewCapabilityDraftUsecase(store CapabilityDraftStore) *CapabilityDraftUseca
 
 // CapabilityDraftInput contains editable device-type resource references.
 type CapabilityDraftInput struct {
-	VoiceID          int64   `json:"voice_id"`
-	ToolIDs          []int64 `json:"tool_ids"`
-	SkillIDs         []int64 `json:"skill_ids"`
-	KnowledgeBaseIDs []int64 `json:"knowledge_base_ids"`
+	VoiceID           int64                `json:"voice_id"`
+	ToolIDs           []int64              `json:"tool_ids"`
+	SkillIDs          []int64              `json:"skill_ids"`
+	KnowledgeBaseIDs  []int64              `json:"knowledge_base_ids"`
+	Vision            *domain.VisionConfig `json:"vision"`
 }
 
 func (u *CapabilityDraftUsecase) ready(ctx context.Context, deviceTypeID int64) error {
@@ -64,7 +65,13 @@ func (u *CapabilityDraftUsecase) Save(ctx context.Context, deviceTypeID int64, i
 	if err != nil {
 		return domain.DeviceTypeCapabilities{}, apperr.WrapBadRequest(err, "invalid capability draft")
 	}
-	result, err := u.store.Save(ctx, selection)
+	if in.Vision != nil {
+		selection.Vision, err = in.Vision.Normalize()
+		if err != nil {
+			return domain.DeviceTypeCapabilities{}, apperr.WrapBadRequest(err, "invalid vision configuration")
+		}
+	}
+	result, err := u.store.Save(ctx, selection, in.Vision == nil)
 	if err != nil {
 		return domain.DeviceTypeCapabilities{}, fmt.Errorf("save capability draft: %w", err)
 	}

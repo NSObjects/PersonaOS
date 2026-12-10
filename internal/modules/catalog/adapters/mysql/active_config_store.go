@@ -142,7 +142,7 @@ func loadActiveCandidate(tx *gorm.DB, deviceTypeID int64) (domain.PublishSnapsho
 	}
 	candidate := domain.PublishSnapshotInput{
 		DeviceType: device.domain(), Character: resolved,
-		Draft: domain.DeviceTypeCapabilities{DeviceTypeID: deviceTypeID},
+		Draft: domain.DeviceTypeCapabilities{DeviceTypeID: deviceTypeID, Vision: device.draftVision()},
 	}
 	if err := loadActiveResources(tx, &candidate); err != nil {
 		return domain.PublishSnapshotInput{}, err
