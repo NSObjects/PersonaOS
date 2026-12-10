@@ -69,7 +69,7 @@
 
 ## Device Session V2 可选协议（#205 / #120）
 
-本节为后续固件与服务端实现的协议契约，不代表服务端已启用。继续使用 wire version=1、相同认证、音频参数、MCP 和 Skill；旧 hello/语音模式不变。设备 hello 可声明 `features.device_session_v2` 与 `features.vision_jpeg`，仅收到服务端明确回显的 capability 才可使用；vision_jpeg 依赖双方 device_session_v2。服务端在相应生命周期和视觉运行时可用之前不得回显能力或 OTA 提示。
+本节为可选设备长连接协议。继续使用 wire version=1、相同认证、音频参数、MCP 和 Skill；旧 hello/语音模式不变。设备 hello 可声明 `features.device_session_v2` 与 `features.vision_jpeg`，仅收到服务端明确回显的 capability 才可使用；vision_jpeg 依赖双方 device_session_v2。服务端在相应生命周期和视觉运行时可用之前不得回显能力或 OTA 提示。
 
 | 方向 | type / state | 字段（均含当前 session_id） |
 |---|---|---|
@@ -89,4 +89,4 @@ request_id 与 conversation_id 为 1–128 字节 ASCII 字母/数字/下划线/
 
 V2 realtime 静默达到原有空闲阈值（且无活跃回复）、ASR 普通故障或回复容量不足时，服务端先取消当前语音上下文、隔离旧输出并停止接收音频，再发送 `conversation/end_requested`。固件校验当前 conversation_id，停止录音/播放、清除待发送与待播放数据，然后发送带新 request_id 的 `conversation/end` 并等待 `ended` ACK；在此之前不得发起新的 start。该通知不代表 WebSocket 关闭，heartbeat 和视觉继续运行。已结束/旧 ID 通知不影响新会话；旧 request ACK 只用于对应请求。若 end 未完成，服务端保持语音禁用，不恢复录音；固件应在 ACK 超时时重连。设备鉴权失败或不可恢复的传输故障仍关闭连接。旧客户端保留原 realtime 断连行为。
 
-在服务端完成全部生命周期与 Hello/OTA 接入并明确回显前，V2 能力仍不启用。固件不得依据协议源码存在即发送 V2 控制。
+OTA 的 websocket 对象中 `device_session_v2` 为整数 0/1（显式 0 可清除旧提示）；服务端仅在语音识别和回复 runtime 均已接入时返回 1。新固件启动时仅将该字段作为探测提示，必须等 hello 回显 `features.device_session_v2=true` 后才进入长连接模式；未回显则回退原按需音频连接。旧固件不声明此能力，仍走原生命周期。`vision_jpeg` 暂不回显，直到 #208 的视觉 Runtime 与授权接入。

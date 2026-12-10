@@ -137,3 +137,13 @@ func ServerHello(sessionID string, rate, duration int) (Hello, error) {
 		Audio:     AudioParams{Format: Encoding, SampleRate: rate, Channels: 1, FrameDuration: duration},
 	}, nil
 }
+
+// NegotiateSessionFeatures selects only implemented, mutually supported V2
+// capabilities. Legacy clients receive no feature block. Vision is withheld
+// until the separate vision authorization and runtime are connected.
+func NegotiateSessionFeatures(client *HelloFeatures, ready bool) *HelloFeatures {
+	if !ready || client == nil || !client.DeviceSessionV2 {
+		return nil
+	}
+	return &HelloFeatures{MCP: client.MCP, DeviceSessionV2: true}
+}
