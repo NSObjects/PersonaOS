@@ -156,9 +156,10 @@ func physicalFixtureHandler(t *testing.T, addr, mac string, pcm []byte) (*echo.E
 		if err != nil || actualMAC != mac {
 			return c.NoContent(http.StatusForbidden)
 		}
-		return c.JSON(http.StatusOK, map[string]any{
-			"websocket": map[string]any{"url": "ws://" + addr + deviceSocketPath, "token": token, "version": xiaozhi.Version},
-		})
+		c.Response().Header().Set(echo.HeaderCacheControl, cacheControlNoStore)
+		return c.JSON(http.StatusOK, struct {
+			WebSocket otaWebSocket `json:"websocket"`
+		}{WebSocket: otaWebSocket{URL: "ws://" + addr + deviceSocketPath, Token: token, Version: xiaozhi.Version}})
 	})
 	return e, handler
 }
