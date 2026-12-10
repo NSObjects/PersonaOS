@@ -17,9 +17,14 @@ func TestManagedVisionReadLifecycle(t *testing.T) {
 		status.Delivery != vision.SyncPending || status.Frame.Fresh || len(data) != 0 {
 		t.Fatalf("initial status=%+v err=%v", status, err)
 	}
+	assertManagedVisionFrameLifecycle(t, f)
+}
+
+func assertManagedVisionFrameLifecycle(t *testing.T, f *uploadFixture) {
+	t.Helper()
 	jpeg := registryJPEG(t)
 	f.assertStatus(t, f.request(jpeg, 1), http.StatusNoContent)
-	status, data, err = f.h.ReadVision(t.Context(), 1, false)
+	status, data, err := f.h.ReadVision(t.Context(), 1, false)
 	if err != nil || !status.Frame.Fresh || status.Frame.Sequence != 1 ||
 		status.Frame.Accepted != 1 || status.Frame.Width != 16 || len(data) != 0 {
 		t.Fatalf("metadata status=%+v err=%v", status, err)
