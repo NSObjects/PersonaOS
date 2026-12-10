@@ -223,7 +223,10 @@ func TestKnowledgeFailureSuppressesSubsequentRetrievalOnlyWithinTurn(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	search := entry.(*knowledgeSearchTool)
+	search, ok := entry.(*knowledgeSearchTool)
+	if !ok {
+		t.Fatal("expected scoped knowledge tool")
+	}
 	for _, args := range []string{knowledgeFixtureArgs, `{"query":"另一个角色事实"}`} {
 		got, err := search.InvokableRun(t.Context(), args)
 		if err != nil || got != knowledgeUnavailable {
@@ -237,7 +240,11 @@ func TestKnowledgeFailureSuppressesSubsequentRetrievalOnlyWithinTurn(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := fresh.(*knowledgeSearchTool).InvokableRun(t.Context(), knowledgeFixtureArgs); err != nil || got != knowledgeUnavailable || stub.calls != 2 {
+	freshSearch, ok := fresh.(*knowledgeSearchTool)
+	if !ok {
+		t.Fatal("expected fresh knowledge tool")
+	}
+	if got, err := freshSearch.InvokableRun(t.Context(), knowledgeFixtureArgs); err != nil || got != knowledgeUnavailable || stub.calls != 2 {
 		t.Fatalf("new turn did not attempt retrieval: calls=%d result=%q err=%v", stub.calls, got, err)
 	}
 }
