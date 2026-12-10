@@ -38,17 +38,36 @@ func (h *Handler) streamTrajectory(c *echo.Context, in usecase.ChatInput) error 
 	if err != nil {
 		return err
 	}
-	return writeTrajectory(c.Request().Context(), c.Response(), func(ctx context.Context, emit func(audio.Chunk) error) (usecase.ChatOutput, error) {
-		return turn.Run(ctx, func(runCtx context.Context, input usecase.ChatInput) (usecase.ChatOutput, error) {
+	return writeDeliveredTrajectory(c.Request().Context(), c.Response(), func(ctx context.Context, emit func(audio.Chunk) error, _ func(trajectoryFrame) error, deliver func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
+		return runDeliveredSession(ctx, turn, func(runCtx context.Context, input usecase.ChatInput) (usecase.ChatOutput, error) {
 			if voice {
 				return h.voice.StreamReply(runCtx, h.chat, input, emit)
 			}
 			return h.chat.Chat(runCtx, input)
-		})
+		}, deliver)
+	})
+}
+
+// runDeliveredSession shares the terminal acknowledgement used by the live
+// voice transport. Do not commit server-owned history before the final frame.
+func runDeliveredSession(ctx context.Context, turn *usecase.ConversationTurn, run func(context.Context, usecase.ChatInput) (usecase.ChatOutput, error), deliver func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
+	var result usecase.ChatOutput
+	return turn.RunWithDelivery(ctx, func(runCtx context.Context, in usecase.ChatInput) (usecase.ChatOutput, error) {
+		var err error
+		result, err = run(runCtx, in)
+		return result, err
+	}, func() error {
+		return deliver(result)
 	})
 }
 
 func writeTrajectory(ctx context.Context, w http.ResponseWriter, run func(context.Context, func(audio.Chunk) error) (usecase.ChatOutput, error)) error {
+	return writeDeliveredTrajectory(ctx, w, func(ctx context.Context, audio func(audio.Chunk) error, _ func(trajectoryFrame) error, _ func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
+		return run(ctx, audio)
+	})
+}
+
+func writeDeliveredTrajectory(ctx context.Context, w http.ResponseWriter, run func(context.Context, func(audio.Chunk) error, func(trajectoryFrame) error, func(usecase.ChatOutput) error) (usecase.ChatOutput, error)) error {
 	w.Header().Set("Content-Type", voiceStreamMIME)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -60,9 +79,7 @@ func writeTrajectory(ctx context.Context, w http.ResponseWriter, run func(contex
 		}
 		return controller.Flush()
 	}
-	return runTrajectoryFrames(ctx, write, func(ctx context.Context, audio func(audio.Chunk) error, _ func(trajectoryFrame) error, _ func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
-		return run(ctx, audio)
-	})
+	return runTrajectoryFrames(ctx, write, run)
 }
 
 func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error, run func(context.Context, func(audio.Chunk) error, func(trajectoryFrame) error, func(usecase.ChatOutput) error) (usecase.ChatOutput, error)) error {
