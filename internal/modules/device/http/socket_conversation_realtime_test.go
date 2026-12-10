@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NSObjects/go-speech/audio"
+	"github.com/gorilla/websocket"
 
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
@@ -66,17 +67,7 @@ func testRealtimeConversationEnd(t *testing.T, captureErr error, count int, reas
 			t.Fatal("realtime worker did not finish")
 		}
 	}
-	var notice xiaozhi.SessionControl
-	if err := conn.ReadJSON(&notice); err != nil {
-		t.Fatal(err)
-	}
-	want := xiaozhi.SessionControl{
-		Type: xiaozhi.SessionConversation, State: xiaozhi.SessionEndRequested,
-		SessionID: conversationRuntimeSession, ConversationID: first, Reason: reason,
-	}
-	if notice != want {
-		t.Fatalf("end request = %+v, want %+v", notice, want)
-	}
+	assertRealtimeEndNotice(t, conn, first, reason)
 	// Ignore all voice input until firmware completes the end handshake,
 	// while heartbeat still uses the same device session.
 	sendTestUtterance(t, conn, conversationRuntimeSession)
@@ -98,4 +89,19 @@ func testRealtimeConversationEnd(t *testing.T, captureErr error, count int, reas
 		t.Fatal("ended conversation reused")
 	}
 	assertConversationReply(t, conn, inputs, second, 0)
+}
+
+func assertRealtimeEndNotice(t *testing.T, conn *websocket.Conn, first, reason string) {
+	t.Helper()
+	var notice xiaozhi.SessionControl
+	if err := conn.ReadJSON(&notice); err != nil {
+		t.Fatal(err)
+	}
+	want := xiaozhi.SessionControl{
+		Type: xiaozhi.SessionConversation, State: xiaozhi.SessionEndRequested,
+		SessionID: conversationRuntimeSession, ConversationID: first, Reason: reason,
+	}
+	if notice != want {
+		t.Fatalf("end request = %+v, want %+v", notice, want)
+	}
 }
