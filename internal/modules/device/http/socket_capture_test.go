@@ -194,17 +194,24 @@ func connectedTestDevice(t *testing.T, recognize deviceRecognizer, reply deviceR
 func TestCaptureEndpointIsIdempotent(t *testing.T) {
 	input := newCaptureInput()
 	input.enqueue([]byte{0x18, 1, 2})
-	input.endpoint()
-	input.endpoint()
 	input.enqueue([]byte{0x18, 1, 2})
-	input.end()
-	pages := 0
-	err := input.sendPages(t.Context(), func([]byte) error {
-		pages++
+	packets := 0
+	eos := false
+	err := input.sendPages(t.Context(), func(page []byte) error {
+		if bytes.HasSuffix(page, []byte{0x18, 1, 2}) {
+			packets++
+			input.endpoint()
+			input.endpoint()
+		}
+		if len(page) == 27 && page[5]&4 != 0 {
+			eos = true
+		}
 		return nil
 	})
-	if err != nil || pages != 2 || input.count != 1 {
-		t.Fatalf("endpoint: pages=%d accepted=%d err=%v, want header and EOS only", pages, input.count, err)
+	input.enqueue([]byte{0x18, 1, 2})
+	input.end()
+	if err != nil || packets != 1 || !eos || input.count != 2 {
+		t.Fatalf("endpoint: packets=%d eos=%t accepted=%d err=%v", packets, eos, input.count, err)
 	}
 }
 
