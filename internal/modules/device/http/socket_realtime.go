@@ -245,8 +245,12 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 		},
 		Final: current.input.endpoint,
 	})
-	if err != nil && errors.Is(context.Cause(ctx), errRealtimeCaptureElapsed) {
+	// A provider may return a successful final after its capture deadline.
+	// Do not promote a result from an expired or canceled capture.
+	if errors.Is(context.Cause(ctx), errRealtimeCaptureElapsed) {
 		err = errRealtimeCaptureElapsed
+	} else if err == nil {
+		err = ctx.Err()
 	}
 	s.finishRealtimeCapture(parent, current, result, err)
 }
