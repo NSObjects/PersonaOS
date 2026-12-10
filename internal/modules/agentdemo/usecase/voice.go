@@ -94,6 +94,9 @@ func (u *VoiceUsecase) recognizeStream(runCtx context.Context, cancel context.Ca
 }
 
 func (u *VoiceUsecase) recognizeStreamObserved(runCtx context.Context, cancel context.CancelFunc, format audio.Format, options asr.Options, send func(asr.Stream) error, signals RecognitionSignals, cancelSender bool) (SpeechRecognition, error) {
+	if err := runCtx.Err(); err != nil {
+		return SpeechRecognition{}, err
+	}
 	stream, err := u.recognizer.OpenStream(runCtx, asr.Config{Format: format, Options: options})
 	if err != nil {
 		return SpeechRecognition{}, fmt.Errorf("open go-speech ASR: %w", err)
@@ -131,6 +134,9 @@ func (u *VoiceUsecase) recognizeStreamObserved(runCtx context.Context, cancel co
 	}
 	if result.err != nil {
 		return SpeechRecognition{}, fmt.Errorf("receive go-speech ASR: %w", result.err)
+	}
+	if err := runCtx.Err(); err != nil {
+		return SpeechRecognition{}, err
 	}
 	if result.result.text == "" {
 		return SpeechRecognition{}, u.noSpeechFailure(format, result.result)
@@ -182,11 +188,16 @@ func receiveASRObserved(ctx context.Context, stream asr.Stream, signals Recognit
 	var perception speechPerceptionCollector
 	for {
 		event, err := stream.Recv(ctx)
+		// Preserve a real provider error even when the sender has canceled
+		// the context. A buffered success or EOF cannot mask cancellation.
+		if err != nil && !errors.Is(err, io.EOF) {
+			return result, err
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return result, ctxErr
+		}
 		if errors.Is(err, io.EOF) {
 			break
-		}
-		if err != nil {
-			return result, err
 		}
 		perception.accept(event)
 		result.events++
@@ -260,6 +271,9 @@ func (u *VoiceUsecase) synthesizeVoice(ctx context.Context, voice domain.Resourc
 	runCtx, cancel := context.WithTimeout(ctx, voiceTimeout)
 	defer cancel()
 	format := ttsOutputFormat(voice.Provider, preferOpus)
+	if err := runCtx.Err(); err != nil {
+		return audio.Buffer{}, err
+	}
 	stream, err := client.SynthesizeStream(runCtx, tts.Request{
 		Text: text, Voice: voice.Reference, Format: format,
 	})
@@ -277,7 +291,13 @@ func (u *VoiceUsecase) synthesizeVoice(ctx context.Context, voice domain.Resourc
 func collectSynthAudio(ctx context.Context, stream tts.Stream, format audio.Format) (audio.Buffer, error) {
 	out := make([]byte, 0, 64*1024)
 	for {
+		if err := ctx.Err(); err != nil {
+			return audio.Buffer{}, err
+		}
 		chunk, receiveErr := stream.Recv(ctx)
+		if err := ctx.Err(); err != nil {
+			return audio.Buffer{}, err
+		}
 		if errors.Is(receiveErr, io.EOF) {
 			break
 		}
