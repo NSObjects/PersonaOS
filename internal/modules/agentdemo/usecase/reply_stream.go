@@ -406,6 +406,11 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 				return openErr
 			}
 		}
+		if timing.sends == 0 {
+			if err := NotifySpeechStart(ctx); err != nil {
+				return err
+			}
+		}
 		if err := stream.SendText(ctx, pending); err != nil {
 			return fmt.Errorf("send duplex TTS text: %w", err)
 		}
