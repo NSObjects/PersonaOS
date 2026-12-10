@@ -6,6 +6,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/audit/oprec"
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/usecase"
 	"github.com/NSObjects/PersonaOS/internal/platform/requestctx"
 	"github.com/NSObjects/PersonaOS/internal/platform/server/httpreq"
@@ -14,13 +15,21 @@ import (
 
 // ActiveConfigHandler confirms a Demo configuration on explicit admin action.
 type ActiveConfigHandler struct {
-	uc    *usecase.ActiveConfigUsecase
-	audit *oprec.Recorder
+	uc        *usecase.ActiveConfigUsecase
+	audit     *oprec.Recorder
+	published func(domain.PublishedDeviceConfig)
 }
 
 // NewActiveConfigHandler constructs the managed Demo configuration endpoints.
 func NewActiveConfigHandler(uc *usecase.ActiveConfigUsecase, audit *oprec.Recorder) *ActiveConfigHandler {
 	return &ActiveConfigHandler{uc: uc, audit: audit}
+}
+
+// WithPublished observes successful managed publication before audit/response.
+// The callback must not block on device IO. Configure before route registration.
+func (h *ActiveConfigHandler) WithPublished(published func(domain.PublishedDeviceConfig)) *ActiveConfigHandler {
+	h.published = published
+	return h
 }
 
 // RegisterActiveConfigs mounts authenticated, authorized admin routes.
@@ -50,6 +59,9 @@ func (h *ActiveConfigHandler) Apply(c *echo.Context) error {
 	}
 	actorID := requestctx.GetUserID(c.Request().Context())
 	value, err := h.uc.Apply(c.Request().Context(), id, actorID)
+	if err == nil && h.published != nil {
+		h.published(value)
+	}
 	err = h.audit.Record(c, "apply", "device_type_active_config", strconv.FormatInt(id, 10), "applied Demo device configuration", err)
 	if err != nil {
 		return err

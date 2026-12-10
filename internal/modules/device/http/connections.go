@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
@@ -13,10 +14,12 @@ const maxDeviceConnections = 64
 // fields are owned by connectionRegistry.mu. The lease stays reserved until
 // its handler and workers exit, even after it is no longer online.
 type connectionLease struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	sessionID string
-	retired   bool
+	ctx          context.Context
+	cancel       context.CancelFunc
+	sessionID    string
+	deviceTypeID int64
+	retired      bool
+	vision       *vision.Session
 }
 
 // connectionRegistry limits local hardware sessions. The same instance may
@@ -48,7 +51,7 @@ func (r *connectionRegistry) acquire(id int64, ctx context.Context, cancel conte
 
 // publish exposes only a successfully negotiated session. A canceled or
 // retired lease cannot be published (including after a concurrent revoke).
-func (r *connectionRegistry) publish(id int64, lease *connectionLease, sessionID string) bool {
+func (r *connectionRegistry) publish(id int64, lease *connectionLease, sessionID string, deviceTypeID int64, negotiatedVision bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if lease == nil || r.active[id] != lease || lease.retired ||
@@ -56,6 +59,10 @@ func (r *connectionRegistry) publish(id int64, lease *connectionLease, sessionID
 		return false
 	}
 	lease.sessionID = sessionID
+	lease.deviceTypeID = deviceTypeID
+	if negotiatedVision && deviceTypeID > 0 {
+		lease.vision = vision.NewSession(id, sessionID)
+	}
 	return true
 }
 
@@ -76,7 +83,16 @@ func (r *connectionRegistry) retire(id int64, lease *connectionLease) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if lease != nil && r.active[id] == lease {
-		lease.retired = true
+		lease.retire()
+	}
+}
+
+// retire is called while the registry lock is held. Close immediately fences
+// outstanding image uploads even when their workers have not returned.
+func (l *connectionLease) retire() {
+	l.retired = true
+	if l.vision != nil {
+		l.vision.Close()
 	}
 }
 
@@ -84,6 +100,7 @@ func (r *connectionRegistry) release(id int64, lease *connectionLease) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if lease != nil && r.active[id] == lease {
+		lease.retire()
 		delete(r.active, id)
 	}
 }
@@ -94,7 +111,7 @@ func (r *connectionRegistry) disconnect(id int64) {
 	r.mu.Lock()
 	lease := r.active[id]
 	if lease != nil {
-		lease.retired = true
+		lease.retire()
 	}
 	r.mu.Unlock()
 	if lease != nil {

@@ -174,7 +174,8 @@ func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
 	return devicehttp.NewSocket(uc.Authenticate, func(ctx context.Context, id int64) error {
 		_, err := active.Get(ctx, id)
 		return err
-	}).WithRecognition(voice.RecognizeDeviceOpus).WithReply(voice.DeviceReplyRuntime(chat)).WithTTSWarmup(voice.StartTTSWarmup), nil
+	}).WithRecognition(voice.RecognizeDeviceOpus).WithReply(voice.DeviceReplyRuntime(chat)).
+		WithTTSWarmup(voice.StartTTSWarmup).WithVisionConfig(active.Get), nil
 }
 
 func catalogModule() Module {
@@ -326,7 +327,11 @@ func newCatalogActiveConfigHandler(i do.Injector) (*cataloghttp.ActiveConfigHand
 	if err != nil {
 		return nil, err
 	}
-	return cataloghttp.NewActiveConfigHandler(uc, oprec.New(audit)), nil
+	socket, err := do.Invoke[*devicehttp.SocketHandler](i)
+	if err != nil {
+		return nil, err
+	}
+	return cataloghttp.NewActiveConfigHandler(uc, oprec.New(audit)).WithPublished(socket.ApplyVisionConfig), nil
 }
 
 func agentDemoModule() Module {
