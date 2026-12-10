@@ -134,8 +134,8 @@ func (a *stalledReplyStreamAgent) Run(context.Context, *adk.TypedAgentInput[*sch
 	go func() {
 		defer gen.Close()
 		defer writer.Close()
-		writer.Send(schema.AssistantAgenticMessage("first", nil), nil)
-		a.released <- writer.Send(schema.AssistantAgenticMessage("second", nil), nil)
+		writer.Send(assistantAgenticMessage(streamTestFirstReply), nil)
+		a.released <- writer.Send(assistantAgenticMessage(streamTestFullReply), nil)
 	}()
 	return iter
 }
@@ -165,7 +165,7 @@ func TestCollectAgentReplyReleasesProducerOnEmitError(t *testing.T) {
 func TestReadArgumentCorrectionCancelsWithoutProducerEOF(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	reader, writer := schema.Pipe[*schema.AgenticMessage](0)
+	reader, writer := schema.Pipe[*schema.AgenticMessage](1)
 	defer writer.Close()
 	out := &adk.TypedMessageVariant[*schema.AgenticMessage]{
 		AgenticRole: schema.AgenticRoleTypeUser, IsStreaming: true, MessageStream: reader,
