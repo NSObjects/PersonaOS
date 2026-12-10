@@ -19,10 +19,10 @@ import (
 
 const (
 	realtimeCaptureTimeout = 20 * time.Second
-	realtimeASRRetryDelay   = time.Second
+	realtimeASRRetryDelay  = time.Second
 	realtimeASRMaxFailures = 3
-	realtimeIdleCaptures    = 4           // At most one minute of silent microphone audio.
-	realtimeEchoTail        = time.Second // The ASR final can arrive after playback and endpointing.
+	realtimeIdleCaptures   = 4           // At most one minute of silent microphone audio.
+	realtimeEchoTail       = time.Second // The ASR final can arrive after playback and endpointing.
 )
 
 var errRealtimeCaptureElapsed = errors.New("realtime capture window elapsed")
