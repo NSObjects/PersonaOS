@@ -150,9 +150,9 @@ type deviceCaptureSession struct {
 	heartbeat *sessionHeartbeat
 	// V2 conversation lifecycle is reader-owned. Realtime workers use the
 	// captured parent context and pin the Agent conversation at turn admission.
-	conversationState *xiaozhi.ConversationState
-	voiceCtx          context.Context
-	voiceCancel       context.CancelFunc
+	conversationState  *xiaozhi.ConversationState
+	voiceCtx           context.Context
+	voiceCancel        context.CancelFunc
 	actionHistoryAfter atomic.Uint64
 }
 

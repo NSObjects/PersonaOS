@@ -2,6 +2,7 @@ package devicehttp
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,14 +16,23 @@ import (
 
 const conversationRuntimeSession = "conversation-runtime-session"
 
-func openConversationRuntimeSocket(t *testing.T, recognize deviceRecognizer, reply deviceReply) *websocket.Conn {
+func openConversationRuntimeSocket(t *testing.T, recognize deviceRecognizer, reply deviceReply) (*websocket.Conn, *deviceCaptureSession) {
 	t.Helper()
-	return openSessionTestSocket(t, conversationRuntimeSession, func(s *deviceCaptureSession) {
+	ready := make(chan *deviceCaptureSession, 1)
+	conn := openSessionTestSocket(t, conversationRuntimeSession, func(s *deviceCaptureSession) {
 		s.heartbeat = newSessionHeartbeat(time.Now())
 		s.conversationState = xiaozhi.NewConversationState(conversationRuntimeSession)
 		s.recognize = recognize
 		s.reply = reply
+		ready <- s
 	})
+	select {
+	case s := <-ready:
+		return conn, s
+	case <-time.After(time.Second):
+		t.Fatal("session fixture not ready")
+		return nil, nil
+	}
 }
 
 func exchangeConversationControl(t *testing.T, conn *websocket.Conn, state, requestID, conversationID string) xiaozhi.SessionControl {
@@ -56,7 +66,7 @@ func exchangeConversationControl(t *testing.T, conn *websocket.Conn, state, requ
 func TestSessionConversationRuntimeIsolation(t *testing.T) {
 	inputs := make(chan agent.ChatInput, 3)
 	var captures atomic.Int32
-	conn := openConversationRuntimeSocket(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+	conn, _ := openConversationRuntimeSocket(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
 		captures.Add(1)
 		return simulateRecognition(ctx, source, signals)
 	}, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
@@ -107,10 +117,11 @@ func TestSessionConversationEndFencesLateRecognition(t *testing.T) {
 	started := make(chan struct{})
 	canceled := make(chan struct{})
 	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
+	releaseOld := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseOld)
 	var calls atomic.Int32
 	inputs := make(chan agent.ChatInput, 1)
-	conn := openConversationRuntimeSocket(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+	conn, s := openConversationRuntimeSocket(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
 		if calls.Add(1) != 1 {
 			return simulateRecognition(ctx, source, signals)
 		}
@@ -140,4 +151,29 @@ func TestSessionConversationEndFencesLateRecognition(t *testing.T) {
 	second := exchangeConversationControl(t, conn, xiaozhi.SessionStart, "start-new", "").ConversationID
 	// The old worker has not returned yet; a new context must still work.
 	assertConversationReply(t, conn, inputs, second, 0)
+	releaseOld()
+	done := make(chan struct{})
+	go func() {
+		s.workers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("old recognition worker did not exit")
+	}
+	// After all old work has exited, the next message must be a heartbeat
+	// ACK, not a delayed STT or TTS event from the ended conversation.
+	heartbeat := xiaozhi.SessionControl{Type: xiaozhi.SessionHeartbeat, SessionID: conversationRuntimeSession, Seq: 1}
+	if err := conn.WriteJSON(heartbeat); err != nil {
+		t.Fatal(err)
+	}
+	var ack xiaozhi.SessionControl
+	if err := conn.ReadJSON(&ack); err != nil {
+		t.Fatal(err)
+	}
+	heartbeat.State = xiaozhi.SessionAck
+	if ack != heartbeat {
+		t.Fatalf("late output after conversation end: %+v", ack)
+	}
 }
