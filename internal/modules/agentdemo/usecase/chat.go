@@ -108,6 +108,9 @@ func (u *ChatUsecase) Chat(ctx context.Context, in ChatInput) (ChatOutput, error
 	if err != nil {
 		return ChatOutput{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return ChatOutput{}, err
+	}
 	return u.completeChat(in, active, scope, reply), nil
 }
 
@@ -164,6 +167,9 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: emit != nil || in.controlReply != nil})
 	reply, err := collectAgentReply(runCtx, runner, compiled.Messages, emit, in.controlReply, toolCallingAllowed)
 	if err != nil {
+		return "", scope, err
+	}
+	if err := runCtx.Err(); err != nil {
 		return "", scope, err
 	}
 	if strings.TrimSpace(reply) == "" && in.deviceControls.count() == 0 {
@@ -304,9 +310,15 @@ func readAgentReply(ctx context.Context, output *adk.TypedMessageVariant[*schema
 	if output.IsStreaming {
 		return readAgentStream(ctx, output, emit, false)
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	msg, err := output.GetMessage()
 	if err != nil {
 		return "", fmt.Errorf("read eino agent output: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	if msg == nil || msg.Role != schema.AgenticRoleTypeAssistant {
 		return "", nil
@@ -328,7 +340,7 @@ func readAgentReply(ctx context.Context, output *adk.TypedMessageVariant[*schema
 			return "", err
 		}
 	}
-	return text, nil
+	return text, ctx.Err()
 }
 
 func readAgentStream(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, bufferCorrection bool) (string, error) {
@@ -345,9 +357,18 @@ func readAgentStreamStatus(ctx context.Context, output *adk.TypedMessageVariant[
 	var reply strings.Builder
 	toolCalling := false
 	for {
+		if err := ctx.Err(); err != nil {
+			return "", toolCalling, err
+		}
 		msg, err := stream.Recv()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", toolCalling, ctxErr
+		}
 		if errors.Is(err, io.EOF) {
 			text, finishErr := finishAgentStream(reply.String(), emit, bufferCorrection, toolCalling)
+			if finishErr == nil {
+				finishErr = ctx.Err()
+			}
 			return text, toolCalling, finishErr
 		}
 		if err != nil {

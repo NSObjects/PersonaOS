@@ -138,6 +138,9 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 	if err != nil {
 		return ChatOutput{}, err
 	}
+	if err := runCtx.Err(); err != nil {
+		return ChatOutput{}, err
+	}
 	out := chat.completeChat(in, active, result.scope, result.reply)
 	out.DeviceControls = result.deviceControls
 	return out, nil
@@ -532,7 +535,13 @@ func serializeControlReply(ctx context.Context, feedback *voiceToolFeedback, out
 func receiveReplyAudio(ctx context.Context, stream tts.DuplexStream, format audio.Format, limit int, emit func(audio.Chunk) error) error {
 	var total int64
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		chunk, err := stream.Recv(ctx)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
