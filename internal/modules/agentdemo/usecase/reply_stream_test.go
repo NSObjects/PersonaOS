@@ -259,8 +259,16 @@ func testVoiceReplyOverlap(t *testing.T, structured bool) {
 	}, audio.Format{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	var starts atomic.Int32
+	ctx = WithSpeechStart(ctx, func() error {
+		starts.Add(1)
+		return nil
+	})
 	var chunks []string
 	out, err := voice.StreamReply(ctx, chat, ChatInput{DeviceTypeID: 7, Message: streamTestMessage}, func(chunk audio.Chunk) error {
+		if starts.Load() != 1 {
+			t.Error("audio arrived before exactly one speech start")
+		}
 		chunks = append(chunks, string(chunk.Data))
 		if len(chunks) == 1 {
 			// The model cannot finish until the first audio chunk is delivered.

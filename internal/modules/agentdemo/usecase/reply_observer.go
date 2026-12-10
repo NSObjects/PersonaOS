@@ -9,6 +9,24 @@ import (
 type replyObserverKey struct{}
 
 type spokenTextObserverKey struct{}
+type speechStartKey struct{}
+
+// WithSpeechStart registers an optional transport hook before the first TTS text submission.
+// A failed hook prevents text submission. It must not start synthesis itself.
+func WithSpeechStart(ctx context.Context, start func() error) context.Context {
+	return context.WithValue(ctx, speechStartKey{}, start)
+}
+
+// NotifySpeechStart prepares the transport for speech, when configured.
+func NotifySpeechStart(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if start, ok := ctx.Value(speechStartKey{}).(func() error); ok && start != nil {
+		return start()
+	}
+	return nil
+}
 
 // WithSpokenTextObserver reports each text fragment sent to the speech synthesizer.
 func WithSpokenTextObserver(ctx context.Context, emit func(string)) context.Context {
