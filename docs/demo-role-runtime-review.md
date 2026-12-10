@@ -8,7 +8,7 @@ Normal web trajectory POST /api/demo/chat?trajectory=1 used ConversationTurn.Run
 
 ## Remaining known boundary
 
-Long-term memory admission in completeChat precedes terminal transport delivery; the current patch intentionally does not change that contract or memory_queued semantics. Need separate review of cancellation/queue admission and lease lifecycle, avoiding new distributed state. #231 paid acceptance still pending; do not claim semantic memory effectiveness or true client playback acknowledgement. Legacy non-trajectory endpoint remains a stateless compatibility path. Browser and paid model acceptance remain manual.
+Managed ConversationTurn now reserves the existing bounded writer while the runtime lease is valid, but gates persistence on the same success decision as session history. The terminal response retains memory_queued as admission (not durability). Failed delivery, runtime error or observed cancellation discards the reserved exchange without storage IO; aborted jobs still release their FIFO slot in order. Clear remains fenced by the existing pending reservation until the bounded terminal delivery finishes. No extra worker, model, DB request, Redis or protocol field. Direct stateless compatibility calls keep their previous completion boundary. Successful transport write is not proof of playback. Regression covers real usecase text and voice success, terminal failure and cancellation after reply. #231 paid acceptance still pending; do not claim semantic memory effectiveness or true client playback acknowledgement. Legacy non-trajectory endpoint remains a stateless compatibility path. Browser and paid model acceptance remain manual.
 
 
 ## Network tool failure policy
