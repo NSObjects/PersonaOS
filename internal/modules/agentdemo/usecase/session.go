@@ -31,6 +31,7 @@ type SessionEvent struct {
 	Sequence uint64          `json:"sequence"`
 	Turn     uint64          `json:"turn"`
 	Type     string          `json:"type"`
+	Origin   TurnOrigin      `json:"origin,omitempty"`
 	TimeMS   int64           `json:"time_ms"`
 	Message  string          `json:"message,omitempty"`
 	Preview  string          `json:"preview,omitempty"`
@@ -52,21 +53,22 @@ type ConversationSessions struct {
 }
 
 type conversationSession struct {
-	mu          sync.Mutex
-	owner       int64
-	role        int64
-	deviceType  int64
-	characterID int64
-	lastUsed    time.Time
-	active      bool
-	interrupted bool
-	cancel      context.CancelFunc
-	done        chan struct{}
-	turn        uint64
-	sequence    uint64
-	history     []Message
-	events      []SessionEvent
-	changed     chan struct{}
+	mu           sync.Mutex
+	owner        int64
+	role         int64
+	deviceType   int64
+	characterID  int64
+	lastUsed     time.Time
+	active       bool
+	interrupted  bool
+	cancel       context.CancelFunc
+	done         chan struct{}
+	turn         uint64
+	lastUserTurn uint64
+	sequence     uint64
+	history      []Message
+	events       []SessionEvent
+	changed      chan struct{}
 }
 
 // NewConversationSessions creates the shared session registry.
@@ -150,7 +152,7 @@ func (s *conversationSession) beginLocked(owner, role int64, in ChatInput) (*Con
 	in.History = slices.Clone(s.history)
 	in.characterBinding = &conversationCharacterBinding{previous: s.characterID}
 	in.Message = strings.TrimSpace(in.Message)
-	s.publish(SessionEvent{Turn: s.turn, Type: sessionTurnStart, Message: in.Message})
+	s.publish(SessionEvent{Turn: s.turn, Type: sessionTurnStart, Origin: in.origin, Message: in.Message})
 	return &ConversationTurn{session: s, input: in, number: s.turn}, nil
 }
 
@@ -249,6 +251,7 @@ func (t *ConversationTurn) publish(event SessionEvent) bool {
 	if !s.active || s.turn != t.number {
 		return false
 	}
+	event.Origin = t.input.origin
 	s.publish(event)
 	return true
 }
@@ -263,14 +266,20 @@ func (t *ConversationTurn) finishWithDelivery(ctx context.Context, out ChatOutpu
 	if err == nil {
 		err = ctx.Err()
 	}
+	if err == nil && t.input.origin == TurnOriginIdleFollowUp {
+		err = validateIdleCompletion(t.input, out)
+	}
 	if err == nil && deliver != nil {
 		err = deliver(out)
 	}
-	event := SessionEvent{Turn: t.number, Type: sessionTurnError}
+	event := SessionEvent{Turn: t.number, Type: sessionTurnError, Origin: t.input.origin}
 	if err == nil {
 		event.Type = sessionTurnDone
 		event.Reply = &out
 		s.commitCharacterHistory(t.input, out.Reply)
+		if t.input.origin == "" && s.characterID > 0 && strings.TrimSpace(t.input.Message) != "" && strings.TrimSpace(out.Reply) != "" {
+			s.lastUserTurn = t.number
+		}
 	}
 	s.active = false
 	s.cancel = nil
