@@ -76,7 +76,7 @@ func newDemoToolsConfig(tools []tool.BaseTool) compose.ToolsNodeConfig {
 			}
 			return unknownToolFeedback, nil
 		},
-		ToolCallMiddlewares: []compose.ToolMiddleware{{Invokable: policy.wrap}},
+		ToolCallMiddlewares: []compose.ToolMiddleware{{Invokable: policy.wrap, EnhancedInvokable: policy.wrapEnhanced}},
 	}
 }
 
