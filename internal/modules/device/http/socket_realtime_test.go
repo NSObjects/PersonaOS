@@ -231,18 +231,45 @@ func TestRealtimePlaybackEchoFilter(t *testing.T) {
 		{"今天天汽很好", false},
 	} {
 		t.Run(tt.text, func(t *testing.T) {
-			if got := rt.acceptSpeech(tt.text); got != tt.want {
+			if got, _, _ := rt.acceptSpeech(tt.text); got != tt.want {
 				t.Fatalf("accept speech = %t, want %t", got, tt.want)
 			}
 		})
 	}
 	echo.end()
-	if got := rt.acceptSpeech("天气很好"); got {
+	if got, _, _ := rt.acceptSpeech("天气很好"); got {
 		t.Fatalf("accept speech immediately after playback = %t, want false", got)
 	}
 	echo.until = time.Unix(0, 0)
-	if got := rt.acceptSpeech("天气很好"); !got {
+	if got, _, _ := rt.acceptSpeech("天气很好"); !got {
 		t.Fatalf("accept speech after echo window = %t, want true", got)
+	}
+}
+
+func TestRealtimeEchoDecisionReportsActualScore(t *testing.T) {
+	var rt realtimeInput
+	echo := &realtimePlayback{}
+	echo.appendText("甲乙丙丁")
+	rt.playback.Store(echo)
+	for _, tt := range []struct {
+		text     string
+		accepted bool
+		runes    int
+		score    float64
+	}{
+		{"甲乙", false, 2, 1},
+		{"甲乙丙戊", false, 4, 0.75},
+		{"丁丙乙甲", true, 4, 0.25},
+		{"...", false, 0, 0},
+	} {
+		accepted, runes, score := rt.acceptSpeech(tt.text)
+		if accepted != tt.accepted || runes != tt.runes || score != tt.score {
+			t.Fatalf("candidate %q: accepted=%t runes=%d score=%v", tt.text, accepted, runes, score)
+		}
+	}
+	echo.until = time.Unix(0, 0)
+	if accepted, runes, score := rt.acceptSpeech("甲乙"); !accepted || runes != 2 || score != 0 {
+		t.Fatalf("expired playback: accepted=%t runes=%d score=%v", accepted, runes, score)
 	}
 }
 
