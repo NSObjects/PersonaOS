@@ -245,9 +245,11 @@ func TestNativeVisionEnhancedToolContract(t *testing.T) {
 		}
 	})
 	agent, err := adk.NewTypedChatModelAgent(ctx, &adk.TypedChatModelAgentConfig[*schema.AgenticMessage]{
-		Name: "vision_contract", Description: "Native vision protocol probe",
-		Instruction: "Use the camera tool to answer the question.",
-		Model: mdl, MaxIterations: 4,
+		Name:          "vision_contract",
+		Description:   "Native vision protocol probe",
+		Instruction:   "Use the camera tool to answer the question.",
+		Model:         mdl,
+		MaxIterations: 4,
 		ToolsConfig: adk.ToolsConfig{ToolsNodeConfig: compose.ToolsNodeConfig{
 			Tools: []tool.BaseTool{camera},
 		}},
