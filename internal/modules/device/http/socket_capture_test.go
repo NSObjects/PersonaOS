@@ -191,6 +191,23 @@ func connectedTestDevice(t *testing.T, recognize deviceRecognizer, reply deviceR
 	return conn, handler
 }
 
+func TestCaptureEndpointIsIdempotent(t *testing.T) {
+	input := newCaptureInput()
+	input.enqueue([]byte{0x18, 1, 2})
+	input.endpoint()
+	input.endpoint()
+	input.enqueue([]byte{0x18, 1, 2})
+	input.end()
+	pages := 0
+	err := input.sendPages(t.Context(), func([]byte) error {
+		pages++
+		return nil
+	})
+	if err != nil || pages != 2 || input.count != 1 {
+		t.Fatalf("endpoint: pages=%d accepted=%d err=%v, want header and EOS only", pages, input.count, err)
+	}
+}
+
 func TestCaptureSourceCancellation(t *testing.T) {
 	input := newCaptureInput()
 	ctx, cancel := context.WithCancel(context.Background())
