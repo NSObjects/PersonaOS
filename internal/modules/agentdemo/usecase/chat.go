@@ -236,7 +236,7 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 	observer := observerFrom(ctx)
 	var handler *executionCallbacks
 	if observer != nil {
-		handler = &executionCallbacks{observer: observer}
+		handler = &executionCallbacks{observer: observer, runCtx: ctx}
 		opts = append(opts, adk.WithCallbacks(handler))
 	}
 	events := runner.Run(ctx, messages, opts...)
