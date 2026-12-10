@@ -1,0 +1,170 @@
+package devicehttp
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/labstack/echo/v5"
+
+	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
+	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
+)
+
+const (
+	uploadTestPath = "/api/device/vision/frame"
+	uploadTestSession = "upload-camera"
+	uploadTestMAC = "aa:bb:cc:dd:ee:ff"
+)
+
+type uploadFixture struct {
+	h *SocketHandler
+	e *echo.Echo
+	token string
+	device domain.Instance
+	snapshot atomic.Pointer[catalog.PublishedDeviceConfig]
+	authCalls atomic.Int32
+	revokeAt int32
+}
+
+func newUploadFixture(t *testing.T) *uploadFixture {
+	t.Helper()
+	token, hash, err := domain.NewCredential()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &uploadFixture{
+		token: token, e: echo.New(),
+		device: domain.Instance{ID: 1, MAC: uploadTestMAC, DeviceTypeID: 2, Enabled: true, TokenHash: hash},
+	}
+	f.h = NewSocket(func(_ context.Context, mac, secret string) (domain.Instance, error) {
+		calls := f.authCalls.Add(1)
+		if mac != f.device.MAC || (f.revokeAt > 0 && calls >= f.revokeAt) {
+			return domain.Instance{}, apperr.NewUnauthorized()
+		}
+		if _, err := f.device.Authenticate(secret); err != nil {
+			return domain.Instance{}, apperr.NewUnauthorized()
+		}
+		return f.device, nil
+	}, func(context.Context, int64) error { return nil }).WithVisionConfig(
+		func(context.Context, int64) (catalog.PublishedDeviceConfig, error) { return *f.snapshot.Load(), nil },
+		"wss://persona.example/api/device/ws",
+	)
+	cfg := visionPublishedFixture(2, 1, true)
+	f.snapshot.Store(&cfg)
+	visionRegistryFixture(t, &f.h.connections, 1, 2, uploadTestSession, true)
+	f.h.ApplyVisionConfig(cfg)
+	RegisterSocket(f.e.Group("/api"), f.h)
+	return f
+}
+
+func (f *uploadFixture) request(data []byte, seq int) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, uploadTestPath, bytes.NewReader(data))
+	r.Header.Set(xiaozhi.DeviceIDHeader, uploadTestMAC)
+	r.Header.Set(xiaozhi.ClientIDHeader, "test-client")
+	r.Header.Set("Authorization", "Bearer "+f.token)
+	r.Header.Set("Content-Type", "image/jpeg")
+	r.Header.Set(visionSessionHeader, uploadTestSession)
+	r.Header.Set(visionRevisionHeader, "1")
+	r.Header.Set(visionSequenceHeader, strconv.Itoa(seq))
+	return r
+}
+
+func (f *uploadFixture) assertStatus(t *testing.T, r *http.Request, want int) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	f.e.ServeHTTP(rec, r)
+	if rec.Code != want || rec.Header().Get(cacheControlHeader) != cacheControlNoStore {
+		t.Fatalf("status=%d want=%d, cache=%q", rec.Code, want, rec.Header().Get(cacheControlHeader))
+	}
+}
+
+func TestVisionUploadHTTP(t *testing.T) {
+	f := newUploadFixture(t)
+	data := registryJPEG(t)
+	f.assertStatus(t, f.request(data, 1), http.StatusNoContent)
+	if got := f.authCalls.Load(); got != 2 {
+		t.Fatalf("authentication calls = %d, want 2", got)
+	}
+	link := f.h.connections.visionFor(1, uploadTestSession)
+	frame, err := link.frames.Latest(uploadTestSession, 1, time.Now())
+	if err != nil || frame.Sequence != 1 || !bytes.Equal(frame.JPEG, data) {
+		t.Fatalf("uploaded frame missing: %v", err)
+	}
+	f.assertStatus(t, f.request(data, 2), http.StatusTooManyRequests)
+	disabled := visionPublishedFixture(2, 2, false)
+	f.snapshot.Store(&disabled) // Simulate DB commit before publication callback.
+	f.assertStatus(t, f.request(data, 3), http.StatusConflict)
+	r := f.request(data, 3)
+	r.Header.Set(visionRevisionHeader, "2")
+	f.assertStatus(t, r, http.StatusForbidden)
+}
+
+func TestVisionUploadHTTPRejectsInvalidRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		change func(*http.Request)
+		want int
+	}{
+		{name: "credential", change: func(r *http.Request) { r.Header.Del("Authorization") }, want: http.StatusUnauthorized},
+		{name: "session", change: func(r *http.Request) { r.Header.Set(visionSessionHeader, "foreign") }, want: http.StatusConflict},
+		{name: "sequence", change: func(r *http.Request) { r.Header.Set(visionSequenceHeader, "0") }, want: http.StatusBadRequest},
+		{name: "size", change: func(r *http.Request) { r.ContentLength = vision.MaxFrameBytes + 1 }, want: http.StatusRequestEntityTooLarge},
+		{name: "unknown length", change: func(r *http.Request) { r.ContentLength = -1 }, want: http.StatusBadRequest},
+		{name: "type", change: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, want: http.StatusBadRequest},
+		{name: "invalid jpeg", change: func(*http.Request) {}, want: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newUploadFixture(t)
+			r := f.request([]byte("invalid"), 1)
+			tc.change(r)
+			f.assertStatus(t, r, tc.want)
+		})
+	}
+}
+
+func TestVisionUploadRechecksRevokedCredential(t *testing.T) {
+	f := newUploadFixture(t)
+	f.revokeAt = 2
+	f.assertStatus(t, f.request(registryJPEG(t), 1), http.StatusUnauthorized)
+	link := f.h.connections.visionFor(1, uploadTestSession)
+	if _, err := link.frames.Latest(uploadTestSession, 1, time.Now()); err != vision.ErrNoFrame {
+		t.Fatalf("revoked upload published: %v", err)
+	}
+}
+
+func TestVisionUploadSlotSurvivesReconnect(t *testing.T) {
+	f := newUploadFixture(t)
+	r := &f.h.connections
+	in := visionUploadRequest{sessionID: uploadTestSession, revision: 1, sequence: 1}
+	policy := catalog.VisionConfig{Enabled: true}
+	_, release, err := r.reserveVisionUpload(f.device, in, policy, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
+	r.mu.Lock()
+	old := r.active[f.device.ID]
+	r.mu.Unlock()
+	r.release(f.device.ID, old)
+	in.sessionID = "new-upload-camera"
+	visionRegistryFixture(t, r, f.device.ID, f.device.DeviceTypeID, in.sessionID, true)
+	f.h.ApplyVisionConfig(*f.snapshot.Load())
+	if _, _, err := r.reserveVisionUpload(f.device, in, policy, time.Now()); err != vision.ErrBusy {
+		t.Fatalf("reconnect bypassed old in-flight slot: %v", err)
+	}
+	release()
+	_, done, err := r.reserveVisionUpload(f.device, in, policy, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+}

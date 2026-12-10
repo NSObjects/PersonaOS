@@ -43,6 +43,19 @@ type Credentials struct {
 
 // ParseCredentials validates the identity headers before WebSocket upgrade.
 func ParseCredentials(h http.Header) (Credentials, error) {
+	credentials, err := ParseDeviceCredentials(h)
+	if err != nil {
+		return Credentials{}, err
+	}
+	if h.Get("Protocol-Version") != "1" {
+		return Credentials{}, ErrUnsupportedVersion
+	}
+	return credentials, nil
+}
+
+// ParseDeviceCredentials validates the shared hardware identity without
+// requiring the WebSocket-specific protocol version header.
+func ParseDeviceCredentials(h http.Header) (Credentials, error) {
 	mac, err := domain.NormalizeMAC(h.Get(DeviceIDHeader))
 	if err != nil {
 		return Credentials{}, domain.ErrUnauthorized
@@ -51,9 +64,6 @@ func ParseCredentials(h http.Header) (Credentials, error) {
 	client := strings.TrimSpace(h.Get(ClientIDHeader))
 	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || len(parts[1]) != 43 || client == "" || len(client) > 128 {
 		return Credentials{}, domain.ErrUnauthorized
-	}
-	if h.Get("Protocol-Version") != "1" {
-		return Credentials{}, ErrUnsupportedVersion
 	}
 	return Credentials{MAC: mac, Token: parts[1], ClientID: client}, nil
 }

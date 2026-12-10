@@ -17,6 +17,8 @@ import (
 type visionLink struct {
 	frames *vision.Session
 	sync   *vision.ConfigSync
+	// Guarded by the owning registry lock.
+	lastUpload time.Time
 }
 
 func newVisionLink(deviceID int64, sessionID, websocketURL string) (*visionLink, error) {

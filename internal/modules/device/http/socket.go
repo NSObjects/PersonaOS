@@ -92,6 +92,7 @@ func (h *SocketHandler) Disconnect(id int64) {
 // RegisterSocket mounts the separately authenticated device endpoint.
 func RegisterSocket(group *echo.Group, h *SocketHandler) {
 	group.GET(deviceWSPath, h.Connect)
+	group.POST(visionFramePath, h.UploadVisionFrame)
 }
 
 // Connect authenticates the hardware and negotiates firmware V1.

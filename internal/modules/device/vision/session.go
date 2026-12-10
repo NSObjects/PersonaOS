@@ -151,6 +151,13 @@ func (u *Upload) Release() {
 // the reservation and policy again before publishing. The caller must not
 // concurrently mutate data while Commit reads it. receivedAt is server time.
 func (u *Upload) Commit(data []byte, receivedAt time.Time) error {
+	return u.CommitChecked(data, receivedAt, nil)
+}
+
+// CommitChecked runs the caller's authority check after decoding, before
+// acquiring the frame lock. The final local revision and reservation fence
+// still applies. The check must not retain the JPEG or perform a model call.
+func (u *Upload) CommitChecked(data []byte, receivedAt time.Time, authorize func() error) error {
 	defer u.Release()
 	width, height, err := validateJPEG(data)
 	if err != nil {
@@ -161,6 +168,11 @@ func (u *Upload) Commit(data []byte, receivedAt time.Time) error {
 		DeviceID: s.deviceID, SessionID: s.sessionID, Revision: u.revision,
 		Sequence: u.sequence, ReceivedAt: receivedAt, Width: width, Height: height,
 		JPEG: bytes.Clone(data),
+	}
+	if authorize != nil {
+		if err := authorize(); err != nil {
+			return err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

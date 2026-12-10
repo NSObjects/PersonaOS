@@ -24,8 +24,9 @@ type connectionLease struct {
 // connectionRegistry limits local hardware sessions. The same instance may
 // reconnect after its old handler releases the slot, never concurrently.
 type connectionRegistry struct {
-	mu     sync.Mutex
-	active map[int64]*connectionLease
+	mu      sync.Mutex
+	active  map[int64]*connectionLease
+	uploads map[int64]struct{}
 }
 
 func (r *connectionRegistry) acquire(id int64, ctx context.Context, cancel context.CancelFunc) (*connectionLease, error) {

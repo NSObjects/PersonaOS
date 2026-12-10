@@ -68,6 +68,7 @@ var exemptAPIRoutes = [...]exemptAPIRoute{
 	// Device socket performs its own mandatory hardware credential check.
 	{method: http.MethodGet, pattern: "/api/device/ws", class: apiRouteDevice},
 	{method: http.MethodPost, pattern: "/api/device/ota", class: apiRouteDevice},
+	{method: http.MethodPost, pattern: "/api/device/vision/frame", class: apiRouteDevice},
 }
 
 type routeManifest struct {

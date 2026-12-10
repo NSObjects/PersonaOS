@@ -95,6 +95,8 @@ func TestFinalizeRouteExposureTreatsExemptionVariantsAsManaged(t *testing.T) {
 		{method: http.MethodGet, pattern: "/api/auth/login"},
 		{method: http.MethodPost, pattern: "/api/device/ws"},
 		{method: http.MethodGet, pattern: "/api/device/ota"},
+		{method: http.MethodGet, pattern: "/api/device/vision/frame"},
+		{method: http.MethodPost, pattern: "/api/device/vision/frame/:suffix"},
 		{method: http.MethodPost, pattern: "/api/device/ota/:suffix"},
 		{method: http.MethodGet, pattern: "/api/device/ws/:suffix"},
 		{method: http.MethodPost, pattern: "/api/auth/login/:suffix"},
