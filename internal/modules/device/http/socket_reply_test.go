@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -202,6 +203,67 @@ func assertTestPacket(t *testing.T, conn *websocket.Conn) {
 	if err != nil || duration != xiaozhi.PlaybackFrameDuration*time.Millisecond {
 		t.Fatalf("Opus packet duration: got %s and error %v, want %dms", duration, err, xiaozhi.PlaybackFrameDuration)
 	}
+}
+
+func TestDeviceASRStartsBeforeCanceledReplyCleanup(t *testing.T) {
+	var captures, replies atomic.Int32
+	secondRecognized := make(chan struct{})
+	oldCanceled := make(chan struct{})
+	release := make(chan struct{})
+	releaseOld := sync.OnceFunc(func() { close(release) })
+	inputs := make(chan agent.ChatInput, 2)
+	conn := deviceTestConn(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+		result, err := simulateRecognition(ctx, source, signals)
+		if captures.Add(1) == 2 && err == nil {
+			close(secondRecognized)
+		}
+		return result, err
+	}, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		inputs <- in
+		if replies.Add(1) == 1 {
+			if err := agent.NotifySpeechStart(ctx); err != nil {
+				return agent.ChatOutput{}, err
+			}
+			<-ctx.Done()
+			close(oldCanceled)
+			<-release
+			return agent.ChatOutput{Reply: "canceled reply"}, nil
+		}
+		return testReply(ctx, in, emit)
+	})
+	t.Cleanup(releaseOld)
+	sid := readFirmwareHello(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertDeviceHistory(t, (<-inputs).History, 0)
+	if err := conn.WriteJSON(map[string]string{"session_id": sid, "type": "abort"}); err != nil {
+		t.Fatal(err)
+	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	select {
+	case <-oldCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("old reply did not observe cancellation")
+	}
+	sendTestUtterance(t, conn, sid)
+	select {
+	case <-secondRecognized:
+	case <-time.After(time.Second):
+		t.Fatal("new ASR waited for old Agent cleanup")
+	}
+	select {
+	case <-inputs:
+		t.Fatal("new reply entered Agent before old turn cleanup")
+	default:
+	}
+	releaseOld()
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	assertDeviceHistory(t, (<-inputs).History, 0)
 }
 
 func TestDeviceStartsSpeechBeforeFirstAudio(t *testing.T) {
