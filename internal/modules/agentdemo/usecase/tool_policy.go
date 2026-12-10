@@ -34,11 +34,13 @@ type turnToolResult struct {
 // turnToolPolicy is owned by one Agent run, not a shared cache. Eino owns
 // dispatch, concurrency and the association between results and call IDs.
 type turnToolPolicy struct {
-	mu        sync.Mutex
-	executed  int
-	readonly  map[string]bool
-	noArgHTTP map[string]bool
-	results   map[toolRequestKey]*turnToolResult
+	mu              sync.Mutex
+	executed        int
+	readonly        map[string]bool
+	noArgHTTP       map[string]bool
+	failureFeedback map[string]string
+	failed          map[string]string
+	results         map[toolRequestKey]*turnToolResult
 }
 
 func newDemoToolsConfig(tools []tool.BaseTool) compose.ToolsNodeConfig {
@@ -48,13 +50,21 @@ func newDemoToolsConfig(tools []tool.BaseTool) compose.ToolsNodeConfig {
 			webSearchToolName: true, knowledgeToolName: true,
 		},
 		noArgHTTP: make(map[string]bool),
-		results:   make(map[toolRequestKey]*turnToolResult),
+		failureFeedback: map[string]string{
+			weatherToolName: weatherFailure, webSearchToolName: webSearchFailure,
+		},
+		failed:  make(map[string]string),
+		results: make(map[toolRequestKey]*turnToolResult),
 	}
 	for _, entry := range tools {
-		if httpEntry, ok := entry.(*httpTool); ok && httpEntry.config.Method == http.MethodGet {
-			policy.readonly[httpEntry.info.Name] = true
-			if len(httpEntry.config.InputSchema.Properties) == 0 {
-				policy.noArgHTTP[httpEntry.info.Name] = true
+		if httpEntry, ok := entry.(*httpTool); ok {
+			name := httpEntry.info.Name
+			policy.failureFeedback[name] = networkFailure
+			if httpEntry.config.Method == http.MethodGet {
+				policy.readonly[name] = true
+				if len(httpEntry.config.InputSchema.Properties) == 0 {
+					policy.noArgHTTP[name] = true
+				}
 			}
 		}
 	}
@@ -140,6 +150,12 @@ func (p *turnToolPolicy) wrap(next compose.InvokableToolEndpoint) compose.Invoka
 			p.mu.Unlock()
 			return reuseTurnToolResult(ctx, input.Name, previous)
 		}
+		if feedback := p.failed[input.Name]; feedback != "" {
+			p.mu.Unlock()
+			stage := startExecutionStage(ctx, "tool_policy", input.Name, "same-turn provider failure")
+			stage.finish(feedback, nil)
+			return &compose.ToolOutput{Result: feedback}, nil
+		}
 		if p.executed >= maxTurnToolExecutions {
 			p.mu.Unlock()
 			stage := startExecutionStage(ctx, "tool_policy", input.Name, "execution budget exhausted")
@@ -153,11 +169,30 @@ func (p *turnToolPolicy) wrap(next compose.InvokableToolEndpoint) compose.Invoka
 			p.results[key] = pending
 		}
 		p.mu.Unlock()
-		if pending == nil {
-			return next(ctx, input)
+		execute := func(ctx context.Context, in *compose.ToolInput) (*compose.ToolOutput, error) {
+			output, err := next(ctx, in)
+			p.recordNetworkFailure(in.Name, output, err)
+			return output, err
 		}
-		return executeTurnTool(ctx, next, input, pending)
+		if pending == nil {
+			return execute(ctx, input)
+		}
+		return executeTurnTool(ctx, execute, input, pending)
 	}
+}
+
+// Only the exact, code-owned provider failure response from a registered
+// network tool stops further requests to that tool. Argument corrections and
+// ordinary not-found results are not failures. The policy never cancels
+// requests that were already admitted concurrently.
+func (p *turnToolPolicy) recordNetworkFailure(name string, output *compose.ToolOutput, err error) {
+	feedback := p.failureFeedback[name]
+	if err != nil || output == nil || feedback == "" || output.Result != feedback {
+		return
+	}
+	p.mu.Lock()
+	p.failed[name] = feedback
+	p.mu.Unlock()
 }
 
 func executeTurnTool(ctx context.Context, next compose.InvokableToolEndpoint, input *compose.ToolInput, pending *turnToolResult) (*compose.ToolOutput, error) {
