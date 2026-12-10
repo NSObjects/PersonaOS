@@ -49,6 +49,12 @@ func (s *MemoryService) Remember(turn memory.Exchange) bool {
 }
 
 func (s *MemoryService) remember(turn memory.Exchange, lease *memoryTurnLease) bool {
+	return s.rememberAfterDelivery(turn, lease, nil)
+}
+
+// A managed turn reserves the existing writer slot while its lease is valid,
+// but cannot persist until the session commits terminal delivery.
+func (s *MemoryService) rememberAfterDelivery(turn memory.Exchange, lease *memoryTurnLease, delivery *memoryTurnDelivery) bool {
 	if s == nil || s.core == nil {
 		return false
 	}
@@ -68,6 +74,12 @@ func (s *MemoryService) remember(turn memory.Exchange, lease *memoryTurnLease) b
 			// Waiting jobs count against the existing global capacity.
 			if previous != nil {
 				<-previous
+			}
+			if delivery != nil {
+				<-delivery.done
+				if !delivery.committed {
+					return
+				}
 			}
 			if err := s.persistPending(turn); err != nil {
 				log.Warn().Err(err).Msg("demo memory background job failed")
