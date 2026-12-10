@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/NSObjects/go-speech/audio"
+	"github.com/NSObjects/go-speech/speecherr"
 	"github.com/gorilla/websocket"
 
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
@@ -103,5 +104,50 @@ func assertRealtimeEndNotice(t *testing.T, conn *websocket.Conn, first, reason s
 	}
 	if notice != want {
 		t.Fatalf("end request = %+v, want %+v", notice, want)
+	}
+}
+
+func TestSessionRealtimeRecoversFromTemporaryASRFailure(t *testing.T) {
+	failed := make(chan struct{})
+	var calls atomic.Int32
+	conn, s := openConversationRuntimeSocket(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+		if calls.Add(1) == 1 {
+			close(failed)
+			return agent.SpeechRecognition{}, &speecherr.Error{Code: speecherr.CodeUnavailable}
+		}
+		return simulateRecognition(ctx, source, signals)
+	}, testReply)
+	exchangeConversationControl(t, conn, xiaozhi.SessionStart, "retry-start", "")
+	sendCaptureControl(t, conn, conversationRuntimeSession, deviceStartState, xiaozhi.ModeRealtime)
+	sendRealtimePacket(t, conn)
+	select {
+	case <-failed:
+	case <-time.After(time.Second):
+		t.Fatal("initial recognition did not start")
+	}
+	s.workers.Wait()
+	s.realtime.mu.Lock()
+	retryAt := s.realtime.retryAt
+	s.realtime.mu.Unlock()
+	if retryAt.IsZero() {
+		t.Fatal("temporary failure did not schedule recovery")
+	}
+	// No new conversation/start or listen/start. The next microphone
+	// packet after backoff must open a fresh capture on the same socket.
+	timer := time.NewTimer(time.Until(retryAt))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-t.Context().Done():
+		t.Fatal("test canceled during backoff")
+	}
+	sendRealtimePacket(t, conn)
+	assertReplyEvent(t, conn, conversationRuntimeSession, sttMessage, "")
+	assertReplyEvent(t, conn, conversationRuntimeSession, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, conversationRuntimeSession, ttsMessage, deviceStopState)
+	if calls.Load() != 2 {
+		t.Fatalf("recognition calls=%d, want two", calls.Load())
 	}
 }
