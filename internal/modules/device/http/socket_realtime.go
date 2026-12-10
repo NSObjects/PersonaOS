@@ -187,14 +187,19 @@ func (rt *realtimeInput) playbackTextOverlap(text string) (int, float64) {
 }
 
 type realtimeCapture struct {
-	input  *captureInput
-	cancel context.CancelFunc
+	input          *captureInput
+	cancel         context.CancelFunc
+	conversationID string
+	endVoice       context.CancelFunc
 }
 
 func (s *deviceCaptureSession) captureRealtime(ctx context.Context, packet []byte) {
 	rt := &s.realtime
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
 	if rt.current == nil {
 		select {
 		case rt.slots <- struct{}{}:
@@ -203,6 +208,10 @@ func (s *deviceCaptureSession) captureRealtime(ctx context.Context, packet []byt
 		}
 		captureCtx, cancel := context.WithTimeoutCause(ctx, realtimeCaptureTimeout, errRealtimeCaptureElapsed)
 		current := &realtimeCapture{input: newCaptureInput(), cancel: cancel}
+		if s.conversationState != nil {
+			current.conversationID = s.conversationState.Current()
+			current.endVoice = s.voiceCancel
+		}
 		rt.current = current
 		s.workers.Add(1)
 		go s.runRealtimeCapture(ctx, captureCtx, current)
@@ -243,7 +252,7 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 
 	if s.authorize != nil {
 		if err := s.authorize(ctx); err != nil {
-			s.finishRealtimeCapture(parent, current, agent.SpeechRecognition{}, err)
+			s.failRealtimeAuthorization(parent, current)
 			return
 		}
 	}
@@ -252,6 +261,9 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 	defer func() { stopWarmup() }()
 	result, err := s.recognize(ctx, current.input.sendPages, agent.RecognitionSignals{
 		Accept: func(text string) bool {
+			if ctx.Err() != nil {
+				return false
+			}
 			runes, overlap := s.realtime.playbackTextOverlap(text)
 			if s.realtime.acceptSpeech(text) {
 				// Confirmed non-echo speech while a reply may still be audible:
@@ -273,6 +285,9 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			return false
 		},
 		Speech: func() {
+			if ctx.Err() != nil {
+				return
+			}
 			// Speaker echo trips VAD before ASR can reject it as playback
 			// text. Skip the interrupt while the reply is audible or within
 			// the echo tail; the once must stay unconsumed for real speech
@@ -325,15 +340,13 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 	case agent.IsNoSpeech(err), agent.IsDeviceCaptureIdle(err), errors.Is(err, errRealtimeCaptureElapsed):
 		rt.empty++
 		if rt.empty >= realtimeIdleCaptures && !s.turns.HasActive() {
-			closeDeviceSocket(s.conn, websocket.CloseNormalClosure, "device realtime capture idle")
-			closeSocket(s.conn)
+			s.requestRealtimeEnd(current, xiaozhi.ConversationReasonIdle, websocket.CloseNormalClosure, "device realtime capture idle")
 		}
 		return
 	case err != nil:
 		log.Warn().Int64("device_id", s.deviceID).
 			Interface("execution_failure", agent.DescribeExecutionFailure(err, "", "asr")).Msg("device realtime recognition failed")
-		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, "device realtime recognition failed")
-		closeSocket(s.conn)
+		s.requestRealtimeEnd(current, xiaozhi.ConversationReasonRecognition, websocket.CloseTryAgainLater, "device realtime recognition failed")
 		return
 	}
 
@@ -350,7 +363,43 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 	if !s.startTurn(ctx, xiaozhi.ModeRealtime, nil, func(context.Context) (agent.SpeechRecognition, error) {
 		return result, nil
 	}) {
-		closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, "device realtime reply busy")
+		s.requestRealtimeEnd(current, xiaozhi.ConversationReasonBusy, websocket.CloseTryAgainLater, "device realtime reply busy")
+	}
+}
+
+// failRealtimeAuthorization never converts invalid credentials into a
+// recoverable voice error. A canceled or replaced capture cannot close a
+// later conversation.
+func (s *deviceCaptureSession) failRealtimeAuthorization(ctx context.Context, current *realtimeCapture) {
+	rt := &s.realtime
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.current != current || ctx.Err() != nil {
+		return
+	}
+	rt.current = nil
+	closeDeviceSocket(s.conn, websocket.CloseTryAgainLater, "device authorization failed")
+	closeSocket(s.conn)
+}
+
+// requestRealtimeEnd requires realtime.mu and a current capture's pinned
+// voice scope. V2 stops accepting audio immediately, fences output, and asks
+// firmware to finish the explicit end handshake. The reader remains the sole
+// owner of wire conversation state. Legacy clients retain close semantics.
+func (s *deviceCaptureSession) requestRealtimeEnd(current *realtimeCapture, reason string, legacyCode int, legacyReason string) {
+	if current.endVoice == nil {
+		closeDeviceSocket(s.conn, legacyCode, legacyReason)
+		closeSocket(s.conn)
+		return
+	}
+	current.endVoice()
+	s.turns.Abort()
+	s.realtime.playback.Store(nil)
+	msg := xiaozhi.SessionControl{
+		Type: xiaozhi.SessionConversation, State: xiaozhi.SessionEndRequested,
+		SessionID: s.sessionID, ConversationID: current.conversationID, Reason: reason,
+	}
+	if err := s.writeJSON(msg); err != nil {
 		closeSocket(s.conn)
 	}
 }

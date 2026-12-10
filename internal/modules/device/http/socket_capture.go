@@ -148,12 +148,21 @@ type deviceCaptureSession struct {
 	realtime        realtimeInput
 	// Non-nil only for a negotiated V2 session; owned by the socket reader.
 	heartbeat *sessionHeartbeat
+	// V2 conversation lifecycle is reader-owned. Realtime workers use the
+	// captured parent context and pin the Agent conversation at turn admission.
+	conversationState  *xiaozhi.ConversationState
+	voiceCtx           context.Context
+	voiceCancel        context.CancelFunc
+	actionHistoryAfter atomic.Uint64
 }
 
 func (s *deviceCaptureSession) run(ctx context.Context) {
 	defer func() {
 		if s.onDisconnect != nil {
 			s.onDisconnect()
+		}
+		if s.voiceCancel != nil {
+			s.voiceCancel()
 		}
 		s.resetRealtime(false)
 		s.turns.Close()
@@ -185,25 +194,14 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 
 func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte) bool {
 	if kind == websocket.BinaryMessage {
-		if len(data) > xiaozhi.MaxHelloBytes {
-			return false
-		}
-		if s.realtimeEnabled {
-			s.captureRealtime(ctx, data)
-			return true
-		}
-		// Firmware can upload wake-word audio before listen/detect or start.
-		if s.active != nil && s.turns.IsActive(s.active.turn) {
-			s.active.enqueue(data)
-		}
-		return true
+		return s.handleAudio(ctx, data)
 	}
 	if kind != websocket.TextMessage {
 		return false
 	}
 	if s.heartbeat != nil {
-		if msg, err := xiaozhi.ParseSessionControl(data, s.sessionID); err == nil && msg.Type == xiaozhi.SessionHeartbeat {
-			return s.handleHeartbeat(msg)
+		if msg, err := xiaozhi.ParseSessionControl(data, s.sessionID); err == nil {
+			return s.handleSessionControl(ctx, msg)
 		}
 	}
 	if s.mcp != nil && isMCPMessage(data) {
@@ -213,7 +211,27 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 	if err != nil {
 		return false
 	}
-	return s.handleControl(ctx, control)
+	voiceCtx, active := s.voiceScope(ctx)
+	return !active || s.handleControl(voiceCtx, control)
+}
+
+func (s *deviceCaptureSession) handleAudio(ctx context.Context, data []byte) bool {
+	if len(data) > xiaozhi.MaxHelloBytes {
+		return false
+	}
+	voiceCtx, active := s.voiceScope(ctx)
+	if !active {
+		return true // Ignore unsolicited audio while the device is idle.
+	}
+	if s.realtimeEnabled {
+		s.captureRealtime(voiceCtx, data)
+		return true
+	}
+	// Firmware can upload wake-word audio before listen/detect or start.
+	if s.active != nil && s.turns.IsActive(s.active.turn) {
+		s.active.enqueue(data)
+	}
+	return true
 }
 
 func (s *deviceCaptureSession) handleControl(ctx context.Context, control xiaozhi.Control) bool {
@@ -235,7 +253,7 @@ func (s *deviceCaptureSession) handleControl(ctx context.Context, control xiaozh
 		if s.active != nil && s.turns.IsActive(s.active.turn) {
 			return true // Duplicate start must not open another cloud stream.
 		}
-		return s.start(ctx, control.Mode)
+		return s.start(ctx, control.Mode) || (s.conversationState != nil && ctx.Err() != nil)
 	case xiaozhi.ListenStop:
 		if s.realtimeEnabled {
 			s.stopRealtime()
@@ -269,6 +287,12 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 }
 
 func (s *deviceCaptureSession) startTurn(ctx context.Context, mode xiaozhi.ListeningMode, input *captureInput, recognize recognizeTurn) bool {
+	// Pin the exact Agent context before a worker can block in authorization.
+	// Realtime calls this under realtime.mu; other callers are the reader.
+	conversation := s.conversation
+	if conversation == nil {
+		return false
+	}
 	select {
 	case s.slots <- struct{}{}:
 	default:
@@ -288,12 +312,12 @@ func (s *deviceCaptureSession) startTurn(ctx context.Context, mode xiaozhi.Liste
 		defer s.workers.Done()
 		defer func() { <-s.slots }()
 		defer func() { s.turns.Finish(turn) }()
-		s.executeTurn(turn, mode, recognize)
+		s.executeTurn(turn, mode, conversation, recognize)
 	}()
 	return true
 }
 
-func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, mode xiaozhi.ListeningMode, recognize recognizeTurn) {
+func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, mode xiaozhi.ListeningMode, pinned *agent.DeviceConversation, recognize recognizeTurn) {
 	trace := newDeviceTurnTrace(s, turn, mode)
 	ctx := agent.WithExecutionObserver(turn.Context(), trace.record)
 	stage := "authorize"
@@ -305,7 +329,7 @@ func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, mode xiaozhi.List
 			return
 		}
 	}
-	conversation, err := s.conversation.BeginVoice(ctx)
+	conversation, err := pinned.BeginVoice(ctx)
 	if err != nil {
 		s.failReply(turn, err)
 		return

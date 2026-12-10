@@ -22,11 +22,19 @@ const (
 	SessionEnd          = "end"
 	SessionStarted      = "started"
 	SessionEnded        = "ended"
+	SessionEndRequested = "end_requested"
 	SessionAck          = "ack"
 	VisionConfigState   = "config"
 	VisionRunning       = "running"
 	VisionStopped       = "stopped"
 	VisionError         = "error"
+)
+
+// Server-initiated conversation end reasons are stable wire values.
+const (
+	ConversationReasonIdle        = "idle"
+	ConversationReasonRecognition = "recognition_failed"
+	ConversationReasonBusy        = "busy"
 )
 
 // SessionControl represents a V2 control or its acknowledgement. It is
