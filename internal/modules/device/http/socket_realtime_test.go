@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,68 @@ import (
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 )
+
+func TestRealtimeStopThenRestartFencesOldCapture(t *testing.T) {
+	for _, mode := range []xiaozhi.ListeningMode{xiaozhi.ModeRealtime, xiaozhi.ModeManual} {
+		t.Run(string(mode), func(t *testing.T) {
+			testRealtimeRestart(t, mode)
+		})
+	}
+}
+
+func testRealtimeRestart(t *testing.T, mode xiaozhi.ListeningMode) {
+	t.Helper()
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	release := make(chan struct{})
+	releaseOld := sync.OnceFunc(func() { close(release) })
+	var captures atomic.Int32
+	conn := deviceTestConn(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+		if captures.Add(1) != 1 {
+			return simulateRecognition(ctx, source, signals)
+		}
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		<-release
+		return agent.SpeechRecognition{Text: "obsolete recognition"}, nil
+	}, testReply)
+	t.Cleanup(releaseOld)
+	sid := readFirmwareHello(t, conn)
+	sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeRealtime)
+	sendRealtimePacket(t, conn)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("first recognition did not start")
+	}
+	sendCaptureControl(t, conn, sid, deviceStopState, "")
+	sendCaptureControl(t, conn, sid, deviceStartState, mode)
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("restart did not cancel previous capture")
+	}
+	sendRealtimePacket(t, conn)
+	if mode == xiaozhi.ModeManual {
+		sendCaptureControl(t, conn, sid, deviceStopState, "")
+	}
+	releaseOld()
+	var event deviceEvent
+	if err := conn.ReadJSON(&event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != sttMessage || event.Text != simulatedTranscript || event.SessionID != sid {
+		t.Fatalf("stale recognition crossed restart: %+v", event)
+	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	if captures.Load() != 2 {
+		t.Fatalf("captures=%d, want two", captures.Load())
+	}
+}
 
 func TestRealtimeWakeDeliversReply(t *testing.T) {
 	conn := deviceTestConn(t, simulateRecognition, testReply)
@@ -67,10 +130,10 @@ func TestRealtimeSpeechInterruptsPlaybackBeforeFinal(t *testing.T) {
 	}
 }
 
-func TestRealtimeVadDuringPlaybackDoesNotInterrupt(t *testing.T) {
+func TestRealtimeRejectedTextDoesNotInterrupt(t *testing.T) {
 	interrupted := make(chan error, 1)
 	histories := make(chan []agent.Message, 2)
-	conn := deviceTestConn(t, vadEchoRealtime(), heldRealtimeReply(interrupted, histories))
+	conn := deviceTestConn(t, rejectedTextRealtime(), heldRealtimeReply(interrupted, histories))
 	sid := readFirmwareHello(t, conn)
 	sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeRealtime)
 	sendRealtimePacket(t, conn)
@@ -78,30 +141,28 @@ func TestRealtimeVadDuringPlaybackDoesNotInterrupt(t *testing.T) {
 	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
 	assertTestPacket(t, conn)
 
-	// The second packet fires only VAD speech while the reply is still
-	// audible: speaker echo is the likely cause, so the playback must keep
-	// going without an interrupt or an early tts/stop.
+	// The second capture has a candidate rejected by the playback filter.
+	// The active reply must not be interrupted by an unaccepted candidate.
 	sendRealtimePacket(t, conn)
 	select {
 	case err := <-interrupted:
-		t.Fatalf("echo VAD interrupted playback: got %v, want no interrupt", err)
+		t.Fatalf("rejected text interrupted playback: got %v, want no interrupt", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	if err := conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := conn.ReadMessage(); err == nil {
-		t.Fatal("unexpected device event during echo-gated playback")
+		t.Fatal("unexpected device event after rejected recognition")
 	}
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// vadEchoRealtime completes the first capture normally; the second fires only
-// VAD speech without text, simulating the speaker echo a microphone picks up
-// while the device is still playing.
-func vadEchoRealtime() deviceRecognizer {
+// rejectedTextRealtime completes the first capture normally. The second
+// presents punctuation-only ASR text, which the active playback filter rejects.
+func rejectedTextRealtime() deviceRecognizer {
 	var captures atomic.Int32
 	return func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
 		err := source(ctx, func(page []byte) error {
@@ -109,7 +170,9 @@ func vadEchoRealtime() deviceRecognizer {
 				return nil
 			}
 			if captures.Add(1) == 2 {
-				signals.Speech()
+				if signals.Accept("...") {
+					return errors.New("punctuation-only candidate was accepted")
+				}
 				return nil
 			}
 			if !signals.Accept(simulatedTranscript) {
@@ -133,7 +196,6 @@ func delayedRealtimeFinal(allowFinal <-chan struct{}) deviceRecognizer {
 			if !signals.Accept(simulatedTranscript) {
 				return errors.New("realtime test speech was discarded")
 			}
-			signals.Speech()
 			if number == 2 {
 				select {
 				case <-allowFinal:
