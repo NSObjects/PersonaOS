@@ -3,6 +3,7 @@ package devicehttp
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/NSObjects/go-speech/audio"
@@ -19,17 +20,12 @@ const (
 	deviceStartState = "start"
 	deviceStopState  = "stop"
 	playbackFrame    = xiaozhi.PlaybackFrameDuration * time.Millisecond
-	// The firmware applies tts/start on its main task while binary frames arrive
-	// on the network task. Leave three frame intervals for that state change
-	// before sending the first audio packet.
-	playbackLead = 3 * playbackFrame
 	// The firmware can have two decoded frames queued, one frame being decoded,
 	// and one frame currently sent to the codec when the last network packet
 	// arrives. Keep two additional frame intervals after that drain window.
-	playbackTail      = 6 * playbackFrame
-	playbackPrimeWait = 180 * time.Millisecond
-	playbackPrime     = 2
-	playbackQueue     = 8
+	playbackTail  = 6 * playbackFrame
+	playbackPrime = 2
+	playbackQueue = 8
 	// The firmware decode queue holds 20 frames (1200ms). Keep the send clock
 	// ahead of the playout clock by this lead so provider and LLM jitter drain
 	// buffered frames instead of the codec queue, and rebuild it at 2x below.
@@ -109,6 +105,12 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	done := make(chan deviceReplyResult, 1)
 	echo := &realtimePlayback{}
 	defer echo.end()
+	// Start before the first spoken text is submitted. The packet path also
+	// uses this hook for producers that supply PCM without a TTS text stream.
+	start := sync.OnceValue(func() error {
+		return s.sendEvent(turn, deviceEvent{Type: ttsMessage, State: deviceStartState})
+	})
+	streamCtx = agent.WithSpeechStart(streamCtx, start)
 	streamCtx = agent.WithSpokenTextObserver(streamCtx, echo.appendText)
 	streamCtx = agent.WithDeviceSkillResolver(streamCtx, s.skillResolver(turn))
 	streamCtx = agent.WithDeviceActionHistory(streamCtx, s.recentDeviceActions(turn))
@@ -116,7 +118,7 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	// cancels both on a transport failure and joins the worker before returning.
 	go s.queueDeviceReply(streamCtx, in, packets, done)
 
-	end, err := s.playDevicePackets(replyCtx, turn, packets, trace, progress, echo)
+	end, err := s.playDevicePackets(replyCtx, turn, packets, trace, progress, echo, start)
 	if err != nil {
 		cancel()
 	}
@@ -171,15 +173,12 @@ func (s *deviceCaptureSession) queueDeviceReply(ctx context.Context, in agent.Ch
 	done <- deviceReplyResult{out: out, err: err, activity: playback.Activity()}
 }
 
-func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace, progress func(), echo *realtimePlayback) (time.Time, error) {
+func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace, progress func(), echo *realtimePlayback, start func() error) (time.Time, error) {
 	prime, err := primeDevicePlayback(ctx, packets)
 	if err != nil || len(prime) == 0 {
 		return time.Time{}, err
 	}
-	if err := s.sendEvent(turn, deviceEvent{Type: ttsMessage, State: deviceStartState}); err != nil {
-		return time.Time{}, err
-	}
-	if err := waitPlayback(ctx, playbackLead); err != nil {
+	if err := start(); err != nil {
 		return time.Time{}, err
 	}
 	if err := s.publishPlayback(turn, echo); err != nil {
@@ -255,7 +254,7 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 }
 
 // Publish the echo state under the same generation fence as the audio.
-// A canceled worker returning from playbackLead cannot restore stale state
+// A canceled worker cannot restore stale state
 // after resetRealtime or overwrite a later turn's playback.
 func (s *deviceCaptureSession) publishPlayback(turn *xiaozhi.Turn, echo *realtimePlayback) error {
 	return s.turns.Emit(turn, func() error {
@@ -277,19 +276,17 @@ func primeDevicePlayback(ctx context.Context, packets <-chan []byte) ([][]byte, 
 	}
 	prime := make([][]byte, 1, playbackPrime)
 	prime[0] = first
-	timer := time.NewTimer(playbackPrimeWait)
-	defer timer.Stop()
 	for len(prime) < playbackPrime {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-timer.C:
-			return prime, nil
 		case packet, ok := <-packets:
 			if !ok {
 				return prime, nil
 			}
 			prime = append(prime, packet)
+		default:
+			return prime, nil // Do not wait for a second packet before sending the first.
 		}
 	}
 	return prime, nil
