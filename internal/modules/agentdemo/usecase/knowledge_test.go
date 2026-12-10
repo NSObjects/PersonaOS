@@ -45,7 +45,7 @@ func TestKnowledgeRetrieverScopesPublishedCorpora(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	search, ok := entry.(knowledgeSearchTool)
+	search, ok := entry.(*knowledgeSearchTool)
 	if !ok {
 		t.Fatal("knowledge search tool missing")
 	}
@@ -163,9 +163,11 @@ func TestAgentOmitsKnowledgeInstructionWithoutBoundCorpus(t *testing.T) {
 
 type unavailableKnowledgeRetriever struct {
 	deadline bool
+	calls    int
 }
 
 func (s *unavailableKnowledgeRetriever) Retrieve(ctx context.Context, _ []string, _ string) ([]*schema.Document, error) {
+	s.calls++
 	deadline, ok := ctx.Deadline()
 	s.deadline = ok && time.Until(deadline) <= knowledgeReadTimeout
 	if err := ctx.Err(); err != nil {
@@ -211,5 +213,52 @@ func TestAgentRecoversFromKnowledgeOutage(t *testing.T) {
 		if streaming && spoken.String() != reply {
 			t.Fatalf("spoken=%q reply=%q", spoken.String(), reply)
 		}
+	}
+}
+
+func TestKnowledgeFailureSuppressesSubsequentRetrievalOnlyWithinTurn(t *testing.T) {
+	stub := &unavailableKnowledgeRetriever{}
+	resources := []domain.Resource{{Kind: domain.ResourceKnowledgeBase, Provider: knowledgeProvider, Reference: knowledgeFixtureKey, Enabled: true}}
+	entry, err := newKnowledgeTool(stub, resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search, ok := entry.(*knowledgeSearchTool)
+	if !ok {
+		t.Fatal("expected scoped knowledge tool")
+	}
+	for _, args := range []string{knowledgeFixtureArgs, `{"query":"另一个角色事实"}`} {
+		got, err := search.InvokableRun(t.Context(), args)
+		if err != nil || got != knowledgeUnavailable {
+			t.Fatalf("feedback=%q err=%v", got, err)
+		}
+	}
+	if stub.calls != 1 {
+		t.Fatalf("failed retrieval repeated %d times", stub.calls)
+	}
+	fresh, err := newKnowledgeTool(stub, resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshSearch, ok := fresh.(*knowledgeSearchTool)
+	if !ok {
+		t.Fatal("expected fresh knowledge tool")
+	}
+	if got, err := freshSearch.InvokableRun(t.Context(), knowledgeFixtureArgs); err != nil || got != knowledgeUnavailable || stub.calls != 2 {
+		t.Fatalf("new turn did not attempt retrieval: calls=%d result=%q err=%v", stub.calls, got, err)
+	}
+}
+
+func TestKnowledgeSuccessfulQueriesDoNotTripFailureGuard(t *testing.T) {
+	stub := &knowledgeRetrieverStub{}
+	search := &knowledgeSearchTool{retriever: stub, versions: []string{knowledgeFixtureKey}}
+	const nextArgs = `{"query":"第二个问题"}`
+	for _, args := range []string{knowledgeFixtureArgs, nextArgs} {
+		if got, err := search.InvokableRun(t.Context(), args); err != nil || !strings.Contains(got, knowledgeFixtureFact) {
+			t.Fatalf("successful retrieval=%q err=%v", got, err)
+		}
+	}
+	if stub.query != "第二个问题" || search.failed.Load() {
+		t.Fatal("valid follow-up lookup was suppressed")
 	}
 }

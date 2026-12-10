@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -59,15 +60,16 @@ func newKnowledgeTool(search KnowledgeRetriever, resources []domain.Resource) (t
 	if search == nil || len(keys) > knowledgeMaxDocs {
 		return nil, fmt.Errorf("invalid Redis knowledge configuration")
 	}
-	return knowledgeSearchTool{retriever: search, versions: keys}, nil
+	return &knowledgeSearchTool{retriever: search, versions: keys}, nil
 }
 
 type knowledgeSearchTool struct {
 	retriever KnowledgeRetriever
 	versions  []string
+	failed    atomic.Bool // one tool instance per Agent turn
 }
 
-func (knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
+func (*knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{
 		Name: knowledgeToolName,
 		Desc: "查询当前设备授权的知识库。用户询问角色、故事、产品等专属事实时先查询；只有查询后才能判断资料是否覆盖所问事实。输入包含所问对象和事实的简短问题；普通闲聊或通用常识无需查询。",
@@ -82,7 +84,10 @@ type knowledgeHit struct {
 	Content string `json:"content"`
 }
 
-func (t knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ ...tool.Option) (string, error) {
+func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ ...tool.Option) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	var input struct {
 		Query string `json:"query"`
 	}
@@ -91,6 +96,9 @@ func (t knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ ..
 	}
 	if strings.TrimSpace(input.Query) == "" || len(input.Query) > maxDemoMessageLength {
 		return "", fmt.Errorf("invalid knowledge query")
+	}
+	if t.failed.Load() {
+		return knowledgeUnavailable, nil
 	}
 	beginToolFeedback(ctx, ToolFeedback{WaitingMessage: "我想想。", WaitingDelay: defaultToolWaitingDelay})
 	stage := startExecutionStage(ctx, "rag", "Redis knowledge retrieval", fmt.Sprintf("%d authorized versions", len(t.versions)))
@@ -105,6 +113,7 @@ func (t knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ ..
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
+		t.failed.Store(true)
 		log.Warn().Err(err).Msg("demo agent knowledge retrieval unavailable")
 		return knowledgeUnavailable, nil
 	}
