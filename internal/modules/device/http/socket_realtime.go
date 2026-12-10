@@ -32,10 +32,6 @@ type realtimeInput struct {
 	slots    chan struct{}
 	empty    int
 	playback atomic.Pointer[realtimePlayback]
-	// vadGated counts VAD speech events suppressed by the echo window. It is
-	// reported once per capture so a quiet log still distinguishes "echo never
-	// tripped VAD" from "the gate kept suppressing it".
-	vadGated atomic.Int64
 }
 
 // The reply worker appends synthesized text while the ASR receiver compares
@@ -143,20 +139,6 @@ func playbackEchoTailRunes(text string) string {
 	return string(runes[len(runes)-tailRunes:])
 }
 
-// playbackActive reports whether synthesized audio is playing or the echo
-// tail has not elapsed. VAD speech inside this window is more likely the
-// device speaker being picked up by its own microphone than a real user,
-// so reply interrupts must wait for confirmed non-echo text.
-func (rt *realtimeInput) playbackActive() bool {
-	p := rt.playback.Load()
-	if p == nil {
-		return false
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.until.IsZero() || time.Now().Before(p.until)
-}
-
 // playbackTextOverlap reports the normalized length of recognized speech and
 // the fraction of its runes that also occur in the playback text. Echo
 // misrecognitions keep a high overlap even when the exact substring match
@@ -256,7 +238,7 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			return
 		}
 	}
-	var firstSpeech, final, echo, warmup sync.Once
+	var firstSpeech, echo sync.Once
 	stopWarmup := func() {}
 	defer func() { stopWarmup() }()
 	result, err := s.recognize(ctx, current.input.sendPages, agent.RecognitionSignals{
@@ -266,11 +248,10 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			}
 			runes, overlap := s.realtime.playbackTextOverlap(text)
 			if s.realtime.acceptSpeech(text) {
-				// Confirmed non-echo speech while a reply may still be audible:
-				// a real interjection. Interrupt now that text has ruled out
-				// the speaker echo that tripped VAD.
-				firstSpeech.Do(func() { s.interruptRealtimeReply(current, runes, overlap) })
-				warmup.Do(func() {
+				// Accept is called for ASR partial/final text before Speech.
+				// This heuristic can accept an interjection, not prove acoustic origin.
+				firstSpeech.Do(func() {
+					s.interruptRealtimeReply(current, runes, overlap)
 					if s.warmup != nil {
 						stopWarmup = s.warmup(ctx, s.deviceTypeID)
 					}
@@ -284,22 +265,7 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			})
 			return false
 		},
-		Speech: func() {
-			if ctx.Err() != nil {
-				return
-			}
-			// Speaker echo trips VAD before ASR can reject it as playback
-			// text. Skip the interrupt while the reply is audible or within
-			// the echo tail; the once must stay unconsumed for real speech
-			// after the window. In-playback interjections still take effect
-			// through the recognized-text path instead of aborting audio.
-			if s.realtime.playbackActive() {
-				s.realtime.vadGated.Add(1)
-				return
-			}
-			firstSpeech.Do(func() { s.interruptRealtimeReply(current, 0, 0) })
-		},
-		Final: func() { final.Do(func() { close(current.input.final) }) },
+		Final: current.input.endpoint,
 	})
 	if err != nil && errors.Is(context.Cause(ctx), errRealtimeCaptureElapsed) {
 		err = errRealtimeCaptureElapsed
@@ -330,10 +296,6 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 		return
 	}
 	rt.current = nil
-	if gated := rt.vadGated.Swap(0); gated > 0 {
-		log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
-			Int64("vad_gated", gated).Msg("realtime echo VAD gated during playback")
-	}
 	switch {
 	case errors.Is(err, context.Canceled) || ctx.Err() != nil:
 		return
