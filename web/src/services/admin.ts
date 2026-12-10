@@ -1834,6 +1834,48 @@ export type DeviceInstance = {
   created_at: string;
 };
 
+export type DeviceVisionStatus = {
+  online: boolean;
+  negotiated: boolean;
+  enabled: boolean;
+  revision: number;
+  interval_ms?: number;
+  delivery: 'unconfigured' | 'pending' | 'running' | 'stopped' | 'error' | 'unconfirmed';
+  attempts: number;
+  frame: {
+    accepted: number;
+    fresh: boolean;
+    sequence?: number;
+    received_at?: string;
+    width?: number;
+    height?: number;
+    bytes?: number;
+  };
+};
+
+export async function getDeviceVisionStatus(id: number, signal: AbortSignal): Promise<DeviceVisionStatus> {
+  const response = await fetch('/api/device-instances/' + id + '/vision/status', {
+    credentials: 'include', cache: 'no-store', signal,
+  });
+  if (!response.ok) throw new Error('视觉状态读取失败（HTTP ' + response.status + '）');
+  const payload: Envelope<DeviceVisionStatus> = await response.json();
+  if (payload.code !== 100001 || !payload.data?.frame) throw new Error('无效的视觉状态响应');
+  return payload.data;
+}
+
+export async function getDeviceVisionFrame(id: number, signal: AbortSignal): Promise<Blob | undefined> {
+  const response = await fetch('/api/device-instances/' + id + '/vision/frame', {
+    credentials: 'include', cache: 'no-store', signal,
+  });
+  if (response.status === 404) return undefined;
+  if (!response.ok || response.headers.get('Content-Type') !== 'image/jpeg') {
+    throw new Error('视觉画面读取失败（HTTP ' + response.status + '）');
+  }
+  const blob = await response.blob();
+  if (!blob.size || blob.size > 512 * 1024) throw new Error('无效的视觉画面');
+  return blob;
+}
+
 export type ProvisionedDevice = { device: DeviceInstance; token: string };
 
 export async function listDeviceInstances(): Promise<DeviceInstance[]> {
