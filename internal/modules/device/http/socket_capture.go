@@ -70,12 +70,18 @@ func (c *captureInput) enqueue(packet []byte) {
 }
 
 func (c *captureInput) sendPages(ctx context.Context, send func([]byte) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	mux, err := xiaozhi.NewCapture(0)
 	if err != nil {
 		return err
 	}
 	head, err := mux.Headers()
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := send(head); err != nil {
@@ -86,6 +92,9 @@ func (c *captureInput) sendPages(ctx context.Context, send func([]byte) error) e
 	}
 	end, err := mux.Finish()
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return send(end)
@@ -110,8 +119,20 @@ func (c *captureInput) sendPackets(ctx context.Context, mux *xiaozhi.Capture, se
 			if !ok {
 				return nil
 			}
+			// Cancellation can race a ready packet in the select above.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			select {
+			case <-c.final:
+				return nil
+			default:
+			}
 			page, err := mux.Packet(packet)
 			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 			if err := send(page); err != nil {
