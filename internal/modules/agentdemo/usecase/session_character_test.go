@@ -8,6 +8,7 @@ import (
 
 	"github.com/NSObjects/go-speech/audio"
 	"github.com/NSObjects/go-speech/tts"
+	"github.com/cloudwego/eino/components/model"
 	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 
@@ -19,6 +20,17 @@ const (
 	continuitySecondQuestion = "现在给你讲一段新的故事"
 	continuityFailedQuestion = "这一轮的回复不会交付"
 )
+
+// Session previews enable Eino streaming even for text-only conversations.
+type continuityChatModel struct{ fakeChatModel }
+
+func (m *continuityChatModel) Stream(ctx context.Context, messages []*schema.AgenticMessage, opts ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
+	reply, err := m.Generate(ctx, messages, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return schema.StreamReaderFromArray([]*schema.AgenticMessage{reply}), nil
+}
 
 func continuityConfig() *fakeConfigReader {
 	return &fakeConfigReader{value: domain.PublishedDeviceConfig{
@@ -64,7 +76,7 @@ func runContinuityChat(t *testing.T, registry *ConversationSessions, in ChatInpu
 func TestRepublishedCharacterDoesNotInheritWebConversationHistory(t *testing.T) {
 	registry := NewConversationSessions()
 	cfg := continuityConfig()
-	dialog := &fakeChatModel{}
+	dialog := &continuityChatModel{}
 	chat := NewChatUsecase(cfg, dialog)
 	in := ChatInput{DeviceTypeID: 9, SessionID: uuid.NewString(), Message: continuityFirstQuestion}
 	runContinuityChat(t, registry, in, chat, nil)
@@ -96,7 +108,7 @@ func TestRepublishedCharacterDoesNotInheritWebConversationHistory(t *testing.T) 
 func TestFailedCharacterSwitchDoesNotCommitWebState(t *testing.T) {
 	registry := NewConversationSessions()
 	cfg := continuityConfig()
-	dialog := &fakeChatModel{}
+	dialog := &continuityChatModel{}
 	chat := NewChatUsecase(cfg, dialog)
 	in := ChatInput{DeviceTypeID: 9, SessionID: uuid.NewString(), Message: continuityFirstQuestion}
 	runContinuityChat(t, registry, in, chat, nil)
