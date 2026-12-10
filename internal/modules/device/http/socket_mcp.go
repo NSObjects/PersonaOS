@@ -2,6 +2,7 @@ package devicehttp
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -26,6 +27,12 @@ func (s *deviceCaptureSession) writeMCP(request xiaozhi.MCPRequest) error {
 // device response, and it never starts an Agent turn or a motion.
 func (s *deviceCaptureSession) handleMCP(data []byte) bool {
 	reply, err := xiaozhi.ParseMCPResponse(data, s.sessionID)
+	if errors.Is(err, xiaozhi.ErrInvalidMCPPayload) {
+		// Never correlate a malformed payload with a pending action or publish
+		// capabilities. Its outstanding request expires normally.
+		log.Debug().Int64("device_id", s.deviceID).Msg("discard invalid MCP response payload")
+		return true
+	}
 	if err != nil {
 		return false
 	}
@@ -50,6 +57,13 @@ func (s *deviceCaptureSession) handleMCP(data []byte) bool {
 		}
 	}
 	return true
+}
+
+// expireMCPDiscovery is reader-owned and does not impose a socket deadline.
+func (s *deviceCaptureSession) expireMCPDiscovery(now time.Time) {
+	if s.mcp != nil && s.mcp.Expire(now) {
+		log.Debug().Int64("device_id", s.deviceID).Msg("MCP discovery response expired")
+	}
 }
 
 func isMCPMessage(data []byte) bool {
