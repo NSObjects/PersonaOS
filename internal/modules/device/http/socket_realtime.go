@@ -63,33 +63,31 @@ func (p *realtimePlayback) end() {
 	p.until = time.Now().Add(realtimeEchoTail)
 }
 
-func (rt *realtimeInput) acceptSpeech(text string) bool {
+// acceptSpeech evaluates one playback snapshot. The overlap returned for
+// diagnostics is the same score used by the heuristic, not acoustic evidence.
+func (rt *realtimeInput) acceptSpeech(text string) (accepted bool, runes int, overlap float64) {
+	text = normalizePlaybackText(text)
+	runes = len([]rune(text))
 	p := rt.playback.Load()
 	if p == nil {
-		return true
+		return true, runes, 0
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.until.IsZero() && time.Now().After(p.until) {
-		return true
+		return true, runes, 0
 	}
-	text = normalizePlaybackText(text)
 	if text == "" {
-		return false
+		return false, 0, 0
 	}
 	if strings.Contains(p.text, text) {
-		return false
+		return false, runes, 1
 	}
-	// AEC on the firmware removes most speaker echo but leaks fragments that
-	// ASR misrecognizes with substitutions, insertions or deletions, so the
-	// exact substring match fails. Echo keeps the character order of what
-	// was just played: score the ordered common subsequence against the
-	// recent tail and reject speech that mostly follows it.
-	tail := playbackEchoTailRunes(p.text)
-	if orderedOverlap(text, tail) >= realtimeEchoOrderThreshold {
-		return false
-	}
-	return true
+	// Use a bounded tail for the ordered match. This is submitted TTS text,
+	// not confirmed audible audio; keep the existing heuristic until AEC
+	// and interruption are validated on the actual device.
+	overlap = orderedOverlap(text, playbackEchoTailRunes(p.text))
+	return overlap < realtimeEchoOrderThreshold, runes, overlap
 }
 
 // realtimeEchoOrderThreshold is the ordered-overlap fraction above which
@@ -127,9 +125,8 @@ func orderedOverlap(want, source string) float64 {
 	return float64(prev[len(s)]) / float64(len(w))
 }
 
-// playbackEchoTailRunes returns the most recently spoken part of the playback
-// text. Echo arrives while its source audio is playing or just finished, so
-// only the tail can contain it in order.
+// playbackEchoTailRunes bounds the approximate ordered-match search to the
+// most recently submitted text. Submitted text can be ahead of actual playback.
 func playbackEchoTailRunes(text string) string {
 	runes := []rune(text)
 	const tailRunes = 150
@@ -137,35 +134,6 @@ func playbackEchoTailRunes(text string) string {
 		return text
 	}
 	return string(runes[len(runes)-tailRunes:])
-}
-
-// playbackTextOverlap reports the normalized length of recognized speech and
-// the fraction of its runes that also occur in the playback text. Echo
-// misrecognitions keep a high overlap even when the exact substring match
-// fails, so this diagnostic separates "user paraphrasing playback" from "the
-// microphone heard the speaker".
-func (rt *realtimeInput) playbackTextOverlap(text string) (int, float64) {
-	runes := []rune(normalizePlaybackText(text))
-	p := rt.playback.Load()
-	if p == nil || len(runes) == 0 {
-		return len(runes), 0
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.text == "" {
-		return len(runes), 0
-	}
-	seen := make(map[rune]struct{}, len(p.text))
-	for _, r := range p.text {
-		seen[r] = struct{}{}
-	}
-	matched := 0
-	for _, r := range runes {
-		if _, ok := seen[r]; ok {
-			matched++
-		}
-	}
-	return len(runes), float64(matched) / float64(len(runes))
 }
 
 type realtimeCapture struct {
@@ -246,8 +214,8 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			if ctx.Err() != nil {
 				return false
 			}
-			runes, overlap := s.realtime.playbackTextOverlap(text)
-			if s.realtime.acceptSpeech(text) {
+			accepted, runes, overlap := s.realtime.acceptSpeech(text)
+			if accepted {
 				// Accept is called for ASR partial/final text before Speech.
 				// This heuristic can accept an interjection, not prove acoustic origin.
 				firstSpeech.Do(func() {
@@ -261,7 +229,7 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			echo.Do(func() {
 				log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
 					Int("runes", runes).Float64("playback_overlap", overlap).
-					Msg("realtime playback echo filtered")
+					Msg("realtime recognition rejected by playback text heuristic")
 			})
 			return false
 		},
