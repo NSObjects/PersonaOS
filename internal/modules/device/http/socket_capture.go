@@ -363,23 +363,40 @@ func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, mode xiaozhi.List
 			return
 		}
 	}
-	conversation, err := pinned.BeginVoice(ctx)
+	// Capture and TTS connection warmup do not consume Agent history. Start
+	// them under the transport lease while any canceled reply is cleaning up.
+	if mode != xiaozhi.ModeRealtime && s.warmup != nil {
+		stop := s.warmup(ctx, s.deviceTypeID)
+		defer stop()
+	}
+	stage = "asr"
+	result, err := recognize(ctx)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
 		s.failReply(turn, err)
 		return
 	}
-	warmup := s.warmup
-	if mode == xiaozhi.ModeRealtime {
-		warmup = nil // Already attempted on accepted speech, not silent capture.
+	stage = "reply"
+	err = s.runRecognizedReply(ctx, turn, pinned, result, trace)
+	if err != nil {
+		s.failReply(turn, err)
+	}
+}
+
+// Reserve authoritative history only after recognition. RunSpeech still owns
+// input validation, history commit and terminal delivery; ASR is not rerun.
+func (s *deviceCaptureSession) runRecognizedReply(ctx context.Context, turn *xiaozhi.Turn, pinned *agent.DeviceConversation, result agent.SpeechRecognition, trace *deviceTurnTrace) error {
+	conversation, err := pinned.BeginVoice(ctx)
+	if err != nil {
+		return err
 	}
 	_, err = conversation.RunSpeech(ctx, agent.SpeechTurn{
-		Warmup: warmup,
-		Recognize: func(ctx context.Context) (agent.SpeechRecognition, error) {
-			stage = "asr"
-			return recognize(ctx)
+		Recognize: func(context.Context) (agent.SpeechRecognition, error) {
+			return result, nil
 		},
 		Recognized: func(result agent.SpeechRecognition) error {
-			stage = "reply"
 			return s.sendEvent(turn, deviceEvent{Type: sttMessage, Text: result.Text})
 		},
 		Reply: func(ctx context.Context, in agent.ChatInput) (agent.ChatOutput, error) {
@@ -390,9 +407,7 @@ func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, mode xiaozhi.List
 		},
 		Deliver: func(agent.ChatOutput) error { return s.deliverReply(turn) },
 	})
-	if err != nil {
-		s.failReply(turn, err)
-	}
+	return err
 }
 
 // complete tears down the connection after an authorization failure: the
