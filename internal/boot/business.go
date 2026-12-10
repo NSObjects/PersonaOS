@@ -123,7 +123,8 @@ func newDeviceHandler(i do.Injector) (*devicehttp.Handler, error) {
 		return nil, err
 	}
 	return devicehttp.New(uc, oprec.New(audit)).WithDisconnect(socket.Disconnect).
-		WithTraces(socket.RecentTraces).WithAuthorityLock(socket.LockVisionAuthority), nil
+		WithTraces(socket.RecentTraces).WithAuthorityLock(socket.LockVisionAuthority).
+		WithVisionRead(socket.ReadVision), nil
 }
 
 func newDeviceOTA(i do.Injector) (*devicehttp.OTAHandler, error) {

@@ -61,7 +61,10 @@ func newUploadFixture(t *testing.T) *uploadFixture {
 	)
 	cfg := visionPublishedFixture(2, 1, true)
 	f.snapshot.Store(&cfg)
-	visionRegistryFixture(t, &f.h.connections, 1, 2, uploadTestSession, true)
+	lease := visionRegistryFixture(t, &f.h.connections, 1, 2, uploadTestSession, true)
+	lease.vision.authorize = func(ctx context.Context) error {
+		return f.h.authorize(ctx, f.device, xiaozhi.Credentials{MAC: uploadTestMAC, Token: f.token})
+	}
 	f.h.ApplyVisionConfig(cfg)
 	RegisterSocket(f.e.Group("/api"), f.h)
 	return f
