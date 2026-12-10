@@ -343,6 +343,17 @@ func TestDevicePlaybackClockDoesNotAccumulateWriteDelay(t *testing.T) {
 	}
 }
 
+func TestDevicePlaybackDoesNotWaitForSecondPrime(t *testing.T) {
+	packets := make(chan []byte, 1)
+	packets <- []byte{1}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	prime, err := primeDevicePlayback(ctx, packets)
+	if err != nil || len(prime) != 1 || !bytes.Equal(prime[0], []byte{1}) {
+		t.Fatalf("single available packet: prime=%v err=%v", prime, err)
+	}
+}
+
 func TestDevicePlaybackPrimesBoundedPackets(t *testing.T) {
 	packets := make(chan []byte, playbackPrime+1)
 	for i := range playbackPrime + 1 {
