@@ -19,8 +19,10 @@ func conversationCommand(state, requestID, conversationID string) SessionControl
 	}
 }
 
-func assertConversationChange(t *testing.T, s *ConversationState, msg SessionControl, nextID func() string,
-	wantState, wantID string, wantChange ConversationChange) {
+func assertConversationChange(
+	t *testing.T, s *ConversationState, msg SessionControl, nextID func() string,
+	wantState, wantID string, wantChange ConversationChange,
+) {
 	t.Helper()
 	ack, change, err := s.Apply(msg, nextID)
 	if err != nil || change != wantChange || ack.State != wantState ||
