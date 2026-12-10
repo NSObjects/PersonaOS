@@ -223,15 +223,31 @@ func (t *ConversationTurn) run(ctx context.Context, run func(context.Context, Ch
 			outerReply(preview)
 		}
 	})
+	// Reserve memory under the runtime's existing lease, but gate actual
+	// persistence on the same completion decision as conversation history.
+	in := t.input
+	var delivery *memoryTurnDelivery
+	if in.Remember {
+		delivery = &memoryTurnDelivery{done: make(chan struct{})}
+		in.memoryDelivery = delivery
+		defer close(delivery.done)
+	}
 	var out ChatOutput
 	err := ctx.Err()
 	if err == nil {
-		out, err = run(ctx, t.input)
+		out, err = run(ctx, in)
 	}
 	if err == nil {
 		err = ctx.Err()
 	}
-	return out, t.finishWithDelivery(ctx, out, err, deliver)
+	err = t.finishWithDelivery(ctx, out, err, deliver)
+	if delivery != nil {
+		delivery.committed = err == nil
+		if err != nil {
+			out.MemoryQueued = false
+		}
+	}
+	return out, err
 }
 
 func (t *ConversationTurn) preview(text string) bool {
