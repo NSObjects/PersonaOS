@@ -205,11 +205,82 @@ func assertTestPacket(t *testing.T, conn *websocket.Conn) {
 	}
 }
 
-func TestDevicePlaybackLeadAllowsStateTransition(t *testing.T) {
-	want := 3 * playbackFrame
-	if playbackLead < want {
-		t.Fatalf("playback lead = %s, want at least %s for tts start transition", playbackLead, want)
+func TestDeviceStartsSpeechBeforeFirstAudio(t *testing.T) {
+	release := make(chan struct{})
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		if err := agent.NotifySpeechStart(ctx); err != nil {
+			return agent.ChatOutput{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return agent.ChatOutput{}, ctx.Err()
+		case <-release:
+			return testReply(ctx, in, emit)
+		}
+	})
+	sid := readFirmwareHello(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	// The provider cannot emit audio until the client has seen Start.
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	close(release)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+}
+
+func TestDeviceSendsFirstPacketWithoutWaitingForSecond(t *testing.T) {
+	release := make(chan struct{})
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		format := audio.Format{Encoding: audio.EncodingPCM16LE, SampleRate: xiaozhi.PlaybackRate, Channels: 1}
+		frame := make([]byte, fixtureFrameBytes)
+		if err := emit(audio.Chunk{Format: format, Data: frame}); err != nil {
+			return agent.ChatOutput{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return agent.ChatOutput{}, ctx.Err()
+		case <-release:
+			return testReply(ctx, in, emit)
+		}
+	})
+	sid := readFirmwareHello(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	close(release)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+}
+
+func TestDeviceAbortAfterEarlyStartBeforeAudio(t *testing.T) {
+	var attempts atomic.Int32
+	conn := deviceTestConn(t, simulateRecognition, func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
+		if attempts.Add(1) != 1 {
+			return testReply(ctx, in, emit)
+		}
+		if err := agent.NotifySpeechStart(ctx); err != nil {
+			return agent.ChatOutput{}, err
+		}
+		<-ctx.Done()
+		return agent.ChatOutput{}, ctx.Err()
+	})
+	sid := readFirmwareHello(t, conn)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	if err := conn.WriteJSON(map[string]string{"session_id": sid, "type": "abort"}); err != nil {
+		t.Fatal(err)
 	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
 }
 
 func TestDevicePlaybackTargetLeadFitsFirmwareBuffer(t *testing.T) {
