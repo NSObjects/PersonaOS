@@ -72,26 +72,41 @@ func ParseSessionControl(data []byte, sessionID string) (SessionControl, error) 
 func validSessionControl(msg SessionControl) bool {
 	switch msg.Type {
 	case SessionHeartbeat:
-		return msg.State == "" && msg.Seq > 0 && msg.RequestID == "" &&
-			msg.ConversationID == "" && msg.Revision == 0 && msg.Status == "" && msg.Reason == ""
+		return validHeartbeatControl(msg)
 	case SessionConversation:
-		if !validSessionIdentifier(msg.RequestID) || msg.Seq != 0 || msg.Revision != 0 ||
-			msg.Status != "" || msg.Reason != "" {
-			return false
-		}
-		switch msg.State {
-		case SessionStart:
-			return msg.ConversationID == ""
-		case SessionEnd:
-			return validSessionIdentifier(msg.ConversationID)
-		}
+		return validConversationControl(msg)
 	case SessionVision:
-		return msg.State == SessionAck && msg.Revision > 0 && msg.Seq == 0 &&
-			msg.RequestID == "" && msg.ConversationID == "" &&
-			len(msg.Reason) <= VisionReasonLimit &&
-			(msg.Status == VisionRunning || msg.Status == VisionStopped || msg.Status == VisionError)
+		return validVisionAck(msg)
+	default:
+		return false
 	}
-	return false
+}
+
+func validHeartbeatControl(msg SessionControl) bool {
+	return msg.State == "" && msg.Seq > 0 && msg.RequestID == "" &&
+		msg.ConversationID == "" && msg.Revision == 0 && msg.Status == "" && msg.Reason == ""
+}
+
+func validConversationControl(msg SessionControl) bool {
+	if !validSessionIdentifier(msg.RequestID) || msg.Seq != 0 || msg.Revision != 0 ||
+		msg.Status != "" || msg.Reason != "" {
+		return false
+	}
+	switch msg.State {
+	case SessionStart:
+		return msg.ConversationID == ""
+	case SessionEnd:
+		return validSessionIdentifier(msg.ConversationID)
+	default:
+		return false
+	}
+}
+
+func validVisionAck(msg SessionControl) bool {
+	return msg.State == SessionAck && msg.Revision > 0 && msg.Seq == 0 &&
+		msg.RequestID == "" && msg.ConversationID == "" &&
+		len(msg.Reason) <= VisionReasonLimit &&
+		(msg.Status == VisionRunning || msg.Status == VisionStopped || msg.Status == VisionError)
 }
 
 func validSessionIdentifier(value string) bool {
@@ -99,8 +114,10 @@ func validSessionIdentifier(value string) bool {
 		return false
 	}
 	for _, c := range value {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' ||
-			c >= '0' && c <= '9' || c == '-' || c == '_') {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_':
+			continue
+		default:
 			return false
 		}
 	}
