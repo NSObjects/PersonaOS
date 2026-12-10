@@ -101,3 +101,32 @@ func initializeMCPTestDevice(t *testing.T, conn *websocket.Conn, sid string) {
 	readMCPTestRequest(t, conn, sid, "notifications/initialized", 0)
 	readMCPTestRequest(t, conn, sid, "tools/list", 2)
 }
+
+func TestMalformedMCPPayloadDoesNotDisconnectVoice(t *testing.T) {
+	conn := captureTestConn(t, simulateRecognition)
+	sid := readFirmwareHelloWithMCP(t, conn)
+	readMCPTestRequest(t, conn, sid, "initialize", 1)
+	// A malformed response cannot advance negotiation.
+	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":1,"result":null}`)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	// The valid matching response still completes the outstanding request.
+	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}}}}`)
+	readMCPTestRequest(t, conn, sid, "notifications/initialized", 0)
+	readMCPTestRequest(t, conn, sid, "tools/list", 2)
+	writeMCPTestResponse(t, conn, sid, `{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}`)
+	sendTestUtterance(t, conn, sid)
+	assertReplyEvent(t, conn, sid, sttMessage, "")
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+}
+
+func TestCrossSessionMCPResponseStillClosesConnection(t *testing.T) {
+	conn := captureTestConn(t, simulateRecognition)
+	sid := readFirmwareHelloWithMCP(t, conn)
+	readMCPTestRequest(t, conn, sid, "initialize", 1)
+	writeMCPTestResponse(t, conn, sid+"-other", `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.ClosePolicyViolation) {
+		t.Fatalf("cross-session response: got %v, want policy violation", err)
+	}
+}

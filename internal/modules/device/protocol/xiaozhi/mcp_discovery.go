@@ -47,12 +47,15 @@ func (d *MCPDiscovery) Advance(reply MCPResponse, now time.Time) ([]MCPRequest, 
 	if d.pending == 0 {
 		return nil, nil
 	}
-	if !now.Before(d.deadline) {
-		return nil, d.fail()
+	if d.Expire(now) {
+		return nil, ErrMCPDiscovery
 	}
 	if reply.ID != d.pending {
 		return nil, nil
 	}
+	// Each correlated response gets its own budget for the next request.
+	// Unrelated and duplicate responses never extend the deadline.
+	d.deadline = now.Add(mcpDiscoveryTimeout)
 	if d.pending == 1 {
 		return d.initialized(reply)
 	}
@@ -112,11 +115,25 @@ func (d *MCPDiscovery) page(reply MCPResponse) ([]MCPRequest, error) {
 	return []MCPRequest{request}, nil
 }
 
+// Expire abandons an unanswered request without affecting the voice socket.
+// The reader may call it at ordinary message boundaries; no worker is needed.
+func (d *MCPDiscovery) Expire(now time.Time) bool {
+	if d.pending == 0 || now.Before(d.deadline) {
+		return false
+	}
+	d.discard()
+	return true
+}
+
 func (d *MCPDiscovery) fail() error {
+	d.discard()
+	return ErrMCPDiscovery
+}
+
+func (d *MCPDiscovery) discard() {
 	d.pending = 0
 	d.tools = nil
 	d.ready = false
-	return ErrMCPDiscovery
 }
 
 // Tools returns a detached complete snapshot, never a partial directory.
