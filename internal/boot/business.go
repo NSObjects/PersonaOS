@@ -146,7 +146,12 @@ func newDeviceOTA(i do.Injector) (*devicehttp.OTAHandler, error) {
 		_, err := active.Get(ctx, id)
 		return err
 	}, ota.DefaultDeviceTypeID, ota.CredentialKey)
-	return devicehttp.NewOTA(pairing, ota.WebSocketURL, ota.PairingCode, ota.AllowLocalWithoutCode), nil
+	socket, err := do.Invoke[*devicehttp.SocketHandler](i)
+	if err != nil {
+		return nil, err
+	}
+	return devicehttp.NewOTA(pairing, ota.WebSocketURL, ota.PairingCode, ota.AllowLocalWithoutCode).
+		WithDeviceSessionV2(socket.DeviceSessionV2Ready()), nil
 }
 
 func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {

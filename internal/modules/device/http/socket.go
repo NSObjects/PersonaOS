@@ -56,6 +56,12 @@ func (h *SocketHandler) WithTTSWarmup(warmup func(context.Context, int64) func()
 	return h
 }
 
+// DeviceSessionV2Ready reports whether both speech runtimes are wired.
+// Runtime wiring is immutable after route registration.
+func (h *SocketHandler) DeviceSessionV2Ready() bool {
+	return h != nil && h.recognize != nil && h.reply != nil
+}
+
 // RecentTraces returns recent completed diagnostics for the specified device.
 func (h *SocketHandler) RecentTraces(id int64) []DeviceTrace {
 	return h.traces.list(id)
@@ -128,7 +134,7 @@ func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instanc
 }
 
 func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials, lease *connectionLease) {
-	sessionID, features := negotiate(conn)
+	sessionID, features := negotiate(conn, h.DeviceSessionV2Ready())
 	if sessionID == "" {
 		return
 	}
@@ -139,10 +145,15 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	session := deviceCaptureSession{
 		conn: conn, sessionID: sessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
 		recognize: h.recognize, reply: h.reply, warmup: h.warmup, traces: &h.traces,
-		conversation: agent.NewDeviceConversation(sessionID, device.DeviceTypeID),
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)
 		},
+	}
+	if features.Features != nil && features.Features.DeviceSessionV2 {
+		session.heartbeat = newSessionHeartbeat(time.Now())
+		session.conversationState = xiaozhi.NewConversationState(sessionID)
+	} else {
+		session.conversation = agent.NewDeviceConversation(sessionID, device.DeviceTypeID)
 	}
 	session.expressions = features.Expressions
 	session.mcpEnabled = features.Features != nil && features.Features.MCP
@@ -173,7 +184,7 @@ func closeSocket(conn *websocket.Conn) {
 	}
 }
 
-func negotiate(conn *websocket.Conn) (string, xiaozhi.Hello) {
+func negotiate(conn *websocket.Conn, sessionV2Ready bool) (string, xiaozhi.Hello) {
 	conn.SetReadLimit(xiaozhi.MaxHelloBytes)
 	if err := conn.SetReadDeadline(time.Now().Add(handshakeTimeout)); err != nil {
 		return "", xiaozhi.Hello{}
@@ -191,11 +202,18 @@ func negotiate(conn *websocket.Conn) (string, xiaozhi.Hello) {
 	if err != nil {
 		return "", xiaozhi.Hello{}
 	}
+	reply.Features = xiaozhi.NegotiateSessionFeatures(hello.Features, sessionV2Ready)
 	if err := conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
 		return "", xiaozhi.Hello{}
 	}
 	if err := conn.WriteJSON(reply); err != nil {
 		return "", xiaozhi.Hello{}
+	}
+	// Preserve advertised legacy MCP/expressions, but expose only the
+	// negotiated session features to the runtime.
+	if hello.Features != nil {
+		hello.Features.DeviceSessionV2 = reply.Features != nil && reply.Features.DeviceSessionV2
+		hello.Features.VisionJPEG = false
 	}
 	return reply.SessionID, hello
 }
