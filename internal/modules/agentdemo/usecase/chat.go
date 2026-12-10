@@ -226,6 +226,9 @@ func toolSelectionOptions(enabled bool) []adk.AgentRunOption {
 }
 
 func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.AgenticMessage], messages []*schema.AgenticMessage, emit func(string) error, controlled *controlReplyOutput, toolCallingAllowed bool) (string, error) {
+	// Cancel the agent as soon as any consumer (including TTS) fails.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if controlled != nil {
 		controlled.deferDevice = toolCallingAllowed
 	}
@@ -233,15 +236,18 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 	observer := observerFrom(ctx)
 	var handler *executionCallbacks
 	if observer != nil {
-		handler = &executionCallbacks{observer: observer}
+		handler = &executionCallbacks{observer: observer, runCtx: ctx}
 		opts = append(opts, adk.WithCallbacks(handler))
 	}
 	events := runner.Run(ctx, messages, opts...)
 	var reply strings.Builder
 	var correctingArguments bool
 	for {
-		event, ok := events.Next()
+		event, ok := events.NextWithContext(ctx)
 		if !ok {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			break
 		}
 		if event.Err != nil {
@@ -277,7 +283,7 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 	if handler != nil {
 		handler.streams.Wait()
 	}
-	return reply.String(), nil
+	return reply.String(), ctx.Err()
 }
 
 // Tool result events are user-role AgenticMessages, not spoken assistant text.
@@ -361,7 +367,7 @@ func readAgentStreamStatus(ctx context.Context, output *adk.TypedMessageVariant[
 		if err := ctx.Err(); err != nil {
 			return "", toolCalling, err
 		}
-		msg, err := stream.Recv()
+		msg, err := stream.RecvWithContext(ctx)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return "", toolCalling, ctxErr
 		}

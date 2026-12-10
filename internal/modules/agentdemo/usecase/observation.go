@@ -174,6 +174,7 @@ type componentEventKey struct{}
 
 type executionCallbacks struct {
 	observer *executionObserver
+	runCtx   context.Context
 	streams  sync.WaitGroup
 }
 
@@ -232,6 +233,12 @@ func (h *executionCallbacks) OnStartWithStreamInput(ctx context.Context, _ *call
 }
 
 func (h *executionCallbacks) OnEndWithStreamOutput(ctx context.Context, _ *callbacks.RunInfo, output *schema.StreamReader[callbacks.CallbackOutput]) context.Context {
+	// The framework may cancel internal derived contexts on successful graph
+	// completion. Read using the outer consumer lifetime, not those contexts.
+	waitCtx := h.runCtx
+	if waitCtx == nil {
+		waitCtx = ctx
+	}
 	// Eino provides a separate reader. Consume it asynchronously so the
 	// original stream continues to feed the agent and speech synthesis.
 	h.streams.Go(func() {
@@ -241,7 +248,10 @@ func (h *executionCallbacks) OnEndWithStreamOutput(ctx context.Context, _ *callb
 		var finishReason string
 		first := false
 		for {
-			value, err := output.Recv()
+			value, err := output.RecvWithContext(waitCtx)
+			if ctxErr := waitCtx.Err(); ctxErr != nil {
+				err = ctxErr
+			}
 			if err != nil {
 				if errors.Is(err, io.EOF) {
 					err = nil
