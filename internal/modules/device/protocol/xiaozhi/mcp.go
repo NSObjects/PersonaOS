@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 )
 
@@ -19,6 +20,10 @@ const (
 
 // ErrInvalidMCP identifies invalid or mismatched native MCP messages.
 var ErrInvalidMCP = errors.New("invalid xiaozhi MCP message")
+
+// ErrInvalidMCPPayload identifies an invalid RPC inside a bounded, matching
+// session envelope. The transport may discard it without closing voice.
+var ErrInvalidMCPPayload = fmt.Errorf("%w: invalid response payload", ErrInvalidMCP)
 
 var mcpToolNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
 
@@ -115,27 +120,31 @@ type MCPResponse struct {
 // malformed envelopes. It does not accept or correlate any device action.
 func ParseMCPResponse(data []byte, sessionID string) (MCPResponse, error) {
 	var envelope struct {
-		SessionID string `json:"session_id"`
-		Type      string `json:"type"`
-		Payload   struct {
-			MCPResponse
-			Version string          `json:"jsonrpc"`
-			Method  json.RawMessage `json:"method"`
-		} `json:"payload"`
+		SessionID string          `json:"session_id"`
+		Type      string          `json:"type"`
+		Payload   json.RawMessage `json:"payload"`
 	}
 	if sessionID == "" || len(data) == 0 || len(data) > MaxMCPBytes ||
 		json.Unmarshal(data, &envelope) != nil || envelope.SessionID != sessionID ||
-		envelope.Type != mcpMessageType || envelope.Payload.Version != mcpJSONRPC ||
-		len(envelope.Payload.Method) != 0 || envelope.Payload.ID == 0 {
+		envelope.Type != mcpMessageType {
 		return MCPResponse{}, ErrInvalidMCP
 	}
-	reply := envelope.Payload.MCPResponse
+	var payload struct {
+		MCPResponse
+		Version string          `json:"jsonrpc"`
+		Method  json.RawMessage `json:"method"`
+	}
+	if json.Unmarshal(envelope.Payload, &payload) != nil || payload.Version != mcpJSONRPC ||
+		len(payload.Method) != 0 || payload.ID == 0 {
+		return MCPResponse{}, ErrInvalidMCPPayload
+	}
+	reply := payload.MCPResponse
 	if reply.Error != nil {
 		if len(reply.Result) != 0 || reply.Error.Code == nil || reply.Error.Message == "" {
-			return MCPResponse{}, ErrInvalidMCP
+			return MCPResponse{}, ErrInvalidMCPPayload
 		}
 	} else if !mcpObject(reply.Result) {
-		return MCPResponse{}, ErrInvalidMCP
+		return MCPResponse{}, ErrInvalidMCPPayload
 	}
 	return reply, nil
 }
