@@ -31,7 +31,8 @@ func NewOTA(pairing *usecase.Pairing, websocketURL, code string, allowLocalWitho
 }
 
 // WithDeviceSessionV2 adds the optional integer hint understood by the
-// firmware's existing websocket settings parser. Hello remains authoritative.
+// firmware's existing websocket settings parser. Keep the wire key within
+// the ESP32 NVS 15-byte key limit. Hello remains authoritative.
 func (h *OTAHandler) WithDeviceSessionV2(ready bool) *OTAHandler {
 	h.deviceSessionV2 = 0
 	if ready {
@@ -49,7 +50,7 @@ type otaWebSocket struct {
 	URL             string `json:"url"`
 	Version         int    `json:"version"`
 	Token           string `json:"token"`
-	DeviceSessionV2 int    `json:"device_session_v2"`
+	DeviceSessionV2 int    `json:"session_v2"`
 }
 
 func (h *OTAHandler) configure(c *echo.Context) error {

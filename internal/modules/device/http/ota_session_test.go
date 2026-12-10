@@ -2,6 +2,7 @@ package devicehttp
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/labstack/echo/v5"
@@ -31,5 +32,25 @@ func TestOTADeviceSessionHint(t *testing.T) {
 				t.Fatalf("OTA session hint = %d, want %d", got.DeviceSessionV2, tc.want)
 			}
 		})
+	}
+}
+
+// OTA websocket fields are stored verbatim as NVS keys by existing firmware.
+func TestOTAWebSocketKeysFitNVS(t *testing.T) {
+	data, err := json.Marshal(otaWebSocket{DeviceSessionV2: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for key := range fields {
+		if len(key) > 15 {
+			t.Fatalf("OTA key %q exceeds ESP32 NVS limit", key)
+		}
+	}
+	if string(fields["session_v2"]) != "1" {
+		t.Fatal("missing short integer session hint")
 	}
 }
