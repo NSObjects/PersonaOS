@@ -15,6 +15,7 @@ var ErrConversationRequestLimit = errors.New("device conversation request limit 
 // before writing an acknowledgement. Replays never perform another operation.
 type ConversationChange uint8
 
+// Conversation lifecycle transitions; unchanged includes idempotent replays.
 const (
 	ConversationUnchanged ConversationChange = iota
 	ConversationOpened
