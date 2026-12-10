@@ -59,7 +59,7 @@ func TestRegistryDisconnectCancelsWithoutReleasingLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !registry.publish(1, lease, "first") {
+	if !registry.publish(1, lease, "first", 2, nil) {
 		t.Fatal("publish failed")
 	}
 	registry.disconnect(1)
@@ -88,11 +88,11 @@ func TestRegistryGenerationFence(t *testing.T) {
 	if _, ok := registry.onlineSession(1); ok {
 		t.Fatal("unnegotiated session visible")
 	}
-	if !registry.publish(1, old, "old") || registry.publish(1, old, "replacement") {
+	if !registry.publish(1, old, "old", 2, nil) || registry.publish(1, old, "replacement", 2, nil) {
 		t.Fatal("session publication must be single assignment")
 	}
 	registry.retire(1, old)
-	if _, ok := registry.onlineSession(1); ok || registry.publish(1, old, "resurrected") {
+	if _, ok := registry.onlineSession(1); ok || registry.publish(1, old, "resurrected", 2, nil) {
 		t.Fatal("retired session visible or resurrected")
 	}
 	registry.release(1, old)
@@ -100,12 +100,12 @@ func TestRegistryGenerationFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !registry.publish(1, current, "new") {
+	if !registry.publish(1, current, "new", 2, nil) {
 		t.Fatal("publish new session failed")
 	}
 	registry.retire(1, old)
 	registry.release(1, old)
-	if registry.publish(1, old, "stale") {
+	if registry.publish(1, old, "stale", 2, nil) {
 		t.Fatal("stale lease published")
 	}
 	if got, ok := registry.onlineSession(1); !ok || got != "new" {
@@ -122,7 +122,7 @@ func TestRegistryCanceledBeforePublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry.disconnect(1)
-	if registry.publish(1, lease, "late") {
+	if registry.publish(1, lease, "late", 2, nil) {
 		t.Fatal("revocation during handshake allowed publication")
 	}
 	if _, ok := registry.onlineSession(1); ok {

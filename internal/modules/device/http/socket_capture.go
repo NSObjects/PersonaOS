@@ -12,6 +12,7 @@ import (
 
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 )
 
 const (
@@ -148,6 +149,8 @@ type deviceCaptureSession struct {
 	realtime        realtimeInput
 	// Non-nil only for a negotiated V2 session; owned by the socket reader.
 	heartbeat *sessionHeartbeat
+	// Immutable after session setup; delivery status is independently locked.
+	visionSync *vision.ConfigSync
 	// V2 conversation lifecycle is reader-owned. Realtime workers use the
 	// captured parent context and pin the Agent conversation at turn admission.
 	conversationState  *xiaozhi.ConversationState

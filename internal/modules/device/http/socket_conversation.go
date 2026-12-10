@@ -24,6 +24,13 @@ func (s *deviceCaptureSession) handleSessionControl(ctx context.Context, msg xia
 		return s.handleHeartbeat(msg)
 	case xiaozhi.SessionConversation:
 		return s.handleConversation(ctx, msg)
+	case xiaozhi.SessionVision:
+		if s.visionSync == nil {
+			return false
+		}
+		// An out-of-order ACK is not a voice transport error.
+		s.visionSync.Ack(msg)
+		return true
 	default:
 		return false
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
+	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
@@ -26,6 +27,8 @@ const (
 type SocketHandler struct {
 	authenticate func(context.Context, string, string) (domain.Instance, error)
 	checkConfig  func(context.Context, int64) error
+	visionConfig func(context.Context, int64) (catalog.PublishedDeviceConfig, error)
+	visionURL    string
 	recognize    deviceRecognizer
 	reply        deviceReply
 	warmup       func(context.Context, int64) func()
@@ -54,6 +57,20 @@ func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
 func (h *SocketHandler) WithTTSWarmup(warmup func(context.Context, int64) func()) *SocketHandler {
 	h.warmup = warmup
 	return h
+}
+
+// WithVisionConfig wires the authoritative published snapshot reader.
+// It does not enable vision negotiation; the upload path must be ready first.
+func (h *SocketHandler) WithVisionConfig(load func(context.Context, int64) (catalog.PublishedDeviceConfig, error), websocketURL string) *SocketHandler {
+	h.visionConfig = load
+	h.visionURL = websocketURL
+	return h
+}
+
+// ApplyVisionConfig invalidates previous image revisions on local online
+// leases after a successful configuration commit. No network writes occur.
+func (h *SocketHandler) ApplyVisionConfig(snapshot catalog.PublishedDeviceConfig) {
+	h.connections.applyVisionConfig(snapshot)
 }
 
 // DeviceSessionV2Ready reports whether both speech runtimes are wired.
@@ -160,11 +177,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	if session.mcpEnabled {
 		conn.SetReadLimit(xiaozhi.MaxMCPBytes)
 	}
-	if !h.connections.publish(device.ID, lease, sessionID) {
-		return
-	}
-	session.onDisconnect = func() { h.connections.retire(device.ID, lease) }
-	session.run(ctx)
+	h.runDeviceSession(ctx, &session, device, features, lease)
 }
 
 func (h *SocketHandler) authorize(ctx context.Context, device domain.Instance, credentials xiaozhi.Credentials) error {
