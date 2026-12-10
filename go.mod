@@ -123,4 +123,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/cloudwego/eino => github.com/NSObjects/eino v0.0.0-20261210053633-67f0eb0a3502
+replace github.com/cloudwego/eino => github.com/NSObjects/eino v0.0.0-20261210064107-8da5b778d6a8

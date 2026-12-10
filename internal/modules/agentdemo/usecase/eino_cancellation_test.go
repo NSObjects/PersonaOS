@@ -110,3 +110,73 @@ func assertEinoCancellation(t *testing.T, done <-chan error, want error) {
 		t.Fatal("consumer waited for producer EOF after cancellation")
 	}
 }
+
+// A producer that ignores ctx and waits on its stream writer exercises actual
+// reader ownership, not merely the consumer's ability to return early.
+type stalledReplyStreamAgent struct {
+	released chan bool
+}
+
+func (*stalledReplyStreamAgent) Name(context.Context) string { return "stalled-reply" }
+
+func (*stalledReplyStreamAgent) Description(context.Context) string { return "stalled reply stream" }
+
+func (a *stalledReplyStreamAgent) Run(context.Context, *adk.TypedAgentInput[*schema.AgenticMessage], ...adk.AgentRunOption) *adk.AsyncIterator[*adk.TypedAgentEvent[*schema.AgenticMessage]] {
+	iter, gen := adk.NewAsyncIteratorPair[*adk.TypedAgentEvent[*schema.AgenticMessage]]()
+	reader, writer := schema.Pipe[*schema.AgenticMessage](0)
+	gen.Send(&adk.TypedAgentEvent[*schema.AgenticMessage]{
+		Output: &adk.TypedAgentOutput[*schema.AgenticMessage]{
+			MessageOutput: &adk.TypedMessageVariant[*schema.AgenticMessage]{
+				AgenticRole: schema.AgenticRoleTypeAssistant, IsStreaming: true, MessageStream: reader,
+			},
+		},
+	})
+	go func() {
+		defer gen.Close()
+		defer writer.Close()
+		writer.Send(assistantAgenticMessage(streamTestFirstReply), nil)
+		a.released <- writer.Send(assistantAgenticMessage(streamTestFullReply), nil)
+	}()
+	return iter
+}
+
+func TestCollectAgentReplyReleasesProducerOnEmitError(t *testing.T) {
+	agent := &stalledReplyStreamAgent{released: make(chan bool, 1)}
+	runner := adk.NewTypedRunner(adk.TypedRunnerConfig[*schema.AgenticMessage]{Agent: agent, EnableStreaming: true})
+	want := errors.New("consumer failed")
+	done := make(chan error, 1)
+	go func() {
+		_, err := collectAgentReply(t.Context(), runner, []*schema.AgenticMessage{schema.UserAgenticMessage(streamTestMessage)}, func(string) error {
+			return want
+		}, nil, false)
+		done <- err
+	}()
+	assertEinoCancellation(t, done, want)
+	select {
+	case closed := <-agent.released:
+		if !closed {
+			t.Fatal("producer accepted another chunk after the consumer failed")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("producer remains blocked by an abandoned stream reader")
+	}
+}
+
+func TestReadArgumentCorrectionCancelsWithoutProducerEOF(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	reader, writer := schema.Pipe[*schema.AgenticMessage](1)
+	defer writer.Close()
+	out := &adk.TypedMessageVariant[*schema.AgenticMessage]{
+		AgenticRole: schema.AgenticRoleTypeUser, IsStreaming: true, MessageStream: reader,
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := readArgumentCorrection(ctx, out)
+		done <- err
+	}()
+	assertEinoCancellation(t, done, context.DeadlineExceeded)
+	if !writer.Send(schema.UserAgenticMessage(streamTestMessage), nil) {
+		t.Fatal("tool result reader remained open")
+	}
+}

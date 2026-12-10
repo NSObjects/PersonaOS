@@ -239,7 +239,22 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 		handler = &executionCallbacks{observer: observer, runCtx: ctx}
 		opts = append(opts, adk.WithCallbacks(handler))
 	}
-	events := runner.Run(ctx, messages, opts...)
+	events, stop := runner.RunWithConsumerCancellation(ctx, messages, opts...)
+	defer func() {
+		cancel()
+		stop()
+	}()
+	reply, err := readAgentEvents(ctx, events, emit, controlled)
+	if err != nil {
+		return "", err
+	}
+	if handler != nil {
+		handler.streams.Wait()
+	}
+	return reply, ctx.Err()
+}
+
+func readAgentEvents(ctx context.Context, events *adk.AsyncIterator[*adk.TypedAgentEvent[*schema.AgenticMessage]], emit func(string) error, controlled *controlReplyOutput) (string, error) {
 	var reply strings.Builder
 	var correctingArguments bool
 	for {
@@ -251,14 +266,19 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 			break
 		}
 		if event.Err != nil {
+			closeReceivedAgentStream(event)
 			return "", fmt.Errorf("eino demo agent: %w", event.Err)
+		}
+		if err := ctx.Err(); err != nil {
+			closeReceivedAgentStream(event)
+			return "", err
 		}
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue
 		}
 		output := event.Output.MessageOutput
 		if output.AgenticRole == schema.AgenticRoleTypeUser {
-			correction, err := readArgumentCorrection(output)
+			correction, err := readArgumentCorrection(ctx, output)
 			if err != nil {
 				return "", err
 			}
@@ -280,18 +300,29 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 			reply.WriteString(part)
 		}
 	}
-	if handler != nil {
-		handler.streams.Wait()
+	return reply.String(), nil
+}
+
+// closeReceivedAgentStream releases an event already transferred to the caller.
+// The Runner stop function owns only events that have not been received.
+func closeReceivedAgentStream(event *adk.TypedAgentEvent[*schema.AgenticMessage]) {
+	if event.Output != nil && event.Output.MessageOutput != nil {
+		output := event.Output.MessageOutput
+		if output.IsStreaming && output.MessageStream != nil {
+			output.MessageStream.Close()
+		}
 	}
-	return reply.String(), ctx.Err()
 }
 
 // Tool result events are user-role AgenticMessages, not spoken assistant text.
 // Only our explicit schema rejection activates buffering of the next model event.
-func readArgumentCorrection(output *adk.TypedMessageVariant[*schema.AgenticMessage]) (bool, error) {
-	msg, err := output.GetMessage()
+func readArgumentCorrection(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage]) (bool, error) {
+	msg, err := output.GetMessageWithContext(ctx)
 	if err != nil {
 		return false, fmt.Errorf("read eino tool result: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	if msg == nil {
 		return false, nil

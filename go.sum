@@ -10,8 +10,8 @@ github.com/Azure/azure-sdk-for-go/sdk/internal v1.10.0/go.mod h1:iZDifYGJTIgIIkY
 github.com/AzureAD/microsoft-authentication-library-for-go v1.2.2 h1:XHOnouVk1mxXfQidrMEnLlPk9UMeRtyBTnEFtxkV0kU=
 github.com/AzureAD/microsoft-authentication-library-for-go v1.2.2/go.mod h1:wP83P5OoQ5p6ip3ScPr0BAq0BvuPAvacpEuSzyouqAI=
 github.com/BurntSushi/toml v0.3.1/go.mod h1:xHWCNGjB5oqiDr8zfno3MHue2Ht5sIBksp03qcyfWMU=
-github.com/NSObjects/eino v0.0.0-20261210053633-67f0eb0a3502 h1:/9fDBEJS0s7kNC+Rmah1UL4MOihFaLY+k9qtw5RYAN8=
-github.com/NSObjects/eino v0.0.0-20261210053633-67f0eb0a3502/go.mod h1:OBD1mrkfkt/pJa4rkg1P0VnaMeOVl7l8IAdEqY//3IQ=
+github.com/NSObjects/eino v0.0.0-20261210064107-8da5b778d6a8 h1:5xH6gRvYPEOZArdZJPVSFWO1Kgs34op89cmbMsqwDc4=
+github.com/NSObjects/eino v0.0.0-20261210064107-8da5b778d6a8/go.mod h1:OBD1mrkfkt/pJa4rkg1P0VnaMeOVl7l8IAdEqY//3IQ=
 github.com/NSObjects/go-speech v0.0.0-20261204011312-b3a75374bf9b h1:6od/qayFkiMBfFBZdqftHr5FwYyaPkf5xX9EveqRcEM=
 github.com/NSObjects/go-speech v0.0.0-20261204011312-b3a75374bf9b/go.mod h1:Ueu5DYjvumJzvgyxaT2wKjd9Mx876t+wP6TmfFBXZ8Q=
 github.com/airbrake/gobrake v3.6.1+incompatible/go.mod h1:wM4gu3Cn0W0K7GUuVWnlXZU11AGBXMILnrdOU8Kn00o=
