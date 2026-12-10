@@ -1355,12 +1355,18 @@ export async function searchKnowledgeResource(id: number, query: string, signal?
   return response.data;
 }
 
+export type VisionConfig = {
+  enabled: boolean;
+  interval_ms: number;
+};
+
 export type DeviceTypeCapabilityDraft = {
   device_type_id: number;
   voice_id: number;
   tool_ids: number[];
   skill_ids: number[];
   knowledge_base_ids: number[];
+  vision?: VisionConfig;
 };
 export type DeviceTypeCapabilityDraftInput = Omit<DeviceTypeCapabilityDraft, 'device_type_id'>;
 
