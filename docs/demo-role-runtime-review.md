@@ -1,0 +1,11 @@
+# Demo role runtime review
+
+Review of main c828930 after role/profile/context/memory and session isolation changes. Proactive interaction #234 deferred; #236 draft, not a prerequisite.
+
+## Web terminal delivery
+
+Normal web trajectory POST /api/demo/chat?trajectory=1 used ConversationTurn.Run; that commits the authoritative history and releases the reservation before the NDJSON done frame was written. A failed final write could therefore add an exchange to the next model request that the browser did not receive. The live voice transport already has a terminal write acknowledgement in runTrajectoryFrames. Reuse it for the normal text/optional streamed TTS trajectory and RunWithDelivery. No extra LLM/DB calls, no new protocol fields, no proactive feature. Successful write/Flush is the transport boundary, not proof of human playback or reading. Regression checks both terminal success and terminal failure, exactly one terminal write, next-turn history and observer terminal event.
+
+## Remaining known boundary
+
+Long-term memory admission in completeChat precedes terminal transport delivery; the current patch intentionally does not change that contract or memory_queued semantics. Need separate review of cancellation/queue admission and lease lifecycle, avoiding new distributed state. #231 paid acceptance still pending; do not claim semantic memory effectiveness or true client playback acknowledgement. Legacy non-trajectory endpoint remains a stateless compatibility path. Browser and paid model acceptance remain manual.
