@@ -89,3 +89,36 @@ func TestMCPDiscoveryRejectsPartialDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPDiscoveryUsesPerRequestDeadline(t *testing.T) {
+	now := time.Now()
+	d := startTestDiscovery(t, now)
+	step := mcpDiscoveryTimeout - time.Millisecond
+	initTestDiscovery(t, d, now.Add(step))
+	first := parseMCPFixture(t, `{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"one","inputSchema":{}}],"nextCursor":"next"}}`)
+	if requests, err := d.Advance(first, now.Add(2*step)); err != nil || len(requests) != 1 {
+		t.Fatalf("first page: requests=%v err=%v", requests, err)
+	}
+	last := parseMCPFixture(t, `{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}`)
+	if _, err := d.Advance(last, now.Add(3*step)); err != nil {
+		t.Fatal(err)
+	}
+	if tools, ready := d.Tools(); !ready || len(tools) != 1 {
+		t.Fatalf("directory: tools=%v ready=%t", tools, ready)
+	}
+}
+
+func TestMCPDiscoveryUnrelatedResponseDoesNotExtendDeadline(t *testing.T) {
+	now := time.Now()
+	d := startTestDiscovery(t, now)
+	unrelated := parseMCPFixture(t, `{"jsonrpc":"2.0","id":99,"result":{}}`)
+	if _, err := d.Advance(unrelated, now.Add(mcpDiscoveryTimeout-time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Expire(now.Add(mcpDiscoveryTimeout)) || d.Expire(now.Add(2*mcpDiscoveryTimeout)) {
+		t.Fatal("expiration must occur once at the original deadline")
+	}
+	if _, ready := d.Tools(); ready {
+		t.Fatal("expired discovery exposed tools")
+	}
+}
