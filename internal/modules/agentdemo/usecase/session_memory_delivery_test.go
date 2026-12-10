@@ -13,6 +13,8 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/agentdemo/memory"
 )
 
+const memoryCancelAfterReply = "cancel_after_reply"
+
 func TestManagedTurnMemoryWaitsForDelivery(t *testing.T) {
 	for _, voiceTurn := range []bool{false, true} {
 		name := "text"
@@ -20,7 +22,7 @@ func TestManagedTurnMemoryWaitsForDelivery(t *testing.T) {
 			name = "voice"
 		}
 		t.Run(name, func(t *testing.T) {
-			for _, outcome := range []string{"success", "delivery_error", "cancel_after_reply"} {
+			for _, outcome := range []string{"success", "delivery_error", memoryCancelAfterReply} {
 				t.Run(outcome, func(t *testing.T) {
 					testManagedMemoryDelivery(t, voiceTurn, outcome)
 				})
@@ -57,7 +59,7 @@ func testManagedMemoryDelivery(t *testing.T, voiceTurn bool, outcome string) {
 		if tail == nil {
 			t.Error("reserved writer missing")
 		}
-		if outcome == "cancel_after_reply" {
+		if outcome == memoryCancelAfterReply {
 			cancel()
 		}
 		return out, nil
@@ -111,12 +113,17 @@ func testManagedMemoryDelivery(t *testing.T, voiceTurn bool, outcome string) {
 	switch outcome {
 	case "delivery_error":
 		wantErr = deliveryErr
-	case "cancel_after_reply":
+	case memoryCancelAfterReply:
 		wantErr = context.Canceled
 	}
-	if !errors.Is(err, wantErr) || out.MemoryQueued != (wantErr == nil) || delivered != (outcome != "cancel_after_reply") {
+	if !errors.Is(err, wantErr) || out.MemoryQueued != (wantErr == nil) || delivered != (outcome != memoryCancelAfterReply) {
 		t.Fatalf("out=%+v err=%v delivered=%t, want err=%v", out, err, delivered, wantErr)
 	}
+	assertManagedMemoryCleanup(t, service, pending.queued, tail, scope, in, out, wantErr)
+}
+
+func assertManagedMemoryCleanup(t *testing.T, service *MemoryService, queued <-chan memory.Exchange, tail <-chan struct{}, scope memory.Scope, in ChatInput, out ChatOutput, wantErr error) {
+	t.Helper()
 	// Wait for the reserved writer to release its FIFO slot, even on abort.
 	select {
 	case <-tail:
@@ -124,10 +131,10 @@ func testManagedMemoryDelivery(t *testing.T, voiceTurn bool, outcome string) {
 		t.Fatal("memory writer did not release reservation")
 	}
 	if wantErr == nil {
-		assertQueuedCoreExchange(t, pending.queued, scope, in, out.Reply)
+		assertQueuedCoreExchange(t, queued, scope, in, out.Reply)
 	}
 	select {
-	case exchange := <-pending.queued:
+	case exchange := <-queued:
 		t.Fatalf("failed or duplicate exchange persisted: %+v", exchange)
 	default:
 	}
