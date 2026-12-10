@@ -67,10 +67,10 @@ func TestRealtimeSpeechInterruptsPlaybackBeforeFinal(t *testing.T) {
 	}
 }
 
-func TestRealtimeVadDuringPlaybackDoesNotInterrupt(t *testing.T) {
+func TestRealtimeRejectedTextDoesNotInterrupt(t *testing.T) {
 	interrupted := make(chan error, 1)
 	histories := make(chan []agent.Message, 2)
-	conn := deviceTestConn(t, vadEchoRealtime(), heldRealtimeReply(interrupted, histories))
+	conn := deviceTestConn(t, rejectedTextRealtime(), heldRealtimeReply(interrupted, histories))
 	sid := readFirmwareHello(t, conn)
 	sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeRealtime)
 	sendRealtimePacket(t, conn)
@@ -78,29 +78,27 @@ func TestRealtimeVadDuringPlaybackDoesNotInterrupt(t *testing.T) {
 	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
 	assertTestPacket(t, conn)
 
-	// The second packet fires only VAD speech while the reply is still
-	// audible: speaker echo is the likely cause, so the playback must keep
-	// going without an interrupt or an early tts/stop.
+	// The second capture has a candidate rejected by the playback filter.
+	// The active reply must not be interrupted by an unaccepted candidate.
 	sendRealtimePacket(t, conn)
 	select {
 	case err := <-interrupted:
-		t.Fatalf("echo VAD interrupted playback: got %v, want no interrupt", err)
+		t.Fatalf("rejected text interrupted playback: got %v, want no interrupt", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	if err := conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := conn.ReadMessage(); err == nil {
-		t.Fatal("unexpected device event during echo-gated playback")
+		t.Fatal("unexpected device event after rejected recognition")
 	}
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// vadEchoRealtime completes the first capture normally; the second fires only
-// VAD speech without text, simulating the speaker echo a microphone picks up
-// while the device is still playing.
+// rejectedTextRealtime completes the first capture normally. The second
+// presents punctuation-only ASR text, which the active playback filter rejects.
 func vadEchoRealtime() deviceRecognizer {
 	var captures atomic.Int32
 	return func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
@@ -109,7 +107,9 @@ func vadEchoRealtime() deviceRecognizer {
 				return nil
 			}
 			if captures.Add(1) == 2 {
-				signals.Speech()
+				if signals.Accept("...") {
+					return errors.New("punctuation-only candidate was accepted")
+				}
 				return nil
 			}
 			if !signals.Accept(simulatedTranscript) {
@@ -133,7 +133,6 @@ func delayedRealtimeFinal(allowFinal <-chan struct{}) deviceRecognizer {
 			if !signals.Accept(simulatedTranscript) {
 				return errors.New("realtime test speech was discarded")
 			}
-			signals.Speech()
 			if number == 2 {
 				select {
 				case <-allowFinal:
