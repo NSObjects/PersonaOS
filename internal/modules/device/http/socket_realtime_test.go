@@ -402,3 +402,27 @@ func TestRealtimeASRRetryBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestRealtimeExpiredCaptureRejectsLateSuccessfulRecognition(t *testing.T) {
+	current := &realtimeCapture{input: newCaptureInput(), cancel: func() {}}
+	s := &deviceCaptureSession{
+		realtime: realtimeInput{current: current, slots: make(chan struct{}, 1)},
+		recognize: func(context.Context, agent.OpusPageSource, agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+			return agent.SpeechRecognition{Text: "late recognition"}, nil
+		},
+	}
+	turn, err := s.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.turns.Finish(turn)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	cancel(errRealtimeCaptureElapsed)
+	s.realtime.slots <- struct{}{}
+	s.workers.Add(1)
+	s.runRealtimeCapture(t.Context(), ctx, current)
+	if s.realtime.current != nil || s.realtime.empty != 1 || !s.turns.IsActive(turn) {
+		t.Fatal("expired ASR result affected the active reply")
+	}
+}
