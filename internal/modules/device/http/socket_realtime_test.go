@@ -99,7 +99,7 @@ func TestRealtimeRejectedTextDoesNotInterrupt(t *testing.T) {
 
 // rejectedTextRealtime completes the first capture normally. The second
 // presents punctuation-only ASR text, which the active playback filter rejects.
-func vadEchoRealtime() deviceRecognizer {
+func rejectedTextRealtime() deviceRecognizer {
 	var captures atomic.Int32
 	return func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
 		err := source(ctx, func(page []byte) error {
