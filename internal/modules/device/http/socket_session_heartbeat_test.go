@@ -88,7 +88,9 @@ func openHeartbeatSocket(t *testing.T, sessionID string, heartbeat *sessionHeart
 	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	if err != nil {
 		if resp != nil {
-			_ = resp.Body.Close()
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Logf("close failed upgrade response: %v", closeErr)
+			}
 		}
 		t.Fatal(err)
 	}
