@@ -23,17 +23,24 @@ const (
 type deviceRecognizer func(context.Context, agent.OpusPageSource, agent.RecognitionSignals) (agent.SpeechRecognition, error)
 
 type captureInput struct {
-	turn    *xiaozhi.Turn
-	packets chan []byte
-	final   chan struct{}
-	count   int
-	ended   bool
+	turn      *xiaozhi.Turn
+	packets   chan []byte
+	final     chan struct{}
+	finalOnce sync.Once
+	count     int
+	ended     bool
 }
 
 func newCaptureInput() *captureInput {
 	// The device starts sending immediately. Keep up to one bounded turn
 	// while the recognizer establishes its upstream connection.
 	return &captureInput{packets: make(chan []byte, maxCapturePackets), final: make(chan struct{})}
+}
+
+// endpoint stops accepting additional audio after the provider's first accepted
+// final segment. The sender owns EOS; the reader still owns queue closure.
+func (c *captureInput) endpoint() {
+	c.finalOnce.Do(func() { close(c.final) })
 }
 
 func (c *captureInput) end() {
@@ -280,7 +287,7 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 	return s.startTurn(ctx, mode, input, func(ctx context.Context) (agent.SpeechRecognition, error) {
 		signals := agent.RecognitionSignals{}
 		if mode == xiaozhi.ModeAuto {
-			signals.Final = func() { close(input.final) }
+			signals.Final = input.endpoint
 		}
 		return s.recognize(ctx, input.sendPages, signals)
 	})
