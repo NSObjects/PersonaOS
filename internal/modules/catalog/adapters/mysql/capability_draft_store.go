@@ -69,7 +69,7 @@ func (s *CapabilityDraftStore) Find(ctx context.Context, deviceTypeID int64) (do
 
 func findCapabilityDraft(tx *gorm.DB, deviceTypeID int64) (domain.DeviceTypeCapabilities, error) {
 	var device deviceTypeModel
-	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&device, "id = ?", deviceTypeID).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).First(&device, "id = ?", deviceTypeID).Error; err != nil {
 		return domain.DeviceTypeCapabilities{}, inframysql.MapReadError(err, "device type", "find device capability draft")
 	}
 	var rows []capabilityDraftLinkModel
@@ -108,8 +108,6 @@ func findCapabilityDraft(tx *gorm.DB, deviceTypeID int64) (domain.DeviceTypeCapa
 // Save atomically validates resource existence, active state and kind, then
 // replaces all links and optionally the vision policy for a product model.
 // It never publishes a configuration.
-//
-//nolint:funlen // Keep the validation and atomic replacement transaction together.
 func (s *CapabilityDraftStore) Save(ctx context.Context, selection domain.DeviceTypeCapabilities, preserveVision bool) (domain.DeviceTypeCapabilities, error) {
 	if ctx == nil {
 		return domain.DeviceTypeCapabilities{}, apperr.NewBadRequest("context is required")
@@ -135,49 +133,7 @@ func (s *CapabilityDraftStore) Save(ctx context.Context, selection domain.Device
 		if err := saveVisionDraft(tx, device, &valid, preserveVision); err != nil {
 			return err
 		}
-		links := make([]capabilityDraftLinkModel, 0, 1+len(valid.ToolIDs)+len(valid.SkillIDs)+len(valid.KnowledgeBaseIDs))
-		add := func(ids []int64, kind domain.ResourceKind) error {
-			for _, id := range ids {
-				var resource resourceModel
-				if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).First(&resource, "id = ?", id).Error; err != nil {
-					if errors.Is(err, gorm.ErrRecordNotFound) {
-						return apperr.NewBadRequest(fmt.Sprintf("%s resource %d does not exist", kind, id))
-					}
-					return apperr.WrapDatabase(err, "validate device capability resource")
-				}
-				if domain.ResourceKind(resource.Kind) != kind || !resource.Enabled {
-					return apperr.NewBadRequest(fmt.Sprintf("%s resource %d is unavailable", kind, id))
-				}
-				links = append(links, capabilityDraftLinkModel{DeviceTypeID: valid.DeviceTypeID, ResourceID: id})
-			}
-			return nil
-		}
-		if valid.VoiceID != 0 {
-			if err := add([]int64{valid.VoiceID}, domain.ResourceVoice); err != nil {
-				return err
-			}
-		}
-		for _, group := range []struct {
-			ids  []int64
-			kind domain.ResourceKind
-		}{
-			{valid.ToolIDs, domain.ResourceTool},
-			{valid.SkillIDs, domain.ResourceSkill},
-			{valid.KnowledgeBaseIDs, domain.ResourceKnowledgeBase},
-		} {
-			if err := add(group.ids, group.kind); err != nil {
-				return err
-			}
-		}
-		if err := tx.Where("device_type_id = ?", valid.DeviceTypeID).Delete(&capabilityDraftLinkModel{}).Error; err != nil {
-			return apperr.WrapDatabase(err, "clear capability draft")
-		}
-		if len(links) > 0 {
-			if err := tx.Omit("DeviceType", "Resource").Create(&links).Error; err != nil {
-				return inframysql.MapWriteError(err, "capability resource is in use", "save capability draft")
-			}
-		}
-		return nil
+		return replaceDraftLinks(tx, valid)
 	})
 	if err != nil {
 		return domain.DeviceTypeCapabilities{}, err
@@ -200,6 +156,53 @@ func saveVisionDraft(tx *gorm.DB, device deviceTypeModel, valid *domain.DeviceTy
 		"vision_enabled": valid.Vision.Enabled, "vision_interval_ms": valid.Vision.IntervalMS,
 	}).Error; err != nil {
 		return apperr.WrapDatabase(err, "save vision draft")
+	}
+	return nil
+}
+
+// replaceDraftLinks validates and replaces resource links under the device row lock.
+func replaceDraftLinks(tx *gorm.DB, selection domain.DeviceTypeCapabilities) error {
+	links := make([]capabilityDraftLinkModel, 0, 1+len(selection.ToolIDs)+len(selection.SkillIDs)+len(selection.KnowledgeBaseIDs))
+	add := func(ids []int64, kind domain.ResourceKind) error {
+		for _, id := range ids {
+			var resource resourceModel
+			if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).First(&resource, "id = ?", id).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return apperr.NewBadRequest(fmt.Sprintf("%s resource %d does not exist", kind, id))
+				}
+				return apperr.WrapDatabase(err, "validate device capability resource")
+			}
+			if domain.ResourceKind(resource.Kind) != kind || !resource.Enabled {
+				return apperr.NewBadRequest(fmt.Sprintf("%s resource %d is unavailable", kind, id))
+			}
+			links = append(links, capabilityDraftLinkModel{DeviceTypeID: selection.DeviceTypeID, ResourceID: id})
+		}
+		return nil
+	}
+	if selection.VoiceID != 0 {
+		if err := add([]int64{selection.VoiceID}, domain.ResourceVoice); err != nil {
+			return err
+		}
+	}
+	for _, group := range []struct {
+		ids  []int64
+		kind domain.ResourceKind
+	}{
+		{selection.ToolIDs, domain.ResourceTool},
+		{selection.SkillIDs, domain.ResourceSkill},
+		{selection.KnowledgeBaseIDs, domain.ResourceKnowledgeBase},
+	} {
+		if err := add(group.ids, group.kind); err != nil {
+			return err
+		}
+	}
+	if err := tx.Where("device_type_id = ?", selection.DeviceTypeID).Delete(&capabilityDraftLinkModel{}).Error; err != nil {
+		return apperr.WrapDatabase(err, "clear capability draft")
+	}
+	if len(links) > 0 {
+		if err := tx.Omit("DeviceType", "Resource").Create(&links).Error; err != nil {
+			return inframysql.MapWriteError(err, "capability resource is in use", "save capability draft")
+		}
 	}
 	return nil
 }
