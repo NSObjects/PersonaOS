@@ -253,7 +253,7 @@ func (s *deviceCaptureSession) handleControl(ctx context.Context, control xiaozh
 		if s.active != nil && s.turns.IsActive(s.active.turn) {
 			return true // Duplicate start must not open another cloud stream.
 		}
-		return s.start(ctx, control.Mode)
+		return s.start(ctx, control.Mode) || (s.conversationState != nil && ctx.Err() != nil)
 	case xiaozhi.ListenStop:
 		if s.realtimeEnabled {
 			s.stopRealtime()

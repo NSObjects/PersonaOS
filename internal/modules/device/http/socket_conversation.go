@@ -15,7 +15,7 @@ func (s *deviceCaptureSession) voiceScope(ctx context.Context) (context.Context,
 	if s.conversationState == nil {
 		return ctx, true
 	}
-	return s.voiceCtx, s.voiceCtx != nil
+	return s.voiceCtx, s.voiceCtx != nil && s.voiceCtx.Err() == nil
 }
 
 func (s *deviceCaptureSession) handleSessionControl(ctx context.Context, msg xiaozhi.SessionControl) bool {

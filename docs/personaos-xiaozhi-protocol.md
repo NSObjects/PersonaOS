@@ -79,6 +79,7 @@
 | 下行 | conversation / started | request_id、服务端生成 conversation_id |
 | 上行 | conversation / end | request_id、当前 conversation_id |
 | 下行 | conversation / ended | request_id、已结束的 conversation_id |
+| 下行 | conversation / end_requested | conversation_id、reason=idle/recognition_failed/busy（无 request_id） |
 | 下行 | vision / config | revision、enabled、interval_ms、upload_url |
 | 上行 | vision / ack | revision、status=running/stopped/error、可选 reason |
 
@@ -86,4 +87,6 @@ request_id 与 conversation_id 为 1–128 字节 ASCII 字母/数字/下划线/
 
 设备每 30s 发送 heartbeat，90s 无有效心跳则关闭长连接。conversation/start 必须等待 ACK 后才开始发送 listen/start 与音频；end 仅取消对应语音上下文，不关闭 WS、不停止视觉；abort 仍只取消当前轮。重复 request_id 不得创建第二次会话或结束新会话，旧 conversation_id 不得影响当前会话。视觉配置完整推送、单调 revision、ACK 有界重发与独立 JPEG 通道由 #208 接入；禁用授权即时生效，不等待设备 ACK。
 
-阶段 1 仅添加 wire 类型、解析校验和兼容性测试，尚未修改 socket 生命周期、OTA、心跳处理或启用视觉。固件不得依据本阶段源码存在即发送 V2 控制。
+V2 realtime 静默达到原有空闲阈值（且无活跃回复）、ASR 普通故障或回复容量不足时，服务端先取消当前语音上下文、隔离旧输出并停止接收音频，再发送 `conversation/end_requested`。固件校验当前 conversation_id，停止录音/播放、清除待发送与待播放数据，然后发送带新 request_id 的 `conversation/end` 并等待 `ended` ACK；在此之前不得发起新的 start。该通知不代表 WebSocket 关闭，heartbeat 和视觉继续运行。已结束/旧 ID 通知不影响新会话；旧 request ACK 只用于对应请求。若 end 未完成，服务端保持语音禁用，不恢复录音；固件应在 ACK 超时时重连。设备鉴权失败或不可恢复的传输故障仍关闭连接。旧客户端保留原 realtime 断连行为。
+
+在服务端完成全部生命周期与 Hello/OTA 接入并明确回显前，V2 能力仍不启用。固件不得依据协议源码存在即发送 V2 控制。
