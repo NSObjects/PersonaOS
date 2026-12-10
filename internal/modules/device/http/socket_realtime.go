@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/NSObjects/go-speech/speecherr"
 	"github.com/gorilla/websocket"
 	"github.com/rs/zerolog/log"
 
@@ -18,6 +19,8 @@ import (
 
 const (
 	realtimeCaptureTimeout = 20 * time.Second
+	realtimeASRRetryDelay  = time.Second
+	realtimeASRMaxFailures = 3
 	realtimeIdleCaptures   = 4           // At most one minute of silent microphone audio.
 	realtimeEchoTail       = time.Second // The ASR final can arrive after playback and endpointing.
 )
@@ -27,10 +30,13 @@ var errRealtimeCaptureElapsed = errors.New("realtime capture window elapsed")
 // The socket reader feeds microphone packets independently of the current
 // reply. The lock fences late ASR callbacks after a wake, abort or disconnect.
 type realtimeInput struct {
-	mu       sync.Mutex
-	current  *realtimeCapture
-	slots    chan struct{}
-	empty    int
+	mu      sync.Mutex
+	current *realtimeCapture
+	slots   chan struct{}
+	empty   int
+	// A temporary upstream failure drops the failed capture, not the socket.
+	failures int
+	retryAt  time.Time
 	playback atomic.Pointer[realtimePlayback]
 }
 
@@ -151,6 +157,9 @@ func (s *deviceCaptureSession) captureRealtime(ctx context.Context, packet []byt
 		return
 	}
 	if rt.current == nil {
+		if time.Now().Before(rt.retryAt) {
+			return // Drop audio during bounded upstream retry backoff.
+		}
 		select {
 		case rt.slots <- struct{}{}:
 		default:
@@ -188,6 +197,7 @@ func (s *deviceCaptureSession) resetRealtime(notify bool) bool {
 		rt.current = nil
 	}
 	rt.empty = 0
+	rt.clearFailures()
 	// Invalidate the generation first, so a late playback publisher cannot
 	// repopulate the echo state after it has been cleared.
 	s.turns.Abort()
@@ -235,8 +245,12 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 		},
 		Final: current.input.endpoint,
 	})
-	if err != nil && errors.Is(context.Cause(ctx), errRealtimeCaptureElapsed) {
+	// A provider may return a successful final after its capture deadline.
+	// Do not promote a result from an expired or canceled capture.
+	if errors.Is(context.Cause(ctx), errRealtimeCaptureElapsed) {
 		err = errRealtimeCaptureElapsed
+	} else if err == nil {
+		err = ctx.Err()
 	}
 	s.finishRealtimeCapture(parent, current, result, err)
 }
@@ -268,6 +282,7 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 	case errors.Is(err, context.Canceled) || ctx.Err() != nil:
 		return
 	case agent.IsNoSpeech(err), agent.IsDeviceCaptureIdle(err), errors.Is(err, errRealtimeCaptureElapsed):
+		rt.clearFailures()
 		rt.empty++
 		if rt.empty >= realtimeIdleCaptures && !s.turns.HasActive() {
 			s.requestRealtimeEnd(current, xiaozhi.ConversationReasonIdle, websocket.CloseNormalClosure, "device realtime capture idle")
@@ -276,11 +291,15 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 	case err != nil:
 		log.Warn().Int64("device_id", s.deviceID).
 			Interface("execution_failure", agent.DescribeExecutionFailure(err, "", "asr")).Msg("device realtime recognition failed")
+		if rt.retryRecognition(err, time.Now()) {
+			return // The next eligible microphone packet opens a fresh stream.
+		}
 		s.requestRealtimeEnd(current, xiaozhi.ConversationReasonRecognition, websocket.CloseTryAgainLater, "device realtime recognition failed")
 		return
 	}
 
 	rt.empty = 0
+	rt.clearFailures()
 	// The recognizer normally signals speech before returning a final result.
 	// Recheck under the same lock before starting the new generation.
 	if s.turns.Abort() {
@@ -295,6 +314,34 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 	}) {
 		s.requestRealtimeEnd(current, xiaozhi.ConversationReasonBusy, websocket.CloseTryAgainLater, "device realtime reply busy")
 	}
+}
+
+// retryRecognition is called under realtime.mu. Retry only classified transient
+// upstream failures, not invalid configuration, credentials or protocol errors.
+// The third consecutive failure retains the existing end/close behavior.
+func (rt *realtimeInput) retryRecognition(err error, now time.Time) bool {
+	var remote *speecherr.Error
+	if errors.As(err, &remote) {
+		switch remote.Code {
+		case speecherr.CodeTimeout, speecherr.CodeUnavailable, speecherr.CodeRateLimited:
+		default:
+			return false
+		}
+	} else if !errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	rt.failures++
+	if rt.failures >= realtimeASRMaxFailures {
+		return false
+	}
+	rt.empty = 0
+	rt.retryAt = now.Add(realtimeASRRetryDelay)
+	return true
+}
+
+func (rt *realtimeInput) clearFailures() {
+	rt.failures = 0
+	rt.retryAt = time.Time{}
 }
 
 // failRealtimeAuthorization never converts invalid credentials into a

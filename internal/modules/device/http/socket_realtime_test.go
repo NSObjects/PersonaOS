@@ -355,3 +355,74 @@ func TestCanceledPlaybackCannotRestoreEchoState(t *testing.T) {
 		t.Fatalf("old playback overwrote new generation: %v", err)
 	}
 }
+
+func TestRealtimeTransientASRFailureKeepsActiveReply(t *testing.T) {
+	current := &realtimeCapture{}
+	s := &deviceCaptureSession{realtime: realtimeInput{current: current}}
+	turn, err := s.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.turns.Finish(turn)
+	s.finishRealtimeCapture(t.Context(), current, agent.SpeechRecognition{}, &speecherr.Error{Code: speecherr.CodeUnavailable})
+	if s.realtime.current != nil || s.realtime.failures != 1 || s.realtime.retryAt.IsZero() || !s.turns.IsActive(turn) {
+		t.Fatal("temporary ASR failure did not preserve the active reply and schedule recovery")
+	}
+	// Packets during the backoff must not open another upstream stream.
+	s.captureRealtime(t.Context(), []byte{0x18, 1, 2})
+	if s.realtime.current != nil {
+		t.Fatal("capture started during backoff")
+	}
+}
+
+func TestRealtimeASRRetryBudget(t *testing.T) {
+	now := time.Now()
+	for _, code := range []speecherr.Code{speecherr.CodeTimeout, speecherr.CodeUnavailable, speecherr.CodeRateLimited} {
+		var rt realtimeInput
+		err := &speecherr.Error{Code: code}
+		for attempt := 1; attempt <= realtimeASRMaxFailures; attempt++ {
+			if got, want := rt.retryRecognition(err, now), attempt < realtimeASRMaxFailures; got != want {
+				t.Fatalf("code=%s attempt=%d retry=%t want=%t", code, attempt, got, want)
+			}
+		}
+		rt.clearFailures()
+		if rt.failures != 0 || !rt.retryAt.IsZero() || !rt.retryRecognition(err, now) {
+			t.Fatalf("code=%s retry budget did not reset", code)
+		}
+	}
+	for _, err := range []error{
+		&speecherr.Error{Code: speecherr.CodeUnauthorized},
+		&speecherr.Error{Code: speecherr.CodeInvalidArgument},
+		&speecherr.Error{Code: speecherr.CodeProtocol},
+		errors.New("unknown failure"),
+	} {
+		var rt realtimeInput
+		if rt.retryRecognition(err, now) || rt.failures != 0 {
+			t.Fatalf("unclassified or permanent failure retried: %v", err)
+		}
+	}
+}
+
+func TestRealtimeExpiredCaptureRejectsLateSuccessfulRecognition(t *testing.T) {
+	current := &realtimeCapture{input: newCaptureInput(), cancel: func() {}}
+	s := &deviceCaptureSession{
+		realtime: realtimeInput{current: current, slots: make(chan struct{}, 1)},
+		recognize: func(context.Context, agent.OpusPageSource, agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+			return agent.SpeechRecognition{Text: "late recognition"}, nil
+		},
+	}
+	turn, err := s.turns.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.turns.Finish(turn)
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	cancel(errRealtimeCaptureElapsed)
+	s.realtime.slots <- struct{}{}
+	s.workers.Add(1)
+	s.runRealtimeCapture(t.Context(), ctx, current)
+	if s.realtime.current != nil || s.realtime.empty != 1 || !s.turns.IsActive(turn) {
+		t.Fatal("expired ASR result affected the active reply")
+	}
+}
