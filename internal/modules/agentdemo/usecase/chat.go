@@ -244,6 +244,17 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 		cancel()
 		stop()
 	}()
+	reply, err := readAgentEvents(ctx, events, emit, controlled)
+	if err != nil {
+		return "", err
+	}
+	if handler != nil {
+		handler.streams.Wait()
+	}
+	return reply, ctx.Err()
+}
+
+func readAgentEvents(ctx context.Context, events *adk.AsyncIterator[*adk.TypedAgentEvent[*schema.AgenticMessage]], emit func(string) error, controlled *controlReplyOutput) (string, error) {
 	var reply strings.Builder
 	var correctingArguments bool
 	for {
@@ -289,10 +300,7 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 			reply.WriteString(part)
 		}
 	}
-	if handler != nil {
-		handler.streams.Wait()
-	}
-	return reply.String(), ctx.Err()
+	return reply.String(), nil
 }
 
 // closeReceivedAgentStream releases an event already transferred to the caller.
