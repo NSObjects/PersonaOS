@@ -44,6 +44,7 @@ type ChatInput struct {
 	Perception   []SpeechPerception `json:"perception,omitempty"`
 
 	memoryLease      *memoryTurnLease
+	memoryDelivery   *memoryTurnDelivery
 	characterBinding *conversationCharacterBinding
 	origin           TurnOrigin
 	spoken           bool
@@ -208,7 +209,7 @@ func (u *ChatUsecase) rememberReply(in ChatInput, scope memory.Scope, reply stri
 		Scope: scope, SessionID: in.SessionID,
 		User: strings.TrimSpace(in.Message), Assistant: reply,
 	}
-	queued := u.memory.remember(turn, in.memoryLease)
+	queued := u.memory.rememberAfterDelivery(turn, in.memoryLease, in.memoryDelivery)
 	if !queued {
 		log.Warn().Msg("demo memory write not admitted; conversation not stored")
 	}
