@@ -43,11 +43,12 @@ type ChatInput struct {
 	Remember     bool               `json:"remember"`
 	Perception   []SpeechPerception `json:"perception,omitempty"`
 
-	memoryLease    *memoryTurnLease
-	spoken         bool
-	expressive     bool
-	controlReply   *controlReplyOutput
-	deviceControls *deviceControlTurn
+	memoryLease      *memoryTurnLease
+	characterBinding *conversationCharacterBinding
+	spoken           bool
+	expressive       bool
+	controlReply     *controlReplyOutput
+	deviceControls   *deviceControlTurn
 }
 
 // ChatOutput is one real LLM reply, not a prerecorded or simulated answer.
@@ -120,6 +121,7 @@ func (u *ChatUsecase) activeConfig(ctx context.Context, in ChatInput) (domain.Pu
 }
 
 func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.PublishedDeviceConfig, emit func(string) error) (string, memory.Scope, error) {
+	in = bindConversationCharacter(in, active.Character.ID)
 	scope, recalled, err := u.recallMemory(ctx, in.Remember, active.Character.ID)
 	if err != nil {
 		return "", scope, err

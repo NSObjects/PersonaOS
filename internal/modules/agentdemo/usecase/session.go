@@ -56,6 +56,7 @@ type conversationSession struct {
 	owner       int64
 	role        int64
 	deviceType  int64
+	characterID int64
 	lastUsed    time.Time
 	active      bool
 	interrupted bool
@@ -147,6 +148,7 @@ func (s *conversationSession) beginLocked(owner, role int64, in ChatInput) (*Con
 	s.done = make(chan struct{})
 	s.turn++
 	in.History = slices.Clone(s.history)
+	in.characterBinding = &conversationCharacterBinding{previous: s.characterID}
 	in.Message = strings.TrimSpace(in.Message)
 	s.publish(SessionEvent{Turn: s.turn, Type: sessionTurnStart, Message: in.Message})
 	return &ConversationTurn{session: s, input: in, number: s.turn}, nil
@@ -268,7 +270,7 @@ func (t *ConversationTurn) finishWithDelivery(ctx context.Context, out ChatOutpu
 	if err == nil {
 		event.Type = sessionTurnDone
 		event.Reply = &out
-		s.history = AppendRecentExchange(s.history, t.input.Message, out.Reply)
+		s.commitCharacterHistory(t.input, out.Reply)
 	}
 	s.active = false
 	s.cancel = nil
