@@ -1,6 +1,8 @@
 package devicehttp
 
 import (
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -63,8 +65,10 @@ func TestSessionHeartbeatDoesNotDependOnVoice(t *testing.T) {
 func TestSessionHeartbeatExpiredConnection(t *testing.T) {
 	h := newSessionHeartbeat(time.Now().Add(-xiaozhi.SessionHeartbeatTimeout))
 	conn := openHeartbeatSocket(t, "expired-session", h)
-	if _, _, err := conn.ReadMessage(); err == nil {
-		t.Fatal("expired session stayed online")
+	_, _, err := conn.ReadMessage()
+	var networkError net.Error
+	if err == nil || (errors.As(err, &networkError) && networkError.Timeout()) {
+		t.Fatalf("server did not close expired session: %v", err)
 	}
 }
 

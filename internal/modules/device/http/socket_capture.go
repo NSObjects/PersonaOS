@@ -125,8 +125,6 @@ type deviceCaptureSession struct {
 	authorize    func(context.Context) error
 	traces       *deviceTraceStore
 	onDisconnect func()
-	// Non-nil only for a negotiated V2 session; owned by the socket reader.
-	heartbeat *sessionHeartbeat
 	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
 	// Discovery is owned exclusively by the connection reader.
@@ -148,6 +146,8 @@ type deviceCaptureSession struct {
 	active          *captureInput
 	realtimeEnabled bool
 	realtime        realtimeInput
+	// Non-nil only for a negotiated V2 session; owned by the socket reader.
+	heartbeat *sessionHeartbeat
 }
 
 func (s *deviceCaptureSession) run(ctx context.Context) {
