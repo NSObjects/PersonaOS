@@ -16,6 +16,7 @@ import (
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
+	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 	"github.com/NSObjects/PersonaOS/internal/platform/apperr"
 )
 
@@ -66,7 +67,7 @@ func (h *SocketHandler) WithTTSWarmup(warmup func(context.Context, int64) func()
 }
 
 // WithVisionConfig wires the authoritative published snapshot reader.
-// It does not enable vision negotiation; the upload path must be ready first.
+// Vision negotiation requires this reader and a trusted public WSS endpoint.
 func (h *SocketHandler) WithVisionConfig(load func(context.Context, int64) (catalog.PublishedDeviceConfig, error), websocketURL string) *SocketHandler {
 	h.visionConfig = load
 	h.visionURL = websocketURL
@@ -91,6 +92,17 @@ func (h *SocketHandler) ApplyVisionConfig(snapshot catalog.PublishedDeviceConfig
 // Runtime wiring is immutable after route registration.
 func (h *SocketHandler) DeviceSessionV2Ready() bool {
 	return h != nil && h.recognize != nil && h.reply != nil
+}
+
+// visionReady reports support for the camera protocol, not permission to
+// capture. A disabled published policy must still be able to enable an
+// already connected camera without a new Hello.
+func (h *SocketHandler) visionReady() bool {
+	if !h.DeviceSessionV2Ready() || h.authenticate == nil || h.visionConfig == nil {
+		return false
+	}
+	_, err := vision.UploadURL(h.visionURL)
+	return err == nil
 }
 
 // RecentTraces returns recent completed diagnostics for the specified device.
@@ -166,7 +178,7 @@ func (h *SocketHandler) connectAuthorized(c *echo.Context, device domain.Instanc
 }
 
 func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device domain.Instance, credentials xiaozhi.Credentials, lease *connectionLease) {
-	sessionID, features := negotiate(conn, h.DeviceSessionV2Ready())
+	sessionID, features := negotiate(conn, h.DeviceSessionV2Ready(), h.visionReady())
 	if sessionID == "" {
 		return
 	}
@@ -212,7 +224,7 @@ func closeSocket(conn *websocket.Conn) {
 	}
 }
 
-func negotiate(conn *websocket.Conn, sessionV2Ready bool) (string, xiaozhi.Hello) {
+func negotiate(conn *websocket.Conn, sessionV2Ready, visionReady bool) (string, xiaozhi.Hello) {
 	conn.SetReadLimit(xiaozhi.MaxHelloBytes)
 	if err := conn.SetReadDeadline(time.Now().Add(handshakeTimeout)); err != nil {
 		return "", xiaozhi.Hello{}
@@ -230,7 +242,7 @@ func negotiate(conn *websocket.Conn, sessionV2Ready bool) (string, xiaozhi.Hello
 	if err != nil {
 		return "", xiaozhi.Hello{}
 	}
-	reply.Features = xiaozhi.NegotiateSessionFeatures(hello.Features, sessionV2Ready)
+	reply.Features = xiaozhi.NegotiateSessionFeatures(hello.Features, sessionV2Ready, visionReady)
 	if err := conn.SetWriteDeadline(time.Now().Add(handshakeTimeout)); err != nil {
 		return "", xiaozhi.Hello{}
 	}
@@ -241,7 +253,7 @@ func negotiate(conn *websocket.Conn, sessionV2Ready bool) (string, xiaozhi.Hello
 	// negotiated session features to the runtime.
 	if hello.Features != nil {
 		hello.Features.DeviceSessionV2 = reply.Features != nil && reply.Features.DeviceSessionV2
-		hello.Features.VisionJPEG = false
+		hello.Features.VisionJPEG = reply.Features != nil && reply.Features.VisionJPEG
 	}
 	return reply.SessionID, hello
 }
