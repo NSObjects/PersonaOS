@@ -10,6 +10,7 @@ import {
   listDeviceInstances, listDeviceTypes, provisionDeviceInstance, reissueDeviceInstance, revokeDeviceInstance,
 } from '@/services/admin';
 import DeviceTracePanel from './agentdemo/DeviceTracePanel';
+import DeviceVisionPanel from './DeviceVisionPanel';
 
 const DeviceInstances: React.FC = () => {
   const access = useAccess();
@@ -18,6 +19,7 @@ const DeviceInstances: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [reissue, setReissue] = useState<DeviceInstance>();
   const [traceDevice, setTraceDevice] = useState<DeviceInstance>();
+  const [visionDevice, setVisionDevice] = useState<DeviceInstance>();
   const [credential, setCredential] = useState<ProvisionedDevice>();
 
   useEffect(() => {
@@ -37,6 +39,7 @@ const DeviceInstances: React.FC = () => {
     { title: '创建时间', dataIndex: 'created_at', valueType: 'dateTime' },
     { title: '操作', valueType: 'option', render: (_, item) => [
       <Button key="trace" type="link" size="small" onClick={() => setTraceDevice(item)}>执行轨迹</Button>,
+      <Button key="vision" type="link" size="small" onClick={() => setVisionDevice(item)}>视觉预览</Button>,
       ...(access.canDeviceInstanceDelete && item.enabled ? [
         <Popconfirm key="revoke" title="停用设备" description="停用后设备凭证将失效。"
           onConfirm={async () => {
@@ -98,6 +101,7 @@ const DeviceInstances: React.FC = () => {
           rules={[{ required: true, message: '请选择设备类型' }]} />
       </ModalForm>}
       {traceDevice && <DeviceTracePanel device={traceDevice} onClose={() => setTraceDevice(undefined)} />}
+      {visionDevice && <DeviceVisionPanel key={visionDevice.id} device={visionDevice} onClose={() => setVisionDevice(undefined)} />}
       <Modal title="设备凭证" open={Boolean(credential)} onCancel={() => setCredential(undefined)}
         onOk={() => setCredential(undefined)} okText="已保存" cancelButtonProps={{ style: { display: 'none' } }}
         maskClosable={false} destroyOnHidden>

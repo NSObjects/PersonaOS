@@ -215,3 +215,33 @@ describe('empty ASR result diagnostics', () => {
     expect(JSON.stringify(error)).not.toContain('private response');
   });
 });
+
+describe('device vision preview API', () => {
+  it('reads status and a raw JPEG with no-store and cancellation', async () => {
+    const { getDeviceVisionStatus, getDeviceVisionFrame } = await import('./admin');
+    const signal = new AbortController().signal;
+    const status = { online: true, negotiated: true, enabled: true, revision: 1,
+      delivery: 'running', attempts: 1, frame: { accepted: 1, fresh: true } };
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 100001, data: status })))
+      .mockResolvedValueOnce(new Response(new Uint8Array([255, 216, 255, 217]), {
+        headers: { 'Content-Type': 'image/jpeg' },
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    try {
+      expect(await getDeviceVisionStatus(7, signal)).toEqual(status);
+      expect((await getDeviceVisionFrame(7, signal))?.size).toBe(4);
+      expect(await getDeviceVisionFrame(7, signal)).toBeUndefined();
+      await expect(getDeviceVisionFrame(7, signal)).rejects.toThrow('403');
+      expect(fetchMock).toHaveBeenCalledWith('/api/device-instances/7/vision/status', {
+        credentials: 'include', cache: 'no-store', signal,
+      });
+      expect(fetchMock).toHaveBeenCalledWith('/api/device-instances/7/vision/frame', {
+        credentials: 'include', cache: 'no-store', signal,
+      });
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+});
