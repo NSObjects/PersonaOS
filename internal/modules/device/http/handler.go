@@ -2,6 +2,7 @@
 package devicehttp
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/labstack/echo/v5"
@@ -21,10 +22,11 @@ const (
 
 // Handler exposes management operations, not device authentication.
 type Handler struct {
-	uc         *usecase.Usecase
-	audit      *oprec.Recorder
-	disconnect func(int64)
-	traces     func(int64) []DeviceTrace
+	uc            *usecase.Usecase
+	audit         *oprec.Recorder
+	disconnect    func(int64)
+	traces        func(int64) []DeviceTrace
+	lockAuthority func() func()
 }
 
 // New constructs the managed device handler.
@@ -35,6 +37,12 @@ func New(uc *usecase.Usecase, audit *oprec.Recorder) *Handler {
 // WithDisconnect connects successful revocation to the local socket lifecycle.
 func (h *Handler) WithDisconnect(disconnect func(int64)) *Handler {
 	h.disconnect = disconnect
+	return h
+}
+
+// WithAuthorityLock serializes managed credential changes with vision commits.
+func (h *Handler) WithAuthorityLock(lock func() func()) *Handler {
+	h.lockAuthority = lock
 	return h
 }
 
@@ -106,7 +114,7 @@ func (h *Handler) Reissue(c *echo.Context) error {
 	if err := httpreq.BindAndValidate(c, &in); err != nil {
 		return err
 	}
-	out, err := h.uc.Reissue(c.Request().Context(), id, in.DeviceTypeID)
+	out, err := h.reissue(c.Request().Context(), id, in.DeviceTypeID)
 	err = h.audit.Record(c, "create", deviceResource, strconv.FormatInt(id, 10), "reissued device credential", err)
 	if err != nil {
 		return err
@@ -121,13 +129,30 @@ func (h *Handler) Revoke(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	err = h.uc.Revoke(c.Request().Context(), id)
-	if err == nil && h.disconnect != nil {
-		h.disconnect(id)
-	}
+	err = h.revoke(c.Request().Context(), id)
 	err = h.audit.Record(c, "delete", deviceResource, strconv.FormatInt(id, 10), "revoked device", err)
 	if err != nil {
 		return err
 	}
 	return httpresp.OK(c, map[string]int64{"id": id})
+}
+
+func (h *Handler) reissue(ctx context.Context, id, typeID int64) (usecase.Provisioned, error) {
+	if h.lockAuthority != nil {
+		unlock := h.lockAuthority()
+		defer unlock()
+	}
+	return h.uc.Reissue(ctx, id, typeID)
+}
+
+func (h *Handler) revoke(ctx context.Context, id int64) error {
+	if h.lockAuthority != nil {
+		unlock := h.lockAuthority()
+		defer unlock()
+	}
+	err := h.uc.Revoke(ctx, id)
+	if err == nil && h.disconnect != nil {
+		h.disconnect(id)
+	}
+	return err
 }

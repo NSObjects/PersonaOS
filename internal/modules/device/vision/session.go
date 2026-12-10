@@ -151,6 +151,14 @@ func (u *Upload) Release() {
 // the reservation and policy again before publishing. The caller must not
 // concurrently mutate data while Commit reads it. receivedAt is server time.
 func (u *Upload) Commit(data []byte, receivedAt time.Time) error {
+	return u.CommitGuarded(data, receivedAt, nil)
+}
+
+// CommitGuarded validates and copies the JPEG before entering the caller's
+// authority guard. The guard must invoke commit synchronously at most once
+// while its authorization remains valid; it must not retain the callback.
+// The local revision and reservation fence still applies.
+func (u *Upload) CommitGuarded(data []byte, receivedAt time.Time, guard func(commit func() error) error) error {
 	defer u.Release()
 	width, height, err := validateJPEG(data)
 	if err != nil {
@@ -162,9 +170,18 @@ func (u *Upload) Commit(data []byte, receivedAt time.Time) error {
 		Sequence: u.sequence, ReceivedAt: receivedAt, Width: width, Height: height,
 		JPEG: bytes.Clone(data),
 	}
+	commit := func() error { return u.commitFrame(frame) }
+	if guard != nil {
+		return guard(commit)
+	}
+	return commit()
+}
+
+func (u *Upload) commitFrame(frame *Frame) error {
+	s := u.owner
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pending != u || receivedAt.IsZero() || u.sequence <= s.lastSeq {
+	if s.pending != u || frame.ReceivedAt.IsZero() || u.sequence <= s.lastSeq {
 		return ErrStale
 	}
 	if err := s.checkPolicy(s.sessionID, u.revision); err != nil {

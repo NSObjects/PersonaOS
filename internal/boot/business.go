@@ -122,7 +122,8 @@ func newDeviceHandler(i do.Injector) (*devicehttp.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return devicehttp.New(uc, oprec.New(audit)).WithDisconnect(socket.Disconnect).WithTraces(socket.RecentTraces), nil
+	return devicehttp.New(uc, oprec.New(audit)).WithDisconnect(socket.Disconnect).
+		WithTraces(socket.RecentTraces).WithAuthorityLock(socket.LockVisionAuthority), nil
 }
 
 func newDeviceOTA(i do.Injector) (*devicehttp.OTAHandler, error) {
@@ -335,7 +336,8 @@ func newCatalogActiveConfigHandler(i do.Injector) (*cataloghttp.ActiveConfigHand
 	if err != nil {
 		return nil, err
 	}
-	return cataloghttp.NewActiveConfigHandler(uc, oprec.New(audit)).WithPublished(socket.ApplyVisionConfig), nil
+	return cataloghttp.NewActiveConfigHandler(uc, oprec.New(audit)).WithPublished(socket.ApplyVisionConfig).
+		WithAuthorityLock(socket.LockVisionAuthority), nil
 }
 
 func agentDemoModule() Module {

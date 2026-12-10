@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/audit/oprec"
@@ -16,9 +17,13 @@ import (
 type activeConfigStub struct {
 	applied domain.PublishedDeviceConfig
 	actorID int64
+	onApply func()
 }
 
 func (s *activeConfigStub) Apply(_ context.Context, deviceTypeID, actorID int64) (domain.PublishedDeviceConfig, error) {
+	if s.onApply != nil {
+		s.onApply()
+	}
 	s.actorID = actorID
 	s.applied = domain.PublishedDeviceConfig{
 		Version: 1, DeviceType: domain.DeviceType{ID: deviceTypeID},
@@ -57,4 +62,31 @@ func TestActiveConfigHTTPApplyReadAndAudit(t *testing.T) {
 	if got := call(e, http.MethodPut, "/api/device-types/invalid/active-config", ""); got.Code != http.StatusBadRequest {
 		t.Fatalf("invalid device type status=%d, want 400", got.Code)
 	}
+}
+
+func TestActiveConfigPublicationHoldsAuthorityLock(t *testing.T) {
+	e := testEcho()
+	var mu sync.Mutex
+	checkLocked := func() {
+		if mu.TryLock() {
+			mu.Unlock()
+			t.Error("authority lock not held")
+		}
+	}
+	store := &activeConfigStub{onApply: checkLocked}
+	published := false
+	h := cataloghttp.NewActiveConfigHandler(usecase.NewActiveConfigUsecase(store), oprec.New(&fakeAudit{})).
+		WithAuthorityLock(func() func() { mu.Lock(); return mu.Unlock }).
+		WithPublished(func(domain.PublishedDeviceConfig) {
+			checkLocked()
+			published = true
+		})
+	cataloghttp.RegisterActiveConfigs(e.Group("/api"), h)
+	if got := call(e, http.MethodPut, "/api/device-types/7/active-config", ""); got.Code != http.StatusOK || !published {
+		t.Fatalf("publication status=%d, callback=%v", got.Code, published)
+	}
+	if !mu.TryLock() {
+		t.Fatal("publication leaked authority lock")
+	}
+	mu.Unlock()
 }
