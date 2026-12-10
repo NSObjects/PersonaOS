@@ -24,13 +24,10 @@ const (
 	// and one frame currently sent to the codec when the last network packet
 	// arrives. Keep two additional frame intervals after that drain window.
 	playbackTail  = 6 * playbackFrame
-	playbackPrime = 2
 	playbackQueue = 8
-	// The firmware decode queue holds 20 frames (1200ms). Keep the send clock
-	// ahead of the playout clock by this lead so provider and LLM jitter drain
-	// buffered frames instead of the codec queue, and rebuild it at 2x below.
-	playbackTargetLead = 10 * playbackFrame
-	playbackFillFrame  = playbackFrame / 2
+	// Experimental lead baseline: two frames including the next packet.
+	// This is an estimated playout clock, not device buffer feedback.
+	playbackBuffer = 2
 	// Provider gaps shorter than two frames are normal encode cadence, not starvation.
 	playbackStarveGap  = 2 * playbackFrame
 	deviceWriteTimeout = time.Second
@@ -174,59 +171,8 @@ func (s *deviceCaptureSession) queueDeviceReply(ctx context.Context, in agent.Ch
 }
 
 func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiaozhi.Turn, packets <-chan []byte, trace *deviceTurnTrace, progress func(), echo *realtimePlayback, start func() error) (time.Time, error) {
-	prime, err := primeDevicePlayback(ctx, packets)
-	if err != nil || len(prime) == 0 {
-		return time.Time{}, err
-	}
-	if err := start(); err != nil {
-		return time.Time{}, err
-	}
-	if err := s.publishPlayback(turn, echo); err != nil {
-		return time.Time{}, err
-	}
-	return s.sendDevicePackets(ctx, turn, prime, packets, trace, progress)
-}
-
-func (s *deviceCaptureSession) sendDevicePackets(ctx context.Context, turn *xiaozhi.Turn, prime [][]byte, packets <-chan []byte, trace *deviceTurnTrace, progress func()) (time.Time, error) {
 	var end time.Time
 	var renewReadDeadline time.Time
-	sent := 0
-	// The firmware plays the first primed frame on arrival. Track that playout
-	// clock so pacing stays ahead of the device, not lock-step with it.
-	playStart := time.Now()
-	send := func(packet []byte, sourceWait time.Duration) error {
-		writeStart := time.Now()
-		if writeStart.After(renewReadDeadline) {
-			// An active downlink keeps the conversation alive even when the
-			// microphone sends no packets. net.Conn permits the reader and
-			// playback worker to refresh its deadline concurrently.
-			if err := s.refreshReplyReadDeadline(turn); err != nil {
-				return err
-			}
-			renewReadDeadline = writeStart.Add(deviceSocketIdleTimeout / 2)
-		}
-		if err := s.sendPacket(turn, packet); err != nil {
-			return err
-		}
-		progress()
-		trace.packet(time.Now(), end, sourceWait, time.Since(writeStart))
-		sent++
-		now := time.Now()
-		if now.After(end) {
-			end = now
-		}
-		end = end.Add(playbackFrame)
-		return nil
-	}
-	// Firmware starts playing as soon as audio arrives. Seed its decode
-	// queue before pacing so Wi-Fi and provider jitter do not drain it.
-	deadline := time.Now()
-	for _, packet := range prime {
-		if err := send(packet, 0); err != nil {
-			return time.Time{}, err
-		}
-	}
-	supplied := time.Now()
 	for {
 		readStart := time.Now()
 		select {
@@ -234,24 +180,36 @@ func (s *deviceCaptureSession) sendDevicePackets(ctx context.Context, turn *xiao
 			return time.Time{}, ctx.Err()
 		case packet, ok := <-packets:
 			if !ok {
-				// 2x fill finishes sending before the device finishes playing.
-				// The tail must cover the real playout end, not the last send.
-				playbackDone := playStart.Add(time.Duration(sent) * playbackFrame)
-				if end.Before(playbackDone) {
-					end = playbackDone
+				return end, ctx.Err()
+			}
+			sourceWait := time.Since(readStart)
+			if end.IsZero() {
+				if err := start(); err != nil {
+					return time.Time{}, err
 				}
-				return end, nil
+				if err := s.publishPlayback(turn, echo); err != nil {
+					return time.Time{}, err
+				}
+			} else {
+				trace.starve(sourceWait)
+				if err := waitPlayback(ctx, time.Until(nextPlaybackDeadline(end))); err != nil {
+					return time.Time{}, err
+				}
+			}
+			writeStart := time.Now()
+			if writeStart.After(renewReadDeadline) {
+				if err := s.refreshReplyReadDeadline(turn); err != nil {
+					return time.Time{}, err
+				}
+				renewReadDeadline = writeStart.Add(deviceSocketIdleTimeout / 2)
+			}
+			if err := s.sendPacket(turn, packet); err != nil {
+				return time.Time{}, err
 			}
 			now := time.Now()
-			trace.starve(now.Sub(supplied))
-			supplied = now
-			deadline = nextPlaybackDeadline(deadline, now, playbackInterval(time.Duration(sent)*playbackFrame-now.Sub(playStart)))
-			if err := waitPlayback(ctx, time.Until(deadline)); err != nil {
-				return time.Time{}, err
-			}
-			if err := send(packet, now.Sub(readStart)); err != nil {
-				return time.Time{}, err
-			}
+			progress()
+			trace.packet(now, end, sourceWait, now.Sub(writeStart))
+			end = playbackEndAfterPacket(end, now)
 		}
 	}
 }
@@ -266,53 +224,17 @@ func (s *deviceCaptureSession) publishPlayback(turn *xiaozhi.Turn, echo *realtim
 	})
 }
 
-func primeDevicePlayback(ctx context.Context, packets <-chan []byte) ([][]byte, error) {
-	var first []byte
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case packet, ok := <-packets:
-		if !ok {
-			return nil, nil
-		}
-		first = packet
-	}
-	prime := make([][]byte, 1, playbackPrime)
-	prime[0] = first
-	for len(prime) < playbackPrime {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case packet, ok := <-packets:
-			if !ok {
-				return prime, nil
-			}
-			prime = append(prime, packet)
-		default:
-			return prime, nil // Do not wait for a second packet before sending the first.
-		}
-	}
-	return prime, nil
+// nextPlaybackDeadline includes the next packet in the estimated lead bound.
+// After a source pause, this permits at most a bounded recovery burst.
+func nextPlaybackDeadline(end time.Time) time.Time {
+	return end.Add(-(playbackBuffer - 1) * playbackFrame)
 }
 
-// playbackInterval picks the send step for the current lead of the send clock
-// over the firmware playout clock. Below the target lead the playout clock
-// gains on the send clock, so send at 2x until the buffer is rebuilt.
-func playbackInterval(ahead time.Duration) time.Duration {
-	if ahead < playbackTargetLead {
-		return playbackFillFrame
+func playbackEndAfterPacket(end, sentAt time.Time) time.Time {
+	if sentAt.After(end) {
+		end = sentAt
 	}
-	return playbackFrame
-}
-
-func nextPlaybackDeadline(previous, now time.Time, interval time.Duration) time.Time {
-	next := previous.Add(interval)
-	// A short delay should catch up to the initial playout clock. After
-	// a longer provider pause, re-anchor instead of sending a large burst.
-	if now.Sub(next) >= playbackPrime*playbackFrame {
-		return now
-	}
-	return next
+	return end.Add(playbackFrame)
 }
 
 // A late model or TTS progress callback must not extend the connection's

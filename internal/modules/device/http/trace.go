@@ -94,8 +94,8 @@ func (t *deviceTurnTrace) packet(sentAt, playoutEnd time.Time, sourceWait, write
 	t.packets++
 }
 
-// starve records a provider gap between downlink packets. Gaps long enough
-// to drain the firmware buffer are the server-side signature of audible stutter.
+// starve records time spent waiting for the next source packet, excluding
+// intentional pacing and socket writes. It is not proof of an audible underrun.
 func (t *deviceTurnTrace) starve(gap time.Duration) {
 	if gap <= playbackStarveGap {
 		return
