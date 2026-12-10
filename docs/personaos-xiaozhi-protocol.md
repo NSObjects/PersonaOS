@@ -64,7 +64,7 @@
 
 设备语音回复连续 45 秒没有模型文本、TTS 输入或输出、下行音频帧发送进展时结束本轮。只要持续有进展，回复无固定总时长，也不按 PCM 累计字节数截断。超时后，服务端发送已排队的完整 Opus 帧，再以 `tts/stop` 收尾。
 
-网页与设备在识别文本进入 Agent 后共用 `conversationSession` / `ConversationTurn`，统一管理服务端历史、单轮运行、取消、事件序列和成功提交。设备只保留小智协议所需的录音/播放 generation fence；`RunWithDelivery` 在成功写出终止事件后提交历史，不代表已获得硬件播放完成 ACK。设备会话为连接私有，不冒用管理员身份，不启用管理员长期记忆。设备仍采用 Raw Opus WebSocket；网页仍采用现有录音与 NDJSON 适配，Ogg/WebM 和设备 Raw Opus 在转换为 Ogg 页流后统一进入 `recognizeOpusSource`，共用 ASR 收发、异常诊断和结束处理；`StreamReply` 自行取得统一的语音和 Agent 运行时快照。网页流式 Opus 对话通过受管理的同源 `/api/demo/voice/live` WebSocket 入口，在录音开始前预留会话轮次，和小智统一执行 `ConversationTurn.RunSpeech`，覆盖 ASR、输入确认、Agent/TTS、取消及终止；非 Opus 供应商保留兼容路径，文本对话仍使用原有接口。网页每轮重新连接，设备保持长连接。固件不在本轮修改。
+网页与设备在识别文本进入 Agent 后共用 `conversationSession` / `ConversationTurn`，统一管理服务端历史、单轮运行、取消、事件序列和成功提交。设备只保留小智协议所需的录音/播放 generation fence；`RunWithDelivery` 在成功写出终止事件后提交历史，不代表已获得硬件播放完成 ACK。设备会话为连接私有，不冒用管理员身份，不启用管理员长期记忆。设备仍采用 Raw Opus WebSocket；网页仍采用现有录音与 NDJSON 适配，Ogg/WebM 和设备 Raw Opus 在转换为 Ogg 页流后统一进入 `recognizeOpusSource`，共用 ASR 收发、异常诊断和结束处理；`StreamReply` 自行取得统一的语音和 Agent 运行时快照。网页流式 Opus 对话通过受管理的同源 `/api/demo/voice/live` WebSocket 入口，在录音开始前预留会话轮次。小智设备则在设备 generation fence 下独立执行 ASR 和 TTS 连接预热，不等待上一轮 Agent 清理；识别完成后才预留共享会话轮次，并把已取得的识别结果交给同一个 `ConversationTurn.RunSpeech` 完成输入确认、Agent/TTS、取消及终止，不重复执行 ASR。未完成识别的设备轮次仍由设备 trace 记录，不占用 Agent 历史。非 Opus 供应商保留兼容路径，文本对话仍使用原有接口。网页每轮重新连接，设备保持长连接。固件不在本轮修改。
 
 
 ## Device Session V2 可选协议（#205 / #120）
