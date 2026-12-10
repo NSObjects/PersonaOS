@@ -9,3 +9,8 @@ Normal web trajectory POST /api/demo/chat?trajectory=1 used ConversationTurn.Run
 ## Remaining known boundary
 
 Long-term memory admission in completeChat precedes terminal transport delivery; the current patch intentionally does not change that contract or memory_queued semantics. Need separate review of cancellation/queue admission and lease lifecycle, avoiding new distributed state. #231 paid acceptance still pending; do not claim semantic memory effectiveness or true client playback acknowledgement. Legacy non-trajectory endpoint remains a stateless compatibility path. Browser and paid model acceptance remain manual.
+
+
+## Network tool failure policy
+
+Existing turnToolPolicy already enforces read-only duplicate result reuse and an execution budget. Extend that same policy for weather, public web search and configured HTTP tools: after the exact existing provider-unavailable feedback is returned, subsequent new requests to that same tool in this Agent turn reuse the failure without network IO. Identical cached read-only queries keep their prior result; successful writes are not cached. Argument correction and not-found responses do not set this failure latch. Independent tools and subsequent turns are unaffected. Concurrent requests already admitted before the first failure are not canceled; this is not exactly-once execution, nor a global provider circuit breaker. For configured HTTP tools an exact matching response body is conservatively treated as failure. Existing knowledge guard #238 remains separate until merged. No additional model calls or new dependencies. Tests exercise Eino GET duplicate/changed arguments, next-turn reset, built-in network tool correction/independent tool, and POST failure suppression.
