@@ -125,6 +125,8 @@ type deviceCaptureSession struct {
 	authorize    func(context.Context) error
 	traces       *deviceTraceStore
 	onDisconnect func()
+	// Non-nil only for a negotiated V2 session; owned by the socket reader.
+	heartbeat *sessionHeartbeat
 	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
 	// Discovery is owned exclusively by the connection reader.
@@ -164,7 +166,7 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 		return
 	}
 	for {
-		if err := s.conn.SetReadDeadline(time.Now().Add(deviceSocketIdleTimeout)); err != nil {
+		if err := s.conn.SetReadDeadline(s.readDeadline()); err != nil {
 			return
 		}
 		kind, data, err := s.conn.ReadMessage()
@@ -198,6 +200,11 @@ func (s *deviceCaptureSession) handle(ctx context.Context, kind int, data []byte
 	}
 	if kind != websocket.TextMessage {
 		return false
+	}
+	if s.heartbeat != nil {
+		if msg, err := xiaozhi.ParseSessionControl(data, s.sessionID); err == nil && msg.Type == xiaozhi.SessionHeartbeat {
+			return s.handleHeartbeat(msg)
+		}
 	}
 	if s.mcp != nil && isMCPMessage(data) {
 		return s.handleMCP(data)
