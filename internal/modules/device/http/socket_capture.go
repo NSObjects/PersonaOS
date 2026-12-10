@@ -270,14 +270,17 @@ func (s *deviceCaptureSession) handleControl(ctx context.Context, control xiaozh
 	case xiaozhi.ListenStart:
 		if control.Mode == xiaozhi.ModeRealtime {
 			if !s.realtimeEnabled {
-				s.turns.Abort()
+				// A previous realtime stop may still be draining ASR. A new
+				// explicit start supersedes that capture and its late result.
+				s.resetRealtime(false)
 				s.active = nil
 				s.realtimeEnabled = true
 			}
 			return true
 		}
-		if s.realtimeEnabled {
-			s.stopRealtime()
+		if s.realtimeEnabled || s.active == nil {
+			// No half-duplex capture owns the input. Fence any previous
+			// realtime capture, including one draining after listen/stop.
 			s.resetRealtime(false)
 			s.realtimeEnabled = false
 		}

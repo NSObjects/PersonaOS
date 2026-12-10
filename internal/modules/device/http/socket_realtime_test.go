@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,68 @@ import (
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 )
+
+func TestRealtimeStopThenRestartFencesOldCapture(t *testing.T) {
+	for _, mode := range []xiaozhi.ListeningMode{xiaozhi.ModeRealtime, xiaozhi.ModeManual} {
+		t.Run(string(mode), func(t *testing.T) {
+			testRealtimeRestart(t, mode)
+		})
+	}
+}
+
+func testRealtimeRestart(t *testing.T, mode xiaozhi.ListeningMode) {
+	t.Helper()
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	release := make(chan struct{})
+	releaseOld := sync.OnceFunc(func() { close(release) })
+	var captures atomic.Int32
+	conn := deviceTestConn(t, func(ctx context.Context, source agent.OpusPageSource, signals agent.RecognitionSignals) (agent.SpeechRecognition, error) {
+		if captures.Add(1) != 1 {
+			return simulateRecognition(ctx, source, signals)
+		}
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		<-release
+		return agent.SpeechRecognition{Text: "obsolete recognition"}, nil
+	}, testReply)
+	t.Cleanup(releaseOld)
+	sid := readFirmwareHello(t, conn)
+	sendCaptureControl(t, conn, sid, deviceStartState, xiaozhi.ModeRealtime)
+	sendRealtimePacket(t, conn)
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("first recognition did not start")
+	}
+	sendCaptureControl(t, conn, sid, deviceStopState, "")
+	sendCaptureControl(t, conn, sid, deviceStartState, mode)
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("restart did not cancel previous capture")
+	}
+	sendRealtimePacket(t, conn)
+	if mode == xiaozhi.ModeManual {
+		sendCaptureControl(t, conn, sid, deviceStopState, "")
+	}
+	releaseOld()
+	var event deviceEvent
+	if err := conn.ReadJSON(&event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != sttMessage || event.Text != simulatedTranscript || event.SessionID != sid {
+		t.Fatalf("stale recognition crossed restart: %+v", event)
+	}
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStartState)
+	assertTestPacket(t, conn)
+	assertTestPacket(t, conn)
+	assertReplyEvent(t, conn, sid, ttsMessage, deviceStopState)
+	if captures.Load() != 2 {
+		t.Fatalf("captures=%d, want two", captures.Load())
+	}
+}
 
 func TestRealtimeWakeDeliversReply(t *testing.T) {
 	conn := deviceTestConn(t, simulateRecognition, testReply)
