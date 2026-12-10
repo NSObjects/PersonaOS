@@ -184,7 +184,10 @@ func (s *deviceCaptureSession) playDevicePackets(ctx context.Context, turn *xiao
 	if err := s.publishPlayback(turn, echo); err != nil {
 		return time.Time{}, err
 	}
+	return s.sendDevicePackets(ctx, turn, prime, packets, trace, progress)
+}
 
+func (s *deviceCaptureSession) sendDevicePackets(ctx context.Context, turn *xiaozhi.Turn, prime [][]byte, packets <-chan []byte, trace *deviceTurnTrace, progress func()) (time.Time, error) {
 	var end time.Time
 	var renewReadDeadline time.Time
 	sent := 0
