@@ -174,7 +174,9 @@ func TestVisionCommitHoldsAuthorityGuard(t *testing.T) {
 	f := newUploadFixture(t)
 	in := visionUploadRequest{
 		credentials: xiaozhi.Credentials{MAC: uploadTestMAC, Token: f.token},
-		sessionID: uploadTestSession, revision: 1, sequence: 1,
+		sessionID:   uploadTestSession,
+		revision:    1,
+		sequence:    1,
 	}
 	u, release, err := f.h.connections.reserveVisionUpload(f.device, in, catalog.VisionConfig{Enabled: true}, time.Now())
 	if err != nil {
