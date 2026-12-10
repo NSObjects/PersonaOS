@@ -213,8 +213,12 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		if kind == websocket.TextMessage && s.mcpEnabled {
-			s.expireActions(time.Now())
+		if s.mcpEnabled {
+			now := time.Now()
+			s.expireMCPDiscovery(now)
+			if kind == websocket.TextMessage {
+				s.expireActions(now)
+			}
 		}
 		if !s.handle(ctx, kind, data) {
 			closeDeviceSocket(s.conn, websocket.ClosePolicyViolation, "invalid or unsupported device capture")
