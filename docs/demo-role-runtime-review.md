@@ -9,3 +9,8 @@ Normal web trajectory POST /api/demo/chat?trajectory=1 used ConversationTurn.Run
 ## Remaining known boundary
 
 Long-term memory admission in completeChat precedes terminal transport delivery; the current patch intentionally does not change that contract or memory_queued semantics. Need separate review of cancellation/queue admission and lease lifecycle, avoiding new distributed state. #231 paid acceptance still pending; do not claim semantic memory effectiveness or true client playback acknowledgement. Legacy non-trajectory endpoint remains a stateless compatibility path. Browser and paid model acceptance remain manual.
+
+
+## Knowledge tool review
+
+The role-specific knowledge tool already fixes authorized corpus versions from the published snapshot and uses a 2s read timeout. Its no-retry instruction did not enforce the behavior at runtime: after a backend error/timeout, an additional model tool call could run retrieval again in the same turn. A turn-local atomic failure latch now returns the existing unavailable result without retrieval after the first observed failure, preserves cancellation and resets with each newly constructed tool. Successful calls and empty results do not set the latch; legitimate follow-up queries are not disabled. Concurrent calls already admitted before failure may still complete; this is not a global circuit breaker or a guarantee of zero extra model iterations. No new cache, model, DB query or scheduling. Tests cover same-turn suppression and fresh-turn attempt. Actual provider outage behavior still requires real testing.
