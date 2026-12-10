@@ -30,10 +30,10 @@ var errRealtimeCaptureElapsed = errors.New("realtime capture window elapsed")
 // The socket reader feeds microphone packets independently of the current
 // reply. The lock fences late ASR callbacks after a wake, abort or disconnect.
 type realtimeInput struct {
-	mu       sync.Mutex
-	current  *realtimeCapture
-	slots    chan struct{}
-	empty    int
+	mu      sync.Mutex
+	current *realtimeCapture
+	slots   chan struct{}
+	empty   int
 	// A temporary upstream failure drops the failed capture, not the socket.
 	failures int
 	retryAt  time.Time
