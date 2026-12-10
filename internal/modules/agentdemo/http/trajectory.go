@@ -49,6 +49,12 @@ func (h *Handler) streamTrajectory(c *echo.Context, in usecase.ChatInput) error 
 }
 
 func writeTrajectory(ctx context.Context, w http.ResponseWriter, run func(context.Context, func(audio.Chunk) error) (usecase.ChatOutput, error)) error {
+	return writeDeliveredTrajectory(ctx, w, func(ctx context.Context, audio func(audio.Chunk) error, _ func(trajectoryFrame) error, _ func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
+		return run(ctx, audio)
+	})
+}
+
+func writeDeliveredTrajectory(ctx context.Context, w http.ResponseWriter, run func(context.Context, func(audio.Chunk) error, func(trajectoryFrame) error, func(usecase.ChatOutput) error) (usecase.ChatOutput, error)) error {
 	w.Header().Set("Content-Type", voiceStreamMIME)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -60,9 +66,7 @@ func writeTrajectory(ctx context.Context, w http.ResponseWriter, run func(contex
 		}
 		return controller.Flush()
 	}
-	return runTrajectoryFrames(ctx, write, func(ctx context.Context, audio func(audio.Chunk) error, _ func(trajectoryFrame) error, _ func(usecase.ChatOutput) error) (usecase.ChatOutput, error) {
-		return run(ctx, audio)
-	})
+	return runTrajectoryFrames(ctx, write, run)
 }
 
 func runTrajectoryFrames(ctx context.Context, write func(trajectoryFrame) error, run func(context.Context, func(audio.Chunk) error, func(trajectoryFrame) error, func(usecase.ChatOutput) error) (usecase.ChatOutput, error)) error {

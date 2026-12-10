@@ -31,6 +31,7 @@ type CompileInput struct {
 	Context              contextregistry.Snapshot
 	History              []Message
 	CurrentMessage       string
+	IdleFollowUp         bool
 	// InputBudgetRunes is a structured-mode estimate after the caller reserves
 	// output, tools and loop headroom. Legacy mode deliberately ignores it.
 	InputBudgetRunes int
@@ -95,7 +96,8 @@ func compileLegacy(in CompileInput) CompileResult {
 		out.appendInstruction(instructionBlock{string(entry.Source), entry.Text})
 	}
 	out.appendInstruction(instructionBlock{"knowledge", in.KnowledgeInstruction})
-	out.appendMessages(in.History, strings.TrimSpace(in.CurrentMessage), nil)
+	out.appendIdleInstruction(in.IdleFollowUp)
+	out.appendMessages(in.History, currentInput(in), nil, in.IdleFollowUp)
 	return out
 }
 
@@ -117,7 +119,8 @@ func compileStructured(in CompileInput) (CompileResult, error) {
 	} {
 		out.appendInstruction(block)
 	}
-	current := strings.TrimSpace(in.CurrentMessage)
+	out.appendIdleInstruction(in.IdleFollowUp)
+	current := currentInput(in)
 	remaining := in.InputBudgetRunes - out.InputRunes - utf8.RuneCountInString(current)
 	if remaining < 0 {
 		return CompileResult{}, ErrRequiredBudget
@@ -125,10 +128,10 @@ func compileStructured(in CompileInput) (CompileResult, error) {
 	contexts, remaining := out.selectContext(in.Context, remaining)
 	history, remaining := selectHistory(in.History, remaining)
 	out.HistoryOmitted = len(in.History) - len(history)
-	if err := out.appendExamples(in.Character, remaining, current); err != nil {
+	if err := out.appendExamples(in.Character, remaining, strings.TrimSpace(in.CurrentMessage)); err != nil {
 		return CompileResult{}, err
 	}
-	out.appendMessages(history, current, contexts)
+	out.appendMessages(history, current, contexts, in.IdleFollowUp)
 	return out, nil
 }
 
@@ -142,7 +145,7 @@ func (r *CompileResult) appendExamples(character domain.Character, remaining int
 	return nil
 }
 
-func (r *CompileResult) appendMessages(history []Message, current string, contexts []instructionBlock) {
+func (r *CompileResult) appendMessages(history []Message, current string, contexts []instructionBlock, idle bool) {
 	r.Messages = make([]*schema.AgenticMessage, 0, len(history)+len(contexts)+1)
 	historySize := BlockDiagnostic{ID: "history"}
 	for _, item := range history {
@@ -169,6 +172,10 @@ func (r *CompileResult) appendMessages(history []Message, current string, contex
 		r.InputRunes += utf8.RuneCountInString(block.text)
 	}
 	r.Messages = append(r.Messages, schema.UserAgenticMessage(current))
-	r.Blocks = append(r.Blocks, blockDiagnostic("current_user", current))
+	id := "current_user"
+	if idle {
+		id = "idle_follow_up_event"
+	}
+	r.Blocks = append(r.Blocks, blockDiagnostic(id, current))
 	r.InputRunes += utf8.RuneCountInString(current)
 }

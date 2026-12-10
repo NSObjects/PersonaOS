@@ -38,7 +38,12 @@ func compileChatPrompt(ctx context.Context, in ChatInput, active domain.Publishe
 		Context:            runtimeContextSnapshot(ctx, in, recalled),
 		History:            trimRecentHistory(in.History),
 		CurrentMessage:     in.Message,
+		IdleFollowUp:       in.origin == TurnOriginIdleFollowUp,
 		InputBudgetRunes:   budget.InputRunes,
+	}
+	if input.IdleFollowUp {
+		input.Context = contextregistry.NewSnapshot("", "", "")
+		input.ControlInstruction = ""
 	}
 	if knowledge {
 		input.KnowledgeInstruction = knowledgeInstruction

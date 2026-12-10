@@ -29,6 +29,7 @@ func Register(group *echo.Group, h *Handler) {
 	group.GET("/demo/voice/live", h.withVoice(func(next *Handler, c *echo.Context) error { return next.LiveVoice(c) }))
 	group.GET("/demo/sessions/:id/events", h.SessionEvents)
 	group.POST("/demo/sessions/:id/interrupt", h.InterruptSession)
+	group.POST("/demo/sessions/:id/idle-follow-up", h.IdleFollowUp)
 	group.GET("/demo/resource-options", h.withVoice(func(next *Handler, c *echo.Context) error { return next.ResourceOptions(c) }))
 	group.GET("/demo/status", h.withVoice(func(next *Handler, c *echo.Context) error { return next.RuntimeStatus(c) }))
 	group.GET("/demo/memory/:id", h.InspectMemory)
