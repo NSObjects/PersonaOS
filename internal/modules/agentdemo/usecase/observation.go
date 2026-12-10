@@ -241,7 +241,10 @@ func (h *executionCallbacks) OnEndWithStreamOutput(ctx context.Context, _ *callb
 		var finishReason string
 		first := false
 		for {
-			value, err := output.Recv()
+			value, err := output.RecvWithContext(ctx)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				err = ctxErr
+			}
 			if err != nil {
 				if errors.Is(err, io.EOF) {
 					err = nil
