@@ -81,7 +81,7 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	assertAppError(t, err, apperr.ErrNotFound)
 	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{
 		DeviceTypeID: device.ID, VoiceID: voice.ID,
-	}); err != nil {
+	}, false); err != nil {
 		t.Fatal(err)
 	}
 	first, err := active.Apply(ctx, device.ID, 99)
@@ -93,7 +93,7 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: device.ID}); err != nil {
+	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: device.ID}, false); err != nil {
 		t.Fatal(err)
 	}
 	unchanged, err := active.FindActive(ctx, device.ID)
@@ -103,7 +103,7 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	}
 	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{
 		DeviceTypeID: device.ID, VoiceID: voice.ID,
-	}); err != nil {
+	}, false); err != nil {
 		t.Fatal(err)
 	}
 	voice.Enabled = false
@@ -116,7 +116,7 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	if err != nil || unchanged.Version != 1 || unchanged.Voice == nil {
 		t.Fatalf("failed Apply() changed active snapshot: %+v, %v", unchanged, err)
 	}
-	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: device.ID}); err != nil {
+	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: device.ID}, false); err != nil {
 		t.Fatal(err)
 	}
 	second, err := active.Apply(ctx, device.ID, 99)
@@ -134,7 +134,7 @@ func TestActiveConfigDemoMySQL(t *testing.T) {
 	assertDeviceSkillPublishRollback(t, resources, drafts, active, stored, nonce)
 	// Failed capability publications leave the draft unchanged. Clear it
 	// before testing an independent character migration.
-	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: device.ID}); err != nil {
+	if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: device.ID}, false); err != nil {
 		t.Fatal(err)
 	}
 	checkStructuredPublication(t, ctx, uc, reopened, stored)
@@ -205,7 +205,7 @@ func assertDeviceSkillPublishRollback(t *testing.T, resources *catalogmysql.Reso
 	t.Cleanup(func() {
 		// t.Context is canceled before cleanup runs.
 		cleanupCtx := context.Background()
-		if _, err := drafts.Save(cleanupCtx, domain.DeviceTypeCapabilities{DeviceTypeID: deviceID}); err != nil {
+		if _, err := drafts.Save(cleanupCtx, domain.DeviceTypeCapabilities{DeviceTypeID: deviceID}, false); err != nil {
 			t.Errorf("clear device skill draft: %v", err)
 		}
 		for _, id := range ids {
@@ -238,7 +238,7 @@ func assertDeviceSkillPublishRollback(t *testing.T, resources *catalogmysql.Reso
 		{[]int64{action}, "unbound device action", action},
 		{[]int64{first, second}, "duplicate device skill reference", second},
 	} {
-		if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: deviceID, SkillIDs: tc.skills}); err != nil {
+		if _, err := drafts.Save(ctx, domain.DeviceTypeCapabilities{DeviceTypeID: deviceID, SkillIDs: tc.skills}, false); err != nil {
 			t.Fatal(err)
 		}
 		_, err := active.Apply(ctx, deviceID, previous.PublishedBy)

@@ -132,7 +132,7 @@ func loadActiveCandidate(tx *gorm.DB, deviceTypeID int64) (domain.PublishSnapsho
 		return domain.PublishSnapshotInput{}, inframysql.MapReadError(err, "device type", "lock device type")
 	}
 	var character characterModel
-	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+	if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
 		First(&character, "id = ?", device.CharacterID).Error; err != nil {
 		return domain.PublishSnapshotInput{}, inframysql.MapReadError(err, "character", "read character")
 	}
@@ -142,7 +142,7 @@ func loadActiveCandidate(tx *gorm.DB, deviceTypeID int64) (domain.PublishSnapsho
 	}
 	candidate := domain.PublishSnapshotInput{
 		DeviceType: device.domain(), Character: resolved,
-		Draft: domain.DeviceTypeCapabilities{DeviceTypeID: deviceTypeID},
+		Draft: domain.DeviceTypeCapabilities{DeviceTypeID: deviceTypeID, Vision: device.draftVision()},
 	}
 	if err := loadActiveResources(tx, &candidate); err != nil {
 		return domain.PublishSnapshotInput{}, err
@@ -158,7 +158,7 @@ func loadActiveResources(tx *gorm.DB, candidate *domain.PublishSnapshotInput) er
 	}
 	for _, link := range links {
 		var row resourceModel
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		if err := tx.Clauses(clause.Locking{Strength: clause.LockingStrengthShare}).
 			First(&row, "id = ?", link.ResourceID).Error; err != nil {
 			return inframysql.MapReadError(err, "capability resource", "load capability resource")
 		}

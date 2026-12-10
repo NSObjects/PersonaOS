@@ -106,20 +106,27 @@ func modelCharacter(c domain.Character) (characterModel, error) {
 }
 
 type deviceTypeModel struct {
-	ID            int64          `gorm:"primaryKey"`
-	Code          string         `gorm:"type:varchar(64);uniqueIndex;not null"`
-	Name          string         `gorm:"type:varchar(160);not null"`
-	Description   string         `gorm:"type:text"`
-	CharacterID   int64          `gorm:"not null;index"`
-	Character     characterModel `gorm:"foreignKey:CharacterID;references:ID;constraint:OnUpdate:RESTRICT,OnDelete:RESTRICT"`
-	HasCamera     bool           `gorm:"not null"`
-	HasMicrophone bool           `gorm:"not null"`
-	HasSpeaker    bool           `gorm:"not null"`
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID               int64          `gorm:"primaryKey"`
+	Code             string         `gorm:"type:varchar(64);uniqueIndex;not null"`
+	Name             string         `gorm:"type:varchar(160);not null"`
+	Description      string         `gorm:"type:text"`
+	CharacterID      int64          `gorm:"not null;index"`
+	Character        characterModel `gorm:"foreignKey:CharacterID;references:ID;constraint:OnUpdate:RESTRICT,OnDelete:RESTRICT"`
+	HasCamera        bool           `gorm:"not null"`
+	HasMicrophone    bool           `gorm:"not null"`
+	HasSpeaker       bool           `gorm:"not null"`
+	VisionEnabled    bool           `gorm:"not null;default:false"`
+	VisionIntervalMS int            `gorm:"not null;default:0"`
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func (deviceTypeModel) TableName() string { return "device_types" }
+
+func (m deviceTypeModel) draftVision() domain.VisionConfig {
+	return domain.VisionConfig{Enabled: m.VisionEnabled, IntervalMS: m.VisionIntervalMS}
+}
+
 func (m deviceTypeModel) domain() domain.DeviceType {
 	return domain.DeviceType{
 		ID: m.ID, Code: m.Code, Name: m.Name, Description: m.Description, CharacterID: m.CharacterID,
