@@ -191,12 +191,84 @@ func connectedTestDevice(t *testing.T, recognize deviceRecognizer, reply deviceR
 	return conn, handler
 }
 
+func TestCaptureEndpointIsIdempotent(t *testing.T) {
+	input := newCaptureInput()
+	input.enqueue([]byte{0x18, 1, 2})
+	input.enqueue([]byte{0x18, 1, 2})
+	packets := 0
+	eos := false
+	err := input.sendPages(t.Context(), func(page []byte) error {
+		if bytes.HasSuffix(page, []byte{0x18, 1, 2}) {
+			packets++
+			input.endpoint()
+			input.endpoint()
+		}
+		if len(page) == 27 && page[5]&4 != 0 {
+			eos = true
+		}
+		return nil
+	})
+	input.enqueue([]byte{0x18, 1, 2})
+	input.end()
+	if err != nil || packets != 1 || !eos || input.count != 2 {
+		t.Fatalf("endpoint: packets=%d eos=%t accepted=%d err=%v", packets, eos, input.count, err)
+	}
+}
+
 func TestCaptureSourceCancellation(t *testing.T) {
 	input := newCaptureInput()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := input.sendPages(ctx, func([]byte) error { return nil }); !errors.Is(err, context.Canceled) {
+	if err := input.sendPages(ctx, func([]byte) error {
+		t.Error("canceled capture wrote a page")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled source returned %v", err)
+	}
+}
+
+func TestCaptureCancellationDoesNotSendQueuedAudioOrEOS(t *testing.T) {
+	input := newCaptureInput()
+	input.enqueue([]byte{0x18, 1, 2})
+	input.enqueue([]byte{0x18, 1, 2})
+	input.end()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pages := 0
+	err := input.sendPages(ctx, func([]byte) error {
+		pages++
+		if pages == 2 {
+			cancel()
+		}
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || pages != 2 {
+		t.Fatalf("canceled capture: pages=%d err=%v, want only header and first audio", pages, err)
+	}
+}
+
+func TestCaptureManualStopDrainsQueuedAudioBeforeEOS(t *testing.T) {
+	input := newCaptureInput()
+	for range 3 {
+		input.enqueue([]byte{0x18, 1, 2})
+	}
+	input.end()
+	packets := 0
+	eos := false
+	err := input.sendPages(t.Context(), func(page []byte) error {
+		if eos {
+			t.Error("unexpected page after EOS")
+		}
+		if bytes.HasSuffix(page, []byte{0x18, 1, 2}) {
+			packets++
+		}
+		if len(page) == 27 && page[5]&4 != 0 {
+			eos = true
+		}
+		return nil
+	})
+	if err != nil || packets != 3 || !eos {
+		t.Fatalf("manual stop: packets=%d eos=%t err=%v", packets, eos, err)
 	}
 }
 
