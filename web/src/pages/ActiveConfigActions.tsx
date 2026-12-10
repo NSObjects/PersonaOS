@@ -43,7 +43,7 @@ const ActiveConfigActions: React.FC<Props> = ({ device, canApply }) => {
       setOpen(true);
       message.success('配置已应用到 Demo');
     } catch {
-      message.error('配置应用失败，请检查资源是否已停用');
+      message.error('配置应用失败，请检查资源与摄像头配置');
     } finally {
       setBusy(false);
     }
@@ -71,6 +71,11 @@ const ActiveConfigActions: React.FC<Props> = ({ device, canApply }) => {
             <Descriptions.Item label="Tools">{names(active.tools)}</Descriptions.Item>
             <Descriptions.Item label="Skills">{names(active.skills)}</Descriptions.Item>
             <Descriptions.Item label="知识库">{names(active.knowledge_bases)}</Descriptions.Item>
+            <Descriptions.Item label="视觉采集">
+              {active.capabilities.vision?.enabled
+                ? <Space size="small"><Tag color="success">已启用</Tag>{active.capabilities.vision.interval_ms || 1000} ms</Space>
+                : <Tag>已关闭</Tag>}
+            </Descriptions.Item>
             <Descriptions.Item label="配置状态">
               <Space size="small"><Tag color="success">已生效</Tag>第 {active.version} 次应用</Space>
             </Descriptions.Item>

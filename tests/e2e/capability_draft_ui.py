@@ -279,6 +279,28 @@ def main():
             assert_draft(request, a3, voice["id"], [], [], [])
             assert_draft(request, a4, 0, [tool["id"]], [skill["id"]], [knowledge["id"]])
 
+            # Camera metadata alone does not enable capture; only the draft
+            # editor switch and a successful publish authorize it.
+            for device in [a3, a4]:
+                row = page.get_by_role("row").filter(has_text=device["code"])
+                row.get_by_text("能力草稿", exact=True).click()
+                modal = page.get_by_role("dialog")
+                switch = modal.get_by_role("switch", name="视觉采集")
+                expect(switch).not_to_be_checked()
+                if device == a3:
+                    expect(switch).to_be_disabled()
+                    modal.locator(".ant-modal-close").click()
+                else:
+                    expect(switch).to_be_enabled()
+                    switch.click()
+                    interval = modal.get_by_role("spinbutton", name="采集间隔（毫秒）")
+                    expect(interval).to_be_enabled()
+                    interval.fill("1500")
+                    modal.get_by_role("button", name="保存草稿").click()
+                expect(modal).not_to_be_visible(timeout=20000)
+            draft_a4 = assert_draft(request, a4, 0, [tool["id"]], [skill["id"]], [knowledge["id"]])
+            assert draft_a4["vision"] == {"enabled": True, "interval_ms": 1500}, draft_a4
+
             # Runtime-facing configuration must not exist until explicit apply.
             assert_status(request, "GET", f"/api/device-types/{a3['id']}/active-config", 404)
             for device in [a3, a4]:
@@ -294,6 +316,8 @@ def main():
             active_a4 = api_get(request, f"/api/device-types/{a4['id']}/active-config")
             assert active_a3["version"] == active_a4["version"] == 1
             assert active_a3["character"]["id"] == active_a4["character"]["id"]
+            assert not active_a3["capabilities"].get("vision", {}).get("enabled", False)
+            assert active_a4["capabilities"]["vision"] == {"enabled": True, "interval_ms": 1500}
             assert active_a3["voice"]["id"] == voice["id"]
             assert active_a4.get("voice") is None
             assert [item["id"] for item in active_a4["tools"]] == [tool["id"]]
