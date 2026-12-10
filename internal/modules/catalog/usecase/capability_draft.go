@@ -11,7 +11,7 @@ import (
 // CapabilityDraftStore reads and atomically replaces unpublished device-type selections.
 type CapabilityDraftStore interface {
 	Find(context.Context, int64) (domain.DeviceTypeCapabilities, error)
-	Save(context.Context, domain.DeviceTypeCapabilities, bool) (domain.DeviceTypeCapabilities, error)
+	Save(ctx context.Context, selection domain.DeviceTypeCapabilities, preserveVision bool) (domain.DeviceTypeCapabilities, error)
 }
 
 // CapabilityDraftUsecase coordinates draft reads and writes without publishing them.
@@ -23,12 +23,13 @@ func NewCapabilityDraftUsecase(store CapabilityDraftStore) *CapabilityDraftUseca
 }
 
 // CapabilityDraftInput contains editable device-type resource references.
+// Omitted or null Vision preserves the stored draft policy.
 type CapabilityDraftInput struct {
-	VoiceID           int64                `json:"voice_id"`
-	ToolIDs           []int64              `json:"tool_ids"`
-	SkillIDs          []int64              `json:"skill_ids"`
-	KnowledgeBaseIDs  []int64              `json:"knowledge_base_ids"`
-	Vision            *domain.VisionConfig `json:"vision"`
+	VoiceID          int64                `json:"voice_id"`
+	ToolIDs          []int64              `json:"tool_ids"`
+	SkillIDs         []int64              `json:"skill_ids"`
+	KnowledgeBaseIDs []int64              `json:"knowledge_base_ids"`
+	Vision           *domain.VisionConfig `json:"vision"`
 }
 
 func (u *CapabilityDraftUsecase) ready(ctx context.Context, deviceTypeID int64) error {

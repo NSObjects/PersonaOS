@@ -106,7 +106,8 @@ func findCapabilityDraft(tx *gorm.DB, deviceTypeID int64) (domain.DeviceTypeCapa
 }
 
 // Save atomically validates resource existence, active state and kind, then
-// replaces all links for a product model. It never publishes a configuration.
+// replaces all links and optionally the vision policy for a product model.
+// It never publishes a configuration.
 //
 //nolint:funlen // Keep the validation and atomic replacement transaction together.
 func (s *CapabilityDraftStore) Save(ctx context.Context, selection domain.DeviceTypeCapabilities, preserveVision bool) (domain.DeviceTypeCapabilities, error) {
@@ -195,7 +196,7 @@ func saveVisionDraft(tx *gorm.DB, device deviceTypeModel, valid *domain.DeviceTy
 		valid.Vision = vision
 		return nil
 	}
-	if err := tx.Model(&deviceTypeModel{}).Where("id = ?", device.ID).Updates(map[string]any{
+	if err := tx.Model(&deviceTypeModel{}).Where("id = ?", device.ID).UpdateColumns(map[string]any{
 		"vision_enabled": valid.Vision.Enabled, "vision_interval_ms": valid.Vision.IntervalMS,
 	}).Error; err != nil {
 		return apperr.WrapDatabase(err, "save vision draft")
