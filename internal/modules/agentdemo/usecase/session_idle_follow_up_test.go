@@ -135,8 +135,11 @@ func idleFixtureRun(_ context.Context, in ChatInput) (ChatOutput, error) {
 }
 
 func TestIdleFailureConsumesOpportunityWithoutHistory(t *testing.T) {
-	const deliveryScenario = "delivery"
-	for _, scenario := range []string{deliveryScenario, "cancel", "wrong character", "memory", "oversized", "noop"} {
+	const (
+		deliveryScenario = "delivery"
+		silentScenario   = "silent completion"
+	)
+	for _, scenario := range []string{deliveryScenario, "cancel", "wrong character", "memory", "oversized", silentScenario} {
 		t.Run(scenario, func(t *testing.T) {
 			registry, in, session := idleSessionFixture(t)
 			ageIdleSession(session)
@@ -161,7 +164,7 @@ func TestIdleFailureConsumesOpportunityWithoutHistory(t *testing.T) {
 					out.MemoryQueued = true
 				case "oversized":
 					out.Reply = strings.Repeat("字", maxIdleFollowUpRunes+1)
-				case "noop":
+				case silentScenario:
 					out.Reply = ""
 				}
 				return out, nil
@@ -172,7 +175,7 @@ func TestIdleFailureConsumesOpportunityWithoutHistory(t *testing.T) {
 				}
 				return nil
 			})
-			if (err == nil) != (scenario == "noop") || delivered != (scenario == "noop" || scenario == deliveryScenario) {
+			if (err == nil) != (scenario == silentScenario) || delivered != (scenario == silentScenario || scenario == deliveryScenario) {
 				t.Fatalf("unexpected completion: delivered=%t err=%v", delivered, err)
 			}
 			if len(session.history) != 2 || session.characterID != idleFixtureCharacter {
