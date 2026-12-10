@@ -31,6 +31,8 @@ functions/*
 .claude/settings.local.json
 
 # umi
+# 本地环境覆盖（如 dev proxy 的 API target），不应提交
+.env.local
 .umi
 .umi-production
 .umi-test
