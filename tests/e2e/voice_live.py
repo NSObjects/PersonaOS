@@ -58,7 +58,8 @@ def api(method, path, payload=None, expected=200):
     assert content_type == "application/json", (path, content_type)
     envelope = json.loads(data)
     assert envelope["code"] == 100001, (path, envelope["code"])
-    return envelope["data"], elapsed
+    # Successful commands may omit data; query callers still validate their payload.
+    return envelope.get("data"), elapsed
 
 
 def synthesize(device_id, text, output):

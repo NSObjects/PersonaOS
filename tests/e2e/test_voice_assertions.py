@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from voice_live import mentions_fixture_badge
+from voice_live import api, mentions_fixture_badge
 
 
 class VoiceBadgeTests(unittest.TestCase):
@@ -21,6 +22,21 @@ class VoiceBadgeTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertFalse(mentions_fixture_badge(text))
+
+
+class APIEnvelopeTests(unittest.TestCase):
+    def test_successful_command_can_omit_data(self):
+        with patch("voice_live.request", return_value=(b'{"code":100001}', "application/json", 12)):
+            self.assertEqual(api("POST", "/api/test-command", {}), (None, 12))
+
+    def test_query_preserves_payload(self):
+        with patch("voice_live.request", return_value=(b'{"code":100001,"data":{"ok":true}}', "application/json", 12)):
+            self.assertEqual(api("GET", "/api/test-query"), ({"ok": True}, 12))
+
+    def test_unsuccessful_envelope_is_rejected(self):
+        with patch("voice_live.request", return_value=(b'{"code":100002}', "application/json", 12)):
+            with self.assertRaises(AssertionError):
+                api("POST", "/api/test-command", {})
 
 
 if __name__ == "__main__":
