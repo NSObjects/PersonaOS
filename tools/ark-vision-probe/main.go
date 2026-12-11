@@ -20,9 +20,11 @@ import (
 	"time"
 )
 
-const endpoint = "https://ark.cn-beijing.volces.com/api/v3/responses"
-const maxImage = 10 << 20
-const typeKey = "type"
+const (
+	endpoint = "https://ark.cn-beijing.volces.com/api/v3/responses"
+	maxImage = 10 << 20
+	typeKey  = "type"
+)
 
 type result struct {
 	Model        string          `json:"model"`
@@ -50,8 +52,8 @@ func imageInput(path string) ([]byte, image.Config, string, error) {
 	if err != nil {
 		return nil, image.Config{}, "", err
 	}
-	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, maxImage+1))
+	err = errors.Join(err, f.Close())
 	if err != nil {
 		return nil, image.Config{}, "", err
 	}
@@ -161,12 +163,11 @@ func run(ctx context.Context, client *http.Client, key, model, question string, 
 	if err != nil {
 		return out, err
 	}
-	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return out, fmt.Errorf("Ark HTTP %d", resp.StatusCode)
+		return out, errors.Join(fmt.Errorf("ark HTTP %d", resp.StatusCode), resp.Body.Close())
 	}
 	err = readStream(resp.Body, start, &out)
-	return out, err
+	return out, errors.Join(err, resp.Body.Close())
 }
 
 func main() {
