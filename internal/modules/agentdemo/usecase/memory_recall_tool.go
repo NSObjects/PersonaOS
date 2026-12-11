@@ -56,6 +56,9 @@ func (u *ChatUsecase) resolveTurnTools(ctx context.Context, in ChatInput, active
 	if recall := u.memory.newRecallTool(in, scope, active.Tools); recall != nil {
 		tools = append(tools, recall)
 	}
+	if view := newCurrentViewTool(ctx, active); view != nil {
+		tools = append(tools, view)
+	}
 	return tools, knowledgeTool != nil, nil
 }
 
