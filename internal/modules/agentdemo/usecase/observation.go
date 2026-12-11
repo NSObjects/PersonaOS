@@ -330,6 +330,9 @@ func componentOutput(value callbacks.CallbackOutput) (string, *schema.TokenUsage
 		return detail, usage, reason
 	}
 	if out := tool.ConvCallbackOutput(value); out != nil {
+		if out.ToolOutput != nil {
+			return fmt.Sprintf("Structured tool result: %d parts (content omitted)", len(out.ToolOutput.Parts)), nil, ""
+		}
 		return out.Response, nil, ""
 	}
 	return "", nil, ""
