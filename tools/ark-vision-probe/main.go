@@ -22,42 +22,53 @@ import (
 
 const endpoint = "https://ark.cn-beijing.volces.com/api/v3/responses"
 const maxImage = 10 << 20
+const typeKey = "type"
 
 type result struct {
-	Model string `json:"model"`
-	Width int `json:"width"`
-	Height int `json:"height"`
-	ImageBytes int `json:"image_bytes"`
-	FirstEventMS *int64 `json:"first_event_ms"`
-	FirstTextMS *int64 `json:"first_text_ms"`
-	TotalMS int64 `json:"total_ms"`
-	Answer string `json:"answer"`
-	Usage json.RawMessage `json:"usage,omitempty"`
+	Model        string          `json:"model"`
+	Width        int             `json:"width"`
+	Height       int             `json:"height"`
+	ImageBytes   int             `json:"image_bytes"`
+	FirstEventMS *int64          `json:"first_event_ms"`
+	FirstTextMS  *int64          `json:"first_text_ms"`
+	TotalMS      int64           `json:"total_ms"`
+	Answer       string          `json:"answer"`
+	Usage        json.RawMessage `json:"usage,omitempty"`
 }
 
 type event struct {
-	Type string `json:"type"`
-	Delta string `json:"delta"`
+	Type     string `json:"type"`
+	Delta    string `json:"delta"`
 	Response struct {
-		Usage json.RawMessage `json:"usage"`
-		Status string `json:"status"`
+		Usage  json.RawMessage `json:"usage"`
+		Status string          `json:"status"`
 	} `json:"response"`
 }
 
 func imageInput(path string) ([]byte, image.Config, string, error) {
 	f, err := os.Open(path)
-	if err != nil { return nil, image.Config{}, "", err }
-	defer f.Close()
+	if err != nil {
+		return nil, image.Config{}, "", err
+	}
+	defer func() { _ = f.Close() }()
 	b, err := io.ReadAll(io.LimitReader(f, maxImage+1))
-	if err != nil { return nil, image.Config{}, "", err }
-	if len(b) > maxImage { return nil, image.Config{}, "", errors.New("image exceeds 10 MiB") }
+	if err != nil {
+		return nil, image.Config{}, "", err
+	}
+	if len(b) > maxImage {
+		return nil, image.Config{}, "", errors.New("image exceeds 10 MiB")
+	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
-	if err != nil { return nil, cfg, "", err }
+	if err != nil {
+		return nil, cfg, "", err
+	}
 	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 32000000 {
 		return nil, cfg, "", errors.New("unsupported dimensions")
 	}
-	if format != "jpeg" && format != "png" { return nil, cfg, "", errors.New("use JPEG or PNG") }
-	return b, cfg, "image/"+format, nil
+	if format != "jpeg" && format != "png" {
+		return nil, cfg, "", errors.New("use JPEG or PNG")
+	}
+	return b, cfg, "image/" + format, nil
 }
 
 func elapsed(start time.Time) *int64 {
@@ -77,55 +88,83 @@ func readStream(body io.Reader, start time.Time, out *result) error {
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
 			continue
 		}
-		if line != "" || len(data) == 0 { continue }
+		if line != "" || len(data) == 0 {
+			continue
+		}
 		payload := strings.Join(data, "\n")
 		data = data[:0]
-		if payload == "[DONE]" { break }
+		if payload == "[DONE]" {
+			break
+		}
 		var e event
-		if err := json.Unmarshal([]byte(payload), &e); err != nil { return errors.New("invalid SSE JSON event") }
-		if out.FirstEventMS == nil { out.FirstEventMS = elapsed(start) }
+		if err := json.Unmarshal([]byte(payload), &e); err != nil {
+			return errors.New("invalid SSE JSON event")
+		}
+		if out.FirstEventMS == nil {
+			out.FirstEventMS = elapsed(start)
+		}
 		switch e.Type {
 		case "response.output_text.delta":
-			if out.FirstTextMS == nil && strings.TrimSpace(e.Delta) != "" { out.FirstTextMS = elapsed(start) }
-			if answer.Len()+len(e.Delta) > 1<<20 { return errors.New("answer exceeds limit") }
+			if out.FirstTextMS == nil && strings.TrimSpace(e.Delta) != "" {
+				out.FirstTextMS = elapsed(start)
+			}
+			if answer.Len()+len(e.Delta) > 1<<20 {
+				return errors.New("answer exceeds limit")
+			}
 			answer.WriteString(e.Delta)
 		case "response.completed":
-			if e.Response.Status != "" && e.Response.Status != "completed" { return errors.New("response not completed") }
+			if e.Response.Status != "" && e.Response.Status != "completed" {
+				return errors.New("response not completed")
+			}
 			out.Answer = answer.String()
 			out.Usage = e.Response.Usage
 			out.TotalMS = *elapsed(start)
-			if out.FirstTextMS == nil { return errors.New("empty answer") }
+			if out.FirstTextMS == nil {
+				return errors.New("empty answer")
+			}
 			return nil
 		case "error", "response.failed", "response.incomplete":
 			return fmt.Errorf("provider stream terminated: %s", e.Type)
 		}
 	}
-	if err := scanner.Err(); err != nil { return err }
+	if err := scanner.Err(); err != nil {
+		return err
+	}
 	return errors.New("stream ended without response.completed")
 }
 
 func run(ctx context.Context, client *http.Client, key, model, question string, b []byte, cfg image.Config, mime string) (result, error) {
-	out := result{Model:model, Width:cfg.Width, Height:cfg.Height, ImageBytes:len(b)}
+	out := result{Model: model, Width: cfg.Width, Height: cfg.Height, ImageBytes: len(b)}
 	payload, err := json.Marshal(map[string]any{
-		"model":model, "stream":true, "store":false,
-		"thinking":map[string]string{"type":"disabled"},
-		"max_output_tokens":1024,
-		"input":[]any{map[string]any{"role":"user","content":[]any{
-			map[string]string{"type":"input_image","image_url":"data:"+mime+";base64,"+base64.StdEncoding.EncodeToString(b)},
-			map[string]string{"type":"input_text","text":question},
+		"model":             model,
+		"stream":            true,
+		"store":             false,
+		"thinking":          map[string]string{typeKey: "disabled"},
+		"max_output_tokens": 1024,
+		"input": []any{map[string]any{"role": "user", "content": []any{
+			map[string]string{typeKey: "input_image", "image_url": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b)},
+			map[string]string{typeKey: "input_text", "text": question},
 		}}},
 	})
-	if err != nil { return out, err }
+	if err != nil {
+		return out, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
-	if err != nil { return out, err }
+	if err != nil {
+		return out, err
+	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	start := time.Now()
 	resp, err := client.Do(req)
-	if err != nil { return out, err }
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { return out, fmt.Errorf("Ark HTTP %d", resp.StatusCode) }
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return out, fmt.Errorf("Ark HTTP %d", resp.StatusCode)
+	}
 	err = readStream(resp.Body, start, &out)
 	return out, err
 }
@@ -141,15 +180,21 @@ func main() {
 		os.Exit(2)
 	}
 	b, cfg, mime, err := imageInput(*path)
-	if err != nil { fail(err) }
+	if err != nil {
+		fail(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	client := &http.Client{Timeout:90*time.Second, CheckRedirect:func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	out, err := run(ctx, client, key, *model, *question, b, cfg, mime)
-	if err != nil { fail(err) }
+	if err != nil {
+		fail(err)
+	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil { fail(err) }
+	if err := enc.Encode(out); err != nil {
+		fail(err)
+	}
 }
 
 func fail(err error) {
