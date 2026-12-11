@@ -8,6 +8,7 @@ import (
 
 	"github.com/cloudwego/eino/schema"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 )
 
@@ -57,5 +58,40 @@ func TestCurrentViewFencesCanceledRead(t *testing.T) {
 	result, err := view.InvokableRun(ctx, &schema.ToolArgument{Text: emptyToolArguments})
 	if result != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled frame escaped")
+	}
+}
+
+func TestCurrentViewRegistration(t *testing.T) {
+	read := DeviceViewReader(func(context.Context, uint64) (vision.Frame, error) {
+		t.Fatal("registration must not read camera")
+		return vision.Frame{}, nil
+	})
+	for _, tc := range []struct {
+		name     string
+		bound    bool
+		hardware bool
+		enabled  bool
+		version  int64
+		want     bool
+	}{
+		{name: "authorized", bound: true, hardware: true, enabled: true, version: 1, want: true},
+		{name: "unbound", hardware: true, enabled: true, version: 1},
+		{name: "no camera", bound: true, enabled: true, version: 1},
+		{name: "policy off", bound: true, hardware: true, version: 1},
+		{name: "unpublished", bound: true, hardware: true, enabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.bound {
+				ctx = WithDeviceView(ctx, read)
+			}
+			active := domain.PublishedDeviceConfig{Version: tc.version}
+			active.DeviceType.HasCamera = tc.hardware
+			active.Capabilities.Vision.Enabled = tc.enabled
+			view := newCurrentViewTool(ctx, active)
+			if (view != nil) != tc.want {
+				t.Fatalf("unexpected registration: %v", view != nil)
+			}
+		})
 	}
 }
