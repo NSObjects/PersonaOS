@@ -44,3 +44,9 @@ ffplay -f s16le -ar 24000 -ac 1 /tmp/reply.pcm
 停止测试进程，恢复原服务和原 OTA 配置，再触发设备 OTA 取回原有效凭证。不要将临时 token 写入生产配置。测试不修改原服务数据库或设备注册信息。
 
 本阶段只验证下行；不宣称端到端延迟、打断、ASR、MCP 或 AEC 已通过。基线完成后再修改播放时钟、状态切换或回声策略。
+
+## 5. 误打断和异常回复的日志
+
+同一个 `device_session_id` 内，用 `capture_id` 对齐首次接受的 ASR 候选、首次拒绝的候选，以及最终转写是否启动回复。`reason` 和 `playback_overlap` 记录回声文本判定，`playback_turn` 是比较时对应的播放轮次。`interrupted_turn` 是实际取消的旧轮次，最终转写日志中的 `turn` 可与 `device voice execution` 对齐。重合度基于已提交给 TTS 的文本，无法确定声音的来源。
+
+需要核对原话时，在现有启动命令前加 `PERSONAOS_DEVICE_VOICE_LOG_TEXT=1`。该开关默认关闭。开启后，服务日志会记录 ASR 候选、用于比较的播报文本尾部、最终转写和已交付回复的预览，每个字段最多 160 个 Unicode 字符。用这组日志区分「识别错了」和「识别正确但回复偏题」。日志预览可能包含对话内容，复现结束后移除该环境变量。

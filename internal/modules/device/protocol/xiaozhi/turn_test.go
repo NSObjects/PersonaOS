@@ -16,8 +16,12 @@ func TestTurnCancellationAndGeneration(t *testing.T) {
 	if _, err := turns.Begin(context.Background()); !errors.Is(err, ErrTurnUnavailable) {
 		t.Fatal("second active turn accepted")
 	}
-	turns.Abort()
-	turns.Abort()
+	if got := turns.Abort(); got != first.Number() {
+		t.Fatalf("aborted turn = %d, want %d", got, first.Number())
+	}
+	if got := turns.Abort(); got != 0 {
+		t.Fatalf("aborted idle turn = %d, want 0", got)
+	}
 	if !errors.Is(first.Context().Err(), context.Canceled) {
 		t.Fatal("abort did not cancel active work")
 	}

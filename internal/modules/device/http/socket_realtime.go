@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/NSObjects/go-speech/speecherr"
 	"github.com/gorilla/websocket"
@@ -35,14 +36,16 @@ type realtimeInput struct {
 	slots   chan struct{}
 	empty   int
 	// A temporary upstream failure drops the failed capture, not the socket.
-	failures int
-	retryAt  time.Time
-	playback atomic.Pointer[realtimePlayback]
+	failures    int
+	retryAt     time.Time
+	playback    atomic.Pointer[realtimePlayback]
+	nextCapture uint64 // Guarded by mu; never reused within the connection.
 }
 
 // The reply worker appends synthesized text while the ASR receiver compares
 // candidates. Each playback owns its text so late workers cannot replace it.
 type realtimePlayback struct {
+	turn  uint64
 	mu    sync.Mutex
 	text  string
 	until time.Time
@@ -69,31 +72,43 @@ func (p *realtimePlayback) end() {
 	p.until = time.Now().Add(realtimeEchoTail)
 }
 
-// acceptSpeech evaluates one playback snapshot. The overlap returned for
-// diagnostics is the same score used by the heuristic, not acoustic evidence.
-func (rt *realtimeInput) acceptSpeech(text string) (accepted bool, runes int, overlap float64) {
+// decideSpeech compares the ASR candidate with one snapshot of submitted TTS text.
+// Its score describes text overlap and cannot identify the acoustic source.
+func (rt *realtimeInput) decideSpeech(text string, includeText bool) realtimeSpeechDecision {
 	text = normalizePlaybackText(text)
-	runes = len([]rune(text))
+	decision := realtimeSpeechDecision{runes: utf8.RuneCountInString(text), accepted: true, reason: "no_playback"}
 	p := rt.playback.Load()
 	if p == nil {
-		return true, runes, 0
+		return decision
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.until.IsZero() && time.Now().After(p.until) {
-		return true, runes, 0
+		decision.reason = "echo_window_elapsed"
+		return decision
+	}
+	decision.playbackTurn = p.turn
+	if includeText {
+		decision.playbackTail = playbackEchoTailRunes(p.text)
 	}
 	if text == "" {
-		return false, 0, 0
+		decision.accepted, decision.reason = false, "empty_candidate"
+		return decision
 	}
 	if strings.Contains(p.text, text) {
-		return false, runes, 1
+		decision.accepted, decision.reason, decision.overlap = false, "playback_substring", 1
+		return decision
 	}
 	// Use a bounded tail for the ordered match. This is submitted TTS text,
 	// not confirmed audible audio; keep the existing heuristic until AEC
 	// and interruption are validated on the actual device.
-	overlap = orderedOverlap(text, playbackEchoTailRunes(p.text))
-	return overlap < realtimeEchoOrderThreshold, runes, overlap
+	decision.overlap = orderedOverlap(text, playbackEchoTailRunes(p.text))
+	decision.accepted = decision.overlap < realtimeEchoOrderThreshold
+	decision.reason = "below_overlap_threshold"
+	if !decision.accepted {
+		decision.reason = "ordered_playback_overlap"
+	}
+	return decision
 }
 
 // realtimeEchoOrderThreshold is the ordered-overlap fraction above which
@@ -143,6 +158,7 @@ func playbackEchoTailRunes(text string) string {
 }
 
 type realtimeCapture struct {
+	number         uint64
 	input          *captureInput
 	cancel         context.CancelFunc
 	conversationID string
@@ -166,7 +182,8 @@ func (s *deviceCaptureSession) captureRealtime(ctx context.Context, packet []byt
 			return
 		}
 		captureCtx, cancel := context.WithTimeoutCause(ctx, realtimeCaptureTimeout, errRealtimeCaptureElapsed)
-		current := &realtimeCapture{input: newCaptureInput(), cancel: cancel}
+		rt.nextCapture++
+		current := &realtimeCapture{number: rt.nextCapture, input: newCaptureInput(), cancel: cancel}
 		if s.conversationState != nil {
 			current.conversationID = s.conversationState.Current()
 			current.endVoice = s.voiceCancel
@@ -224,12 +241,12 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 			if ctx.Err() != nil {
 				return false
 			}
-			accepted, runes, overlap := s.realtime.acceptSpeech(text)
-			if accepted {
+			decision := s.realtime.decideSpeech(text, s.logVoiceText)
+			if decision.accepted {
 				// Accept is called for ASR partial/final text before Speech.
 				// This heuristic can accept an interjection, not prove acoustic origin.
 				firstSpeech.Do(func() {
-					s.interruptRealtimeReply(current, runes, overlap)
+					s.interruptRealtimeReply(current, decision, text)
 					if s.warmup != nil {
 						stopWarmup = s.warmup(ctx, s.deviceTypeID)
 					}
@@ -237,9 +254,7 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 				return true
 			}
 			echo.Do(func() {
-				log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
-					Int("runes", runes).Float64("playback_overlap", overlap).
-					Msg("realtime recognition rejected by playback text heuristic")
+				s.realtimeDecisionLog(current, decision, text).Msg("realtime recognition rejected by playback text heuristic")
 			})
 			return false
 		},
@@ -255,18 +270,23 @@ func (s *deviceCaptureSession) runRealtimeCapture(parent, ctx context.Context, c
 	s.finishRealtimeCapture(parent, current, result, err)
 }
 
-func (s *deviceCaptureSession) interruptRealtimeReply(current *realtimeCapture, runes int, overlap float64) {
+func (s *deviceCaptureSession) interruptRealtimeReply(current *realtimeCapture, decision realtimeSpeechDecision, text string) {
 	rt := &s.realtime
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	if rt.current == current && s.turns.Abort() {
-		log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
-			Int("recognized_runes", runes).Float64("playback_overlap", overlap).
-			Msg("realtime reply interrupted by speech")
-		if err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState}); err != nil {
-			log.Debug().Err(err).Msg("stop realtime device playback")
-			closeSocket(s.conn)
-		}
+	if rt.current != current {
+		return
+	}
+	aborted := s.turns.Abort()
+	event := s.realtimeDecisionLog(current, decision, text)
+	if aborted == 0 {
+		event.Msg("realtime recognition accepted")
+		return
+	}
+	event.Uint64("interrupted_turn", aborted).Msg("realtime reply interrupted by speech")
+	if err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState}); err != nil {
+		log.Debug().Err(err).Msg("stop realtime device playback")
+		closeSocket(s.conn)
 	}
 }
 
@@ -289,7 +309,7 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 		}
 		return
 	case err != nil:
-		log.Warn().Int64("device_id", s.deviceID).
+		log.Warn().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).Uint64("capture_id", current.number).
 			Interface("execution_failure", agent.DescribeExecutionFailure(err, "", "asr")).Msg("device realtime recognition failed")
 		if rt.retryRecognition(err, time.Now()) {
 			return // The next eligible microphone packet opens a fresh stream.
@@ -302,18 +322,24 @@ func (s *deviceCaptureSession) finishRealtimeCapture(ctx context.Context, curren
 	rt.clearFailures()
 	// The recognizer normally signals speech before returning a final result.
 	// Recheck under the same lock before starting the new generation.
-	if s.turns.Abort() {
-		log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).Msg("realtime reply interrupted by recognition final")
+	if aborted := s.turns.Abort(); aborted != 0 {
+		s.realtimeCaptureLog(current).Uint64("interrupted_turn", aborted).Msg("realtime reply interrupted by recognition final")
 		if err := s.writeEvent(deviceEvent{Type: ttsMessage, State: deviceStopState}); err != nil {
 			closeSocket(s.conn)
 			return
 		}
 	}
-	if !s.startTurn(ctx, xiaozhi.ModeRealtime, nil, func(context.Context) (agent.SpeechRecognition, error) {
+	turn := s.startTurn(ctx, xiaozhi.ModeRealtime, nil, func(context.Context) (agent.SpeechRecognition, error) {
 		return result, nil
-	}) {
+	})
+	if turn == nil {
+		s.realtimeCaptureLog(current).Msg("realtime recognition final could not start reply")
 		s.requestRealtimeEnd(current, xiaozhi.ConversationReasonBusy, websocket.CloseTryAgainLater, "device realtime reply busy")
+		return
 	}
+	s.voiceLogText(s.realtimeCaptureLog(current).Uint64("turn", turn.Number()).
+		Int("recognized_runes", utf8.RuneCountInString(result.Text)), "transcript_preview", result.Text).
+		Msg("realtime recognition final started reply")
 }
 
 // retryRecognition is called under realtime.mu. Retry only classified transient

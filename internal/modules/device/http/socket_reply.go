@@ -100,7 +100,7 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	})
 	packets := make(chan []byte, playbackQueue)
 	done := make(chan deviceReplyResult, 1)
-	echo := &realtimePlayback{}
+	echo := &realtimePlayback{turn: turn.Number()}
 	defer echo.end()
 	// Start before the first spoken text is submitted. The packet path also
 	// uses this hook for producers that supply PCM without a TTS text stream.

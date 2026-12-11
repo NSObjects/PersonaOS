@@ -57,13 +57,16 @@ func (s *Turns) Finish(turn *Turn) bool {
 	return true
 }
 
-// Abort cancels and invalidates the current lease and reports whether one existed.
-func (s *Turns) Abort() bool {
+// Abort cancels and invalidates the current lease and returns its number, or zero.
+func (s *Turns) Abort() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	active := s.active != nil
+	if s.active == nil {
+		return 0
+	}
+	number := s.active.number
 	s.release()
-	return active
+	return number
 }
 
 // Close prevents further turns and cancels any active work.

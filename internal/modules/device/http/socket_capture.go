@@ -153,6 +153,7 @@ type deviceCaptureSession struct {
 	warmup       func(context.Context, int64) func()
 	authorize    func(context.Context) error
 	traces       *deviceTraceStore
+	logVoiceText bool
 	onDisconnect func()
 	conversation *agent.DeviceConversation
 	turns        xiaozhi.Turns
@@ -321,25 +322,25 @@ func (s *deviceCaptureSession) start(ctx context.Context, mode xiaozhi.Listening
 			signals.Final = input.endpoint
 		}
 		return s.recognize(ctx, input.sendPages, signals)
-	})
+	}) != nil
 }
 
-func (s *deviceCaptureSession) startTurn(ctx context.Context, mode xiaozhi.ListeningMode, input *captureInput, recognize recognizeTurn) bool {
+func (s *deviceCaptureSession) startTurn(ctx context.Context, mode xiaozhi.ListeningMode, input *captureInput, recognize recognizeTurn) *xiaozhi.Turn {
 	// Pin the exact Agent context before a worker can block in authorization.
 	// Realtime calls this under realtime.mu; other callers are the reader.
 	conversation := s.conversation
 	if conversation == nil {
-		return false
+		return nil
 	}
 	select {
 	case s.slots <- struct{}{}:
 	default:
-		return false
+		return nil
 	}
 	turn, err := s.turns.Begin(ctx)
 	if err != nil {
 		<-s.slots
-		return false
+		return nil
 	}
 	if input != nil {
 		input.turn = turn
@@ -352,7 +353,7 @@ func (s *deviceCaptureSession) startTurn(ctx context.Context, mode xiaozhi.Liste
 		defer func() { s.turns.Finish(turn) }()
 		s.executeTurn(turn, mode, conversation, recognize)
 	}()
-	return true
+	return turn
 }
 
 func (s *deviceCaptureSession) executeTurn(turn *xiaozhi.Turn, mode xiaozhi.ListeningMode, pinned *agent.DeviceConversation, recognize recognizeTurn) {
@@ -396,7 +397,7 @@ func (s *deviceCaptureSession) runRecognizedReply(ctx context.Context, turn *xia
 	if err != nil {
 		return err
 	}
-	_, err = conversation.RunSpeech(ctx, agent.SpeechTurn{
+	out, err := conversation.RunSpeech(ctx, agent.SpeechTurn{
 		Recognize: func(context.Context) (agent.SpeechRecognition, error) {
 			return result, nil
 		},
@@ -411,6 +412,10 @@ func (s *deviceCaptureSession) runRecognizedReply(ctx context.Context, turn *xia
 		},
 		Deliver: func(agent.ChatOutput) error { return s.deliverReply(turn) },
 	})
+	if err == nil && s.logVoiceText {
+		s.voiceLogText(log.Info().Int64("device_id", s.deviceID).Str("device_session_id", s.sessionID).
+			Uint64("turn", turn.Number()), "reply_preview", out.Reply).Msg("device voice reply delivered")
+	}
 	return err
 }
 

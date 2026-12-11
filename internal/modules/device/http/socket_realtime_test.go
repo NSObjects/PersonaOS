@@ -231,24 +231,24 @@ func TestRealtimePlaybackEchoFilter(t *testing.T) {
 		{"今天天汽很好", false},
 	} {
 		t.Run(tt.text, func(t *testing.T) {
-			if got, _, _ := rt.acceptSpeech(tt.text); got != tt.want {
+			if got := rt.decideSpeech(tt.text, false).accepted; got != tt.want {
 				t.Fatalf("accept speech = %t, want %t", got, tt.want)
 			}
 		})
 	}
 	echo.end()
-	if got, _, _ := rt.acceptSpeech("天气很好"); got {
+	if got := rt.decideSpeech("天气很好", false).accepted; got {
 		t.Fatalf("accept speech immediately after playback = %t, want false", got)
 	}
 	echo.until = time.Unix(0, 0)
-	if got, _, _ := rt.acceptSpeech("天气很好"); !got {
+	if got := rt.decideSpeech("天气很好", false).accepted; !got {
 		t.Fatalf("accept speech after echo window = %t, want true", got)
 	}
 }
 
 func TestRealtimeEchoDecisionReportsActualScore(t *testing.T) {
 	var rt realtimeInput
-	echo := &realtimePlayback{}
+	echo := &realtimePlayback{turn: 7}
 	echo.appendText("甲乙丙丁")
 	rt.playback.Store(echo)
 	for _, tt := range []struct {
@@ -256,20 +256,27 @@ func TestRealtimeEchoDecisionReportsActualScore(t *testing.T) {
 		accepted bool
 		runes    int
 		score    float64
+		reason   string
 	}{
-		{"甲乙", false, 2, 1},
-		{"甲乙丙戊", false, 4, 0.75},
-		{"丁丙乙甲", true, 4, 0.25},
-		{"...", false, 0, 0},
+		{"甲乙", false, 2, 1, "playback_substring"},
+		{"甲乙丙戊", false, 4, 0.75, "ordered_playback_overlap"},
+		{"丁丙乙甲", true, 4, 0.25, "below_overlap_threshold"},
+		{"...", false, 0, 0, "empty_candidate"},
 	} {
-		accepted, runes, score := rt.acceptSpeech(tt.text)
-		if accepted != tt.accepted || runes != tt.runes || score != tt.score {
-			t.Fatalf("candidate %q: accepted=%t runes=%d score=%v", tt.text, accepted, runes, score)
-		}
+		t.Run(tt.reason, func(t *testing.T) {
+			want := realtimeSpeechDecision{
+				accepted: tt.accepted, runes: tt.runes, overlap: tt.score,
+				reason: tt.reason, playbackTurn: 7, playbackTail: "甲乙丙丁",
+			}
+			if got := rt.decideSpeech(tt.text, true); got != want {
+				t.Fatalf("candidate %q: got %+v, want %+v", tt.text, got, want)
+			}
+		})
 	}
 	echo.until = time.Unix(0, 0)
-	if accepted, runes, score := rt.acceptSpeech("甲乙"); !accepted || runes != 2 || score != 0 {
-		t.Fatalf("expired playback: accepted=%t runes=%d score=%v", accepted, runes, score)
+	want := realtimeSpeechDecision{accepted: true, runes: 2, reason: "echo_window_elapsed"}
+	if got := rt.decideSpeech("甲乙", true); got != want {
+		t.Fatalf("expired playback: got %+v, want %+v", got, want)
 	}
 }
 

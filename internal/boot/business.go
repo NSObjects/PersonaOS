@@ -181,7 +181,8 @@ func newDeviceSocket(i do.Injector) (*devicehttp.SocketHandler, error) {
 		_, err := active.Get(ctx, id)
 		return err
 	}).WithRecognition(voice.RecognizeDeviceOpus).WithReply(voice.DeviceReplyRuntime(chat)).
-		WithTTSWarmup(voice.StartTTSWarmup).WithVisionConfig(active.Get, cfg.DeviceOTA.WebSocketURL), nil
+		WithTTSWarmup(voice.StartTTSWarmup).WithVisionConfig(active.Get, cfg.DeviceOTA.WebSocketURL).
+		WithVoiceTextLogging(os.Getenv("PERSONAOS_DEVICE_VOICE_LOG_TEXT") == "1"), nil
 }
 
 func catalogModule() Module {

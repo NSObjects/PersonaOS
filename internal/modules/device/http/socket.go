@@ -36,11 +36,12 @@ type SocketHandler struct {
 	// authority checks and frame commits in this single-process runtime.
 	visionAuthority sync.RWMutex
 
-	recognize   deviceRecognizer
-	reply       deviceReply
-	warmup      func(context.Context, int64) func()
-	connections connectionRegistry
-	traces      deviceTraceStore
+	recognize    deviceRecognizer
+	reply        deviceReply
+	warmup       func(context.Context, int64) func()
+	logVoiceText bool
+	connections  connectionRegistry
+	traces       deviceTraceStore
 }
 
 // NewSocket constructs the hardware connection boundary.
@@ -63,6 +64,12 @@ func (h *SocketHandler) WithReply(reply deviceReply) *SocketHandler {
 // WithTTSWarmup connects optional, capability-gated speech preparation.
 func (h *SocketHandler) WithTTSWarmup(warmup func(context.Context, int64) func()) *SocketHandler {
 	h.warmup = warmup
+	return h
+}
+
+// WithVoiceTextLogging enables bounded text previews in device voice logs.
+func (h *SocketHandler) WithVoiceTextLogging(enabled bool) *SocketHandler {
+	h.logVoiceText = enabled
 	return h
 }
 
@@ -188,7 +195,7 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	}
 	session := deviceCaptureSession{
 		conn: conn, sessionID: sessionID, deviceID: device.ID, deviceTypeID: device.DeviceTypeID,
-		recognize: h.recognize, reply: h.reply, warmup: h.warmup, traces: &h.traces,
+		recognize: h.recognize, reply: h.reply, warmup: h.warmup, traces: &h.traces, logVoiceText: h.logVoiceText,
 		authorize: func(ctx context.Context) error {
 			return h.authorize(ctx, device, credentials)
 		},
