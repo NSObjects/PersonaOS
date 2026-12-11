@@ -196,7 +196,7 @@ func TestNativeVisionUserImageContract(t *testing.T) {
 		if err == nil {
 			err = verifyVisionUserImage(body, encoded)
 		}
-		visionFixtureResponse(t, visionTextResponse, err)
+		visionFixtureResponse(t, w, visionTextResponse, err)
 	})
 	msg, err := mdl.Generate(ctx, []*schema.AgenticMessage{{
 		Role: schema.AgenticRoleTypeUser,
@@ -244,12 +244,12 @@ func TestNativeVisionEnhancedToolContract(t *testing.T) {
 			if err == nil {
 				err = verifyVisionToolDefinition(body)
 			}
-			visionFixtureResponse(t, visionFunctionResponse, err)
+			visionFixtureResponse(t, w, visionFunctionResponse, err)
 		case 2:
 			if err == nil {
 				err = verifyVisionOutput(body, camera.jpeg)
 			}
-			visionFixtureResponse(t, visionTextResponse, err)
+			visionFixtureResponse(t, w, visionTextResponse, err)
 		default:
 			http.Error(w, "unexpected extra model invocation", http.StatusBadRequest)
 		}
