@@ -61,3 +61,33 @@ func TestDeviceViewReaderFencesAuthority(t *testing.T) {
 		})
 	}
 }
+
+func TestDeviceViewReaderCannotFollowReconnect(t *testing.T) {
+	f := newUploadFixture(t)
+	r := &f.h.connections
+	oldCamera := r.visionFor(1, uploadTestSession)
+	oldRead := f.h.deviceViewReader(1, 2, uploadTestSession, oldCamera)
+	f.assertStatus(t, f.request(registryJPEG(t), 1), http.StatusNoContent)
+	r.mu.Lock()
+	old := r.active[f.device.ID]
+	r.mu.Unlock()
+	r.release(f.device.ID, old)
+
+	const newSession = "replacement-view-session"
+	lease := visionRegistryFixture(t, r, f.device.ID, f.device.DeviceTypeID, newSession, true)
+	lease.vision.authorize = oldCamera.authorize
+	f.h.ApplyVisionConfig(*f.snapshot.Load())
+	jpeg := registryJPEG(t)
+	req := f.request(jpeg, 1)
+	req.Header.Set(visionSessionHeader, newSession)
+	f.assertStatus(t, req, http.StatusNoContent)
+	frame, err := oldRead(t.Context(), 1)
+	if !errors.Is(err, vision.ErrStale) || len(frame.JPEG) != 0 {
+		t.Fatalf("old reader followed reconnect: %v", err)
+	}
+	newRead := f.h.deviceViewReader(1, 2, newSession, lease.vision)
+	frame, err = newRead(t.Context(), 1)
+	if err != nil || frame.SessionID != newSession || !bytes.Equal(frame.JPEG, jpeg) {
+		t.Fatalf("new reader failed: %v", err)
+	}
+}
