@@ -19,7 +19,7 @@ func TestCurrentViewNativeImage(t *testing.T) {
 		}
 		return vision.Frame{Revision: revision, Width: 16, Height: 16, JPEG: jpeg}, nil
 	}}
-	result, err := view.InvokableRun(t.Context(), &schema.ToolArgument{Text: "{}"})
+	result, err := view.InvokableRun(t.Context(), &schema.ToolArgument{Text: emptyToolArguments})
 	if err != nil || result == nil || len(result.Parts) != 2 {
 		t.Fatal("missing native image result")
 	}
@@ -36,7 +36,7 @@ func TestCurrentViewRejectsArgumentsAndUnavailableFrame(t *testing.T) {
 		calls++
 		return vision.Frame{}, vision.ErrNoFrame
 	}}
-	for _, args := range []string{`{"device_id":7}`, "null", "{}", ""} {
+	for _, args := range []string{`{"device_id":7}`, "null", emptyToolArguments, ""} {
 		result, err := view.InvokableRun(t.Context(), &schema.ToolArgument{Text: args})
 		if err != nil || result == nil || len(result.Parts) != 1 || result.Parts[0].Type != schema.ToolPartTypeText {
 			t.Fatal("expected text-only feedback")
@@ -54,7 +54,7 @@ func TestCurrentViewFencesCanceledRead(t *testing.T) {
 		cancel()
 		return vision.Frame{Revision: 3, JPEG: []byte{255}}, nil
 	}}
-	result, err := view.InvokableRun(ctx, &schema.ToolArgument{Text: "{}"})
+	result, err := view.InvokableRun(ctx, &schema.ToolArgument{Text: emptyToolArguments})
 	if result != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled frame escaped")
 	}
