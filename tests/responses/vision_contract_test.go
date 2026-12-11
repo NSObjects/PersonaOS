@@ -86,12 +86,12 @@ type visionWireContent struct {
 }
 
 type visionWireItem struct {
-	Type    string              `json:"type"`
-	Role    string              `json:"role"`
-	CallID  string              `json:"call_id"`
-	Name    string              `json:"name"`
-	Content []visionWireContent `json:"content"`
-	Output  json.RawMessage     `json:"output"`
+	Type    string          `json:"type"`
+	Role    string          `json:"role"`
+	CallID  string          `json:"call_id"`
+	Name    string          `json:"name"`
+	Content json.RawMessage `json:"content"`
+	Output  json.RawMessage `json:"output"`
 }
 
 type visionWireRequest struct {
@@ -145,8 +145,10 @@ const visionFunctionResponse = `{"id":"resp_probe1","object":"response","created
 
 const visionTextResponse = `{"id":"resp_probe2","object":"response","created_at":1,"model":"fixture","status":"completed","output":[{"type":"message","id":"msg_probe","role":"assistant","status":"completed","content":[{"type":"output_text","text":"red square","annotations":[]}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 
-func visionFixtureResponse(w http.ResponseWriter, body string, err error) {
+func visionFixtureResponse(t *testing.T, w http.ResponseWriter, body string, err error) {
+	t.Helper()
 	if err != nil {
+		t.Logf("fixture rejected request: %s", err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -194,7 +196,7 @@ func TestNativeVisionUserImageContract(t *testing.T) {
 		if err == nil {
 			err = verifyVisionUserImage(body, encoded)
 		}
-		visionFixtureResponse(w, visionTextResponse, err)
+		visionFixtureResponse(t, visionTextResponse, err)
 	})
 	msg, err := mdl.Generate(ctx, []*schema.AgenticMessage{{
 		Role: schema.AgenticRoleTypeUser,
@@ -204,7 +206,7 @@ func TestNativeVisionUserImageContract(t *testing.T) {
 		},
 	}})
 	if err != nil || calls.Load() != 1 || visionContractText(msg) != visionReply {
-		t.Fatal("native user image contract failed")
+		t.Fatalf("native user image contract failed: calls=%d error_type=%T", calls.Load(), err)
 	}
 }
 
@@ -213,7 +215,15 @@ func verifyVisionUserImage(body visionWireRequest, encoded string) error {
 		if item.Role != "user" {
 			continue
 		}
-		for _, content := range item.Content {
+		// EasyInputMessage permits text as a JSON string and image content as an array.
+		var parts []visionWireContent
+		if len(item.Content) == 0 || item.Content[0] == '"' {
+			continue
+		}
+		if err := json.Unmarshal(item.Content, &parts); err != nil {
+			return errors.New("invalid user image content array")
+		}
+		for _, content := range parts {
 			if content.Type == "input_image" && content.ImageURL == "data:"+visionMime+";base64,"+encoded {
 				return nil
 			}
@@ -234,12 +244,12 @@ func TestNativeVisionEnhancedToolContract(t *testing.T) {
 			if err == nil {
 				err = verifyVisionToolDefinition(body)
 			}
-			visionFixtureResponse(w, visionFunctionResponse, err)
+			visionFixtureResponse(t, visionFunctionResponse, err)
 		case 2:
 			if err == nil {
 				err = verifyVisionOutput(body, camera.jpeg)
 			}
-			visionFixtureResponse(w, visionTextResponse, err)
+			visionFixtureResponse(t, visionTextResponse, err)
 		default:
 			http.Error(w, "unexpected extra model invocation", http.StatusBadRequest)
 		}
@@ -266,7 +276,7 @@ func TestNativeVisionEnhancedToolContract(t *testing.T) {
 			break
 		}
 		if event.Err != nil {
-			t.Fatal("vision agent execution failed")
+			t.Fatalf("vision agent execution failed: requests=%d tool_calls=%d error_type=%T", calls.Load(), camera.calls.Load(), event.Err)
 		}
 		if event.Output == nil || event.Output.MessageOutput == nil {
 			continue
