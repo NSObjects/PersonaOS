@@ -34,8 +34,8 @@ type currentViewTool struct {
 var _ tool.EnhancedInvokableTool = (*currentViewTool)(nil)
 
 func newCurrentViewTool(ctx context.Context, active domain.PublishedDeviceConfig) tool.BaseTool {
-	read, _ := ctx.Value(deviceViewKey{}).(DeviceViewReader)
-	if read == nil || active.Version <= 0 || !active.DeviceType.HasCamera || !active.Capabilities.Vision.Enabled {
+	read, ok := ctx.Value(deviceViewKey{}).(DeviceViewReader)
+	if !ok || read == nil || active.Version <= 0 || !active.DeviceType.HasCamera || !active.Capabilities.Vision.Enabled {
 		return nil
 	}
 	return &currentViewTool{read: read, revision: uint64(active.Version)}
