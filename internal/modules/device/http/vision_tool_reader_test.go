@@ -31,7 +31,8 @@ func TestDeviceViewReaderFreshFrameAndExpiry(t *testing.T) {
 }
 
 func TestDeviceViewReaderFencesAuthority(t *testing.T) {
-	for _, name := range []string{"revision", "disabled", "credential", "disconnect", "cancel"} {
+	const credentialCase = "credential"
+	for _, name := range []string{"revision", "disabled", credentialCase, "disconnect", "cancel"} {
 		t.Run(name, func(t *testing.T) {
 			f := newUploadFixture(t)
 			f.assertStatus(t, f.request(registryJPEG(t), 1), http.StatusNoContent)
@@ -46,7 +47,7 @@ func TestDeviceViewReaderFencesAuthority(t *testing.T) {
 			case "disabled":
 				cfg := visionPublishedFixture(2, 2, false)
 				f.snapshot.Store(&cfg)
-			case "credential":
+			case credentialCase:
 				f.revokeAt = f.authCalls.Load() + 1
 			case "disconnect":
 				f.h.Disconnect(1)
