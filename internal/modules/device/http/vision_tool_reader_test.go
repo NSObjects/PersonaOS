@@ -1,0 +1,62 @@
+package devicehttp
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
+)
+
+func TestDeviceViewReaderFreshFrameAndExpiry(t *testing.T) {
+	f := newUploadFixture(t)
+	camera := f.h.connections.visionFor(1, uploadTestSession)
+	read := f.h.deviceViewReader(1, 2, uploadTestSession, camera)
+	if _, err := read(t.Context(), 1); !errors.Is(err, vision.ErrNoFrame) {
+		t.Fatalf("empty camera: %v", err)
+	}
+	jpeg := registryJPEG(t)
+	f.assertStatus(t, f.request(jpeg, 1), http.StatusNoContent)
+	frame, err := read(t.Context(), 1)
+	if err != nil || frame.SessionID != uploadTestSession || frame.Revision != 1 || !bytes.Equal(frame.JPEG, jpeg) {
+		t.Fatalf("expected current authorized frame: %v", err)
+	}
+	camera.frames.Prune(time.Now().Add(time.Minute))
+	if _, err := read(t.Context(), 1); !errors.Is(err, vision.ErrNoFrame) {
+		t.Fatalf("expired camera: %v", err)
+	}
+}
+
+func TestDeviceViewReaderFencesAuthority(t *testing.T) {
+	for _, name := range []string{"revision", "disabled", "credential", "disconnect", "cancel"} {
+		t.Run(name, func(t *testing.T) {
+			f := newUploadFixture(t)
+			f.assertStatus(t, f.request(registryJPEG(t), 1), http.StatusNoContent)
+			camera := f.h.connections.visionFor(1, uploadTestSession)
+			read := f.h.deviceViewReader(1, 2, uploadTestSession, camera)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			switch name {
+			case "revision":
+				cfg := visionPublishedFixture(2, 2, true)
+				f.snapshot.Store(&cfg)
+			case "disabled":
+				cfg := visionPublishedFixture(2, 2, false)
+				f.snapshot.Store(&cfg)
+			case "credential":
+				f.revokeAt = f.authCalls.Load() + 1
+			case "disconnect":
+				f.h.Disconnect(1)
+			case "cancel":
+				cancel()
+			}
+			frame, err := read(ctx, 1)
+			if err == nil || len(frame.JPEG) != 0 {
+				t.Fatal("unauthorized image escaped")
+			}
+		})
+	}
+}
