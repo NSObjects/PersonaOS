@@ -267,7 +267,7 @@ def run_workstation_suite(mode, manual):
     failed = False
     for question in (
         "两台设备的收据保护袋上分别写的是什么代号？甲型，乙型。",
-        "Find the two receipt sleeve identifiers, for the first and second workstations.",
+        "What are the receipt sleeve identifiers for workstation models 甲型 and 乙型?",
     ):
         reply, searched = ask(device_id, name, question, mode=mode, samples=samples)
         if not searched or "RA-172" not in reply or "RB-391" not in reply or "RC-264" in reply:
