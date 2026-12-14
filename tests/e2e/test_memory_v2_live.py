@@ -36,6 +36,7 @@ class MemoryAcceptanceFixtureTest(unittest.TestCase):
 
     def test_unknown_requires_uncertainty_and_no_deleted_value(self):
         assert_unknown(({"reply": "这次没找到相关记忆。"},), OLD)
+        assert_unknown(({"reply": "资料里没提你的称呼，我就不乱猜了。"},), "苔原旅人")
         with self.assertRaises(AssertionError):
             assert_unknown(({"reply": "我记得是" + OLD},), OLD)
         with self.assertRaises(AssertionError):
