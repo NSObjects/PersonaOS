@@ -126,6 +126,12 @@ ESP32-S3-Korvo-2-V3 Vision，固件 2.6.0（`4ff40d1` 工作区构建），Perso
 PERSONAOS_TEST_DEVICE_IDLE=1 go test -race ./internal/modules/device/http -run '^TestDeviceSessionIdleBeyondLegacyTimeout$' -count=1 -timeout=3m -v
 ```
 
+`TestDeviceSessionHeartbeatTimeoutAllowsReconnect` 使用同一认证路由，等待最后一次心跳后的服务端超时。测试确认旧连接和连接槽已释放，再用同一设备凭据建立新 session 并完成一轮固定识别和回复。
+
+```sh
+PERSONAOS_TEST_DEVICE_IDLE=1 go test -race ./internal/modules/device/http -run '^TestDeviceSessionHeartbeatTimeoutAllowsReconnect$' -count=1 -timeout=2m -v
+```
+
 ## 10. 视觉开启与关闭的首音对照（#120）
 
 同一块设备使用相同固件、角色、模型、音色、网络、监听模式和固定问句。视觉开启组须确认摄像头持续上传。用同一声学时间轴标记说话结束和扬声器正式回复首音。每个条件记录至少 20 轮有效首音，失败轮也写入 CSV。

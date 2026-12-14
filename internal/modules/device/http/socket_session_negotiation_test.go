@@ -1,11 +1,14 @@
 package devicehttp
 
 import (
+	"errors"
+	"net"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
 
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 )
@@ -74,6 +77,43 @@ func TestDeviceSessionIdleBeyondLegacyTimeout(t *testing.T) {
 			return
 		}
 	}
+}
+
+func TestDeviceSessionHeartbeatTimeoutAllowsReconnect(t *testing.T) {
+	if os.Getenv("PERSONAOS_TEST_DEVICE_IDLE") != "1" {
+		t.Skip("set PERSONAOS_TEST_DEVICE_IDLE=1 to measure the real heartbeat timeout")
+	}
+	dial, handler := newTestDeviceDialer(t, simulateRecognition, testReply)
+	features := &xiaozhi.HelloFeatures{DeviceSessionV2: true}
+	conn := dial()
+	hello := readSessionTestHello(t, conn, features)
+	require.NotNil(t, hello.Features)
+	require.True(t, hello.Features.DeviceSessionV2)
+	heartbeat := xiaozhi.SessionControl{Type: xiaozhi.SessionHeartbeat, SessionID: hello.SessionID}
+	start := time.Now()
+	sendIdleHeartbeat(t, conn, &heartbeat)
+	require.NoError(t, conn.SetReadDeadline(start.Add(xiaozhi.SessionHeartbeatTimeout+10*time.Second)))
+	_, _, err := conn.ReadMessage()
+	elapsed := time.Since(start)
+	var networkError net.Error
+	if err == nil || (errors.As(err, &networkError) && networkError.Timeout()) || elapsed < xiaozhi.SessionHeartbeatTimeout {
+		t.Fatalf("server heartbeat closure = %v after %s, want closure after %s", err, elapsed, xiaozhi.SessionHeartbeatTimeout)
+	}
+	t.Logf("server closed the idle connection %s after its last heartbeat", elapsed.Round(time.Millisecond))
+
+	// TCP can close just before the handler's deferred release runs.
+	require.Eventually(t, func() bool {
+		handler.connections.mu.Lock()
+		defer handler.connections.mu.Unlock()
+		return handler.connections.active[captureTestDeviceID] == nil
+	}, 2*time.Second, 10*time.Millisecond, "old device slot was not released")
+
+	next := dial()
+	nextHello := readSessionTestHello(t, next, features)
+	require.NotEqual(t, hello.SessionID, nextHello.SessionID)
+	require.NotNil(t, nextHello.Features)
+	require.True(t, nextHello.Features.DeviceSessionV2)
+	assertIdleSessionCanReply(t, next, nextHello.SessionID)
 }
 
 func sendIdleHeartbeat(t *testing.T, conn *websocket.Conn, heartbeat *xiaozhi.SessionControl) {
