@@ -14,7 +14,7 @@ def trace_evidence(trace):
     calls = 0
     images = 0
     starts = {}
-    first_model_ms = None
+    first_text_ms = None
     for event in trace["events"]:
         phase = event["phase"]
         if event["name"] == "get_current_view":
@@ -25,14 +25,14 @@ def trace_evidence(trace):
                 if not metrics:
                     raise ValueError("vision completion is missing metrics")
                 images += metrics["outcome"] == "ok"
-        if event["kind"] == "model":
+        if event["kind"] == "audio" and event["name"] == "Spoken reply text":
             if phase == "start":
                 starts[event["id"]] = event["time_ms"]
-            if phase == "first_output" and first_model_ms is None:
-                first_model_ms = event["time_ms"] - starts[event["id"]]
-    if images > calls or (first_model_ms is not None and first_model_ms < 0):
+            if phase == "first_output" and first_text_ms is None:
+                first_text_ms = event["time_ms"] - starts[event["id"]]
+    if images > calls or (first_text_ms is not None and first_text_ms < 0):
         raise ValueError("inconsistent device trace")
-    return calls, images, first_model_ms
+    return calls, images, first_text_ms
 
 
 def report(manifest):
@@ -58,7 +58,7 @@ def report(manifest):
             if turn in turns:
                 raise ValueError(f"{trial}: duplicate device turn")
             turns.add(turn)
-            calls, images, first_model_ms = trace_evidence(trace)
+            calls, images, first_text_ms = trace_evidence(trace)
             group["calls"] += calls
             if trace.get("failure"):
                 if result != "failed":
@@ -67,15 +67,15 @@ def report(manifest):
             if result == "failed":
                 continue
             audible = acoustic_delta(row, "speech_end_ms", "reply_onset_ms")
-            if audible is None or first_model_ms is None:
+            if audible is None or first_text_ms is None:
                 group["missing"] += 1
                 continue
-            for series, value in zip(timings[kind], (first_model_ms, audible, trace["duration_ms"]), strict=True):
+            for series, value in zip(timings[kind], (first_text_ms, audible, trace["duration_ms"]), strict=True):
                 series.append(value)
             group["correct"] += result == "correct" and (kind == "ordinary" or images > 0)
     for kind, group in counts.items():
         print(f"{kind}: {group}")
-        for name, samples in zip(("first_model_output", "audible_reply", "turn_duration"), timings[kind], strict=True):
+        for name, samples in zip(("reply_first_text", "audible_reply", "turn_duration"), timings[kind], strict=True):
             if samples:
                 print(f"  {name} ms, n={len(samples)} p50={percentile(samples, .5):.1f} "
                       f"p95={percentile(samples, .95):.1f}")

@@ -156,10 +156,10 @@ python3 tests/e2e/voice_latency_report.py /path/to/trials.csv --compare-vision
 trial,kind,result,trace,speech_end_ms,reply_onset_ms
 ```
 
-`kind` 使用 `visual` 或 `ordinary`，`trace` 填相对于 CSV 的设备诊断 JSON 文件名。保留失败行。失败轮可省略声学时间，缺少轨迹时报告标记为证据不足。模型首次输出可能是工具请求，正式回复首音依据现场声学标注。轮次总时长来自设备轨迹。
+`kind` 使用 `visual` 或 `ordinary`，`trace` 填相对于 CSV 的设备诊断 JSON 文件名。保留失败行。失败轮可省略声学时间，缺少轨迹时报告标记为证据不足。首段回复文字延迟从服务端开始生成语音回复算起，到第一段非空回复文字为止。正式回复首音依据现场声学标注。轮次总时长来自设备轨迹。
 
 ```sh
 python3 tests/e2e/device_vision_report.py /path/to/vision-trials.csv
 ```
 
-正确的画面回答须同时有成功的取图事件。画面组须达到 80%，普通语音组至少要有 10 次完成且所有普通语音轮的视觉调用次数为零。缺少证据或未通过时退出码为 2。报告汇总模型首次输出、可听首音和轮次时长的样本数与 P50/P95。
+正确的画面回答须同时有成功的取图事件。画面组须达到 80%，普通语音组至少要有 10 次完成且所有普通语音轮的视觉调用次数为零。缺少证据或未通过时退出码为 2。报告汇总首段回复文字延迟、可听首音和轮次时长的样本数与 P50/P95。

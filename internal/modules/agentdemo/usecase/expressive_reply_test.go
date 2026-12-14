@@ -109,6 +109,7 @@ func assertExpressiveSpeechTrace(t *testing.T, events []ExecutionEvent, submitte
 	t.Helper()
 	const submittedStage = "TTS submitted text"
 	var start, end, audioEnd bool
+	var replyFirstOutputs int
 	for _, event := range events {
 		switch {
 		case event.Name == submittedStage && event.Phase == executionStart:
@@ -117,11 +118,13 @@ func assertExpressiveSpeechTrace(t *testing.T, events []ExecutionEvent, submitte
 				strings.Contains(event.Input, "Text format: "+string(tts.TextInlineTag))
 		case event.Name == submittedStage && event.Phase == executionEnd:
 			end = event.Output == submitted
+		case event.Name == "Spoken reply text" && event.Phase == executionFirst:
+			replyFirstOutputs++
 		case event.Name == "TTS audio stream" && event.Phase == executionEnd:
 			audioEnd = strings.Contains(event.Output, "Audio bytes:") && strings.Contains(event.Output, "Sample rate: 48000 Hz")
 		}
 	}
-	if !start || !end || !audioEnd {
+	if !start || !end || !audioEnd || replyFirstOutputs != 1 {
 		t.Fatalf("missing speech trace details: %+v", events)
 	}
 }

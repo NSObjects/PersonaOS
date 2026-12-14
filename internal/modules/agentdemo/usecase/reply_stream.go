@@ -441,11 +441,13 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 }
 
 func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, send func(string, bool) error, start time.Time) speechReply {
+	textStage := startExecutionStage(ctx, "audio", "Spoken reply text", "")
 	var firstText time.Duration
 	filter := newSpeechTextFilter()
 	markText := func(text string) {
 		if firstText == 0 && strings.TrimSpace(text) != "" {
 			firstText = time.Since(start)
+			textStage.firstOutput()
 		}
 	}
 	if in.expressive {
@@ -468,6 +470,7 @@ func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active
 		return send(text, true)
 	}, nil)
 	modelDone := time.Since(start)
+	textStage.finish("", err)
 	if err == nil && !in.expressive {
 		err = send(filter.Finish(), false)
 	}

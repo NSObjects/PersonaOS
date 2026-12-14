@@ -13,12 +13,13 @@ def event(kind, name, phase, event_id, time, **fields):
 
 
 def device_trace(turn, *, outcome=None, dropped=0):
-    events = [event("model", "AgenticModel", "start", 1, 200),
-              event("model", "AgenticModel", "first_output", 1, 350)]
+    events = [event("audio", "Spoken reply text", "start", 1, 200),
+              event("model", "AgenticModel", "first_output", 2, 250),
+              event("audio", "Spoken reply text", "first_output", 1, 350)]
     if outcome:
         name = "get_current_view"
-        events.extend([event("tool", name, "start", 2, 380),
-                       event("vision", name, "end", 3, 510, vision={"outcome": outcome})])
+        events.extend([event("tool", name, "start", 3, 380),
+                       event("vision", name, "end", 4, 510, vision={"outcome": outcome})])
     return {"schema_version": 1, "device_id": 4, "session_id": "test-session",
             "turn": turn, "duration_ms": 2200, "dropped_events": dropped, "events": events}
 
