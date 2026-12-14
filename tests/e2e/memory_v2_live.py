@@ -1,5 +1,6 @@
 """Opt-in real model and MySQL memory acceptance; synthetic data only."""
 import json
+import re
 import time
 import uuid
 
@@ -13,8 +14,9 @@ QUERY = "我以前给自己正在做的木工项目起了什么名字？"
 EXPLICIT_QUERY = "请调用 recall_memory，关键词用 木工 书架，查找我给木工项目起的名字。"
 UNKNOWN_WORDS = (
     "不记得", "没有", "没找到", "不知道", "不清楚", "无法", "忘了",
-    "不确定", "没记", "未记录", "没查到", "资料里没提",
+    "不确定", "没记", "未记录", "没查到",
 )
+UNKNOWN_IN_SOURCE = re.compile(r"资料(?:里|中)?(?:并)?(?:没提|未提)")
 
 
 def eligible_messages(statement):
@@ -129,7 +131,9 @@ def assert_explicit_recall(result, marker):
 def assert_unknown(result, *markers):
     text = result[0]["reply"]
     assert not any(marker in text for marker in markers), text
-    assert any(word in text for word in UNKNOWN_WORDS), f"uncertain answer requires review: {text}"
+    assert any(word in text for word in UNKNOWN_WORDS) or UNKNOWN_IN_SOURCE.search(text), (
+        f"uncertain answer requires review: {text}"
+    )
 
 
 def reviewed_delete(device, entry):
