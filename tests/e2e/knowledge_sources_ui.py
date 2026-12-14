@@ -96,16 +96,20 @@ def verify_knowledge_sources(page, request):
     reapplied = put(request, active_path, {})
     assert reapplied["knowledge_bases"][0]["reference"] == updated["version"], reapplied
     updated_second = next(item for item in updated["sources"] if item["name"] == "station-b.txt")
-    confirm(page, second, "重建")
-    expect(second).not_to_contain_text(updated_second["revision"], timeout=30000)
-    expect(second).to_contain_text(replacement_hash, timeout=30000)
+    reindex_url = BASE + source_path + f"/{updated_second['source_id']}/reindex"
+    with page.expect_response(reindex_url, timeout=30000) as reindex:
+        confirm(page, second, "重建")
+    assert reindex.value.ok, reindex.value.status
+    reindexed_version = reindex.value.json()["data"]["reference"]
+    expect(sources.get_by_text(f"当前版本：{reindexed_version}", exact=True)).to_be_visible(timeout=30000)
+    expect(second).to_contain_text(replacement_hash)
     rebuilt = api_get(request, source_path)
     rebuilt_second = next(item for item in rebuilt["sources"] if item["name"] == "station-b.txt")
     assert rebuilt["version"] != updated["version"], rebuilt
     assert rebuilt_second["source_id"] == updated_second["source_id"], rebuilt_second
     assert rebuilt_second["revision"] != updated_second["revision"], rebuilt_second
     assert rebuilt_second["content_sha256"] == updated_second["content_sha256"], rebuilt_second
-    expect(sources.get_by_text(f"当前版本：{rebuilt['version']}", exact=True)).to_be_visible()
+    assert rebuilt["version"] == reindexed_version, rebuilt
 
     confirm(page, second, "移除")
     expect(first.get_by_role("button", name="移除")).to_be_disabled(timeout=30000)
