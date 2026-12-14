@@ -28,18 +28,19 @@ PARAPHRASED_QUESTION = "林灯第一次值夜班领到的那枚值班胸牌，�
 COMPOUND_QUESTION = "你的守灯徽章识别号是什么？第 2 集停电时又用了什么给船指路？"
 
 
-def create_character(code, name, mode="legacy"):
+def create_character(code, name, mode="legacy", *, profile_fields=None):
     payload = {"code": code, "name": name, "persona": PERSONA}
+    if profile_fields is not None:
+        payload["persona"] = "".join(profile_fields.values())
     if mode == "structured":
         payload["persona"] = ""
-        payload["profile"] = {
-            "schema_version": 1,
+        payload["profile"] = {"schema_version": 1, **(profile_fields or {
             "identity": f"你是{name}，原创故事中的守灯人。",
             "personality": "耐心、务实。",
             "behavior": "先安慰，再给一个具体的小办法。",
             "speech_style": "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。",
             "awareness": "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」",
-        }
+        })}
     character, _ = api("POST", "/api/characters", payload, expected=201)
     assert bool(character.get("profile")) == (mode == "structured"), character
     return character
@@ -263,7 +264,12 @@ def run_suite(mode, lore, other_lore, *, check_compound=False):
 
 def run_workstation_suite(mode, manual):
     name = "岑松"
-    character = create_character(f"workstation_{mode}", name, mode)
+    character = create_character(f"workstation_{mode}", name, mode, profile_fields={
+        "identity": f"你是{name}，松塔实验室的工作站技术支持。",
+        "behavior": "回答操作手册覆盖的问题。",
+        "speech_style": "用简短、直接的技术说明。",
+        "awareness": "明确指出操作手册未记载的事项。",
+    })
     device_id = apply_device(f"workstation_{mode}", character, manual)
     samples = []
     failed = False

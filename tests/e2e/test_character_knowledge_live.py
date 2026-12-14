@@ -97,6 +97,15 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(structured["profile"]["schema_version"], 1)
         self.assertIn("林灯", structured["profile"]["identity"])
 
+    @patch("character_knowledge_live.api")
+    def test_custom_profile_applies_to_both_modes(self, api):
+        api.side_effect = lambda _method, _path, payload, **_kwargs: (payload, 0)
+        fields = {"identity": "工作站技术支持。", "speech_style": "简明。"}
+        legacy = create_character("legacy_tech", "岑松", profile_fields=fields)
+        structured = create_character("structured_tech", "岑松", "structured", profile_fields=fields)
+        self.assertEqual(legacy["persona"], "工作站技术支持。简明。")
+        self.assertEqual(structured["profile"], {"schema_version": 1, **fields})
+
 
 if __name__ == "__main__":
     unittest.main()
