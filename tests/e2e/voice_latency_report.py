@@ -54,7 +54,7 @@ def acoustic_delta(row, start, end):
     return last - first
 
 
-def summarize(manifest):
+def summarize(manifest, *, compare_vision=False):
     groups = defaultdict(lambda: {"total": 0, "failed": 0, "waiting": 0, "metrics": defaultdict(list)})
     seen = set()
     with manifest.open(encoding="utf-8", newline="") as source:
@@ -63,6 +63,11 @@ def summarize(manifest):
             key = tuple(row[column] for column in ("environment", "connection", "scenario"))
             if not trial or trial in seen or "" in key or row["result"] not in {"ok", "failed"}:
                 raise ValueError(f"Invalid trial entry: {trial!r}")
+            if compare_vision:
+                vision = row.get("vision")
+                if vision not in {"off", "on"}:
+                    raise ValueError(f"{trial}: vision must be off or on")
+                key += (vision,)
             seen.add(trial)
             group = groups[key]
             group["total"] += 1
@@ -98,11 +103,36 @@ def percentile(samples, quantile):
     return sorted(samples)[math.ceil(quantile * len(samples)) - 1]
 
 
+def report_vision_comparison(groups):
+    passed = True
+    print("\n## Vision first-audio comparison")
+    print("\n| Environment / connection / scenario | Off usable | On usable | P95 increase (ms) | Result |")
+    print("| --- | ---: | ---: | ---: | --- |")
+    for key in sorted({key[:-1] for key in groups}):
+        off, on = (
+            groups.get(key + (state,), {}).get("metrics", {}).get("speech_end_to_audible_reply", ())
+            for state in ("off", "on")
+        )
+        if min(len(off), len(on)) < 20:
+            delta = "—"
+            result = "Incomplete (need 20 per group)"
+        else:
+            increase = percentile(on, .95) - percentile(off, .95)
+            delta = f"{increase:+.1f}"
+            result = "Pass" if increase <= 200 else "Over 200 ms"
+        passed &= result == "Pass"
+        print(f"| {' / '.join(key)} | {len(off)} | {len(on)} | {delta} | {result} |")
+    return passed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--compare-vision", action="store_true",
+                        help="compare acoustic reply latency with vision off and on")
     args = parser.parse_args()
-    for key, group in sorted(summarize(args.manifest).items()):
+    groups = summarize(args.manifest, compare_vision=args.compare_vision)
+    for key, group in sorted(groups.items()):
         failed, total = group["failed"], group["total"]
         print(f"\n## {' / '.join(key)}")
         print(f"\nAttempts: {total}, failed: {failed} ({failed / total:.1%}), "
@@ -112,6 +142,8 @@ def main():
         for name, samples in sorted(group["metrics"].items()):
             print(f"| {name} | {len(samples)} | {percentile(samples, .50):.1f} | "
                   f"{percentile(samples, .95):.1f} |")
+    if args.compare_vision and not report_vision_comparison(groups):
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":
