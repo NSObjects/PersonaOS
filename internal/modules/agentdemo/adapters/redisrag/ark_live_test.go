@@ -2,13 +2,20 @@ package redisrag
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	redisretriever "github.com/cloudwego/eino-ext/components/retriever/redis"
+	"github.com/cloudwego/eino/components/embedding"
+	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 )
 
 // TestArkRedisLive exercises the paid embedding endpoint and real Redis Search.
@@ -47,6 +54,74 @@ func TestArkRedisLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyArkRetrieval(t, ctx, store)
+	probeCharacterDistances(t, ctx, store, embedder)
+}
+
+func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, embedder embedding.Embedder) {
+	t.Helper()
+	const filename = "character-lore-mist-lighthouse.md"
+	content, err := os.ReadFile("../../../../../docs/examples/" + filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const distanceField = redisretriever.SortByDistanceAttributeName
+	search, err := redisretriever.NewRetriever(ctx, &redisretriever.RetrieverConfig{
+		Client: store.client, Index: indexName, VectorField: vectorField, TopK: topK,
+		ReturnFields: []string{contentField, corpusField, documentIDField, metadataField, distanceField},
+		Embedding:    embedder,
+		DocumentConverter: func(ctx context.Context, raw redis.Document) (*schema.Document, error) {
+			doc, err := decodeDocument(ctx, raw)
+			if err != nil {
+				return nil, err
+			}
+			distance, err := strconv.ParseFloat(raw.Fields[distanceField], 64)
+			if err != nil {
+				return nil, fmt.Errorf("decode probe distance: %w", err)
+			}
+			return doc.WithScore(distance), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queries := []string{
+		"林灯 守灯徽章 识别号",
+		"舟白 守灯徽章 识别号",
+		"林灯和谁住在一起，住在哪里",
+		"第2集停电时，林灯用什么给回港的船指路？",
+		"林灯 灯塔钥匙编号",
+		"林灯的灯塔钥匙编号是多少？",
+		"林灯爱吃什么？",
+	}
+	for _, config := range []knowledgeprocessing.Config{
+		knowledgeprocessing.DefaultConfig(),
+		{ChunkRunes: 180},
+	} {
+		version := uuid.NewString()
+		docs, err := knowledgeprocessing.ProcessText(ctx, version, filename, string(content), config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.IngestDocuments(ctx, version, docs); err != nil {
+			t.Fatal(err)
+		}
+		generations, err := store.resolveGenerations(ctx, []string{version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		filter := "@" + corpusField + ":{" + strings.Join(generations, "|") + "}"
+		for _, query := range queries {
+			hits, err := search.Retrieve(ctx, query, redisretriever.WithFilterQuery(filter))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rank, hit := range hits {
+				t.Logf("character distance chunk_runes=%d query=%q rank=%d distance=%.4f badge=%t relation=%t bell=%t",
+					config.ChunkRunes, query, rank+1, hit.Score(), strings.Contains(hit.Content, "WG-4826"),
+					strings.Contains(hit.Content, "林栀住在白阶灯塔"), strings.Contains(hit.Content, "铜铃"))
+			}
+		}
+	}
 }
 
 func verifyArkRetrieval(t *testing.T, ctx context.Context, store *Store) {
