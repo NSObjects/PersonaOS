@@ -73,3 +73,5 @@ Run [48253878933](https://github.com/NSObjects/PersonaOS/actions/runs/4825387893
 [明确型号后的双模式复验](https://github.com/NSObjects/PersonaOS/actions/runs/49363506962)中，Legacy 与 Structured 均通过两道工作站已知事实题，答出 RA-172 和 RB-391，未提及 RC-264。丙型钥匙问题仍在两种模式中复述 RC-264，灯塔套件也各有需人工复核的未知答案，整体验收退出码为 1。后续距离探针使用同一条英文问题以便与端到端结果对照。
 
 [角色风格作用范围对照](https://github.com/NSObjects/PersonaOS/actions/runs/49366588797)仅修改验收角色的行为配置，把安慰和建议限定在用户遇到困难时，并要求事实问答直接作答。已知工作站事实在两种模式下继续通过。Structured 的丙型钥匙回答简洁通过，Legacy 仍复述封套编号。灯塔四条未知问题均复述徽章编号，整体验收退出码为 1。已恢复角色对照基线，保留严格断言。
+
+混合证据题同时询问甲型工作站的封套编号与丙型工作站的钥匙编号。`feb7fa2` 的两种角色模式分别查询两个子问题，都答出 `RA-172` 并说明资料未记载丙型钥匙编号。两种回答均额外复述丙型的封套编号 `RC-264`，混合题和单独的丙型钥匙题均未通过，整体验收退出码为 1。[真实模型运行 49375050765](https://github.com/NSObjects/PersonaOS/actions/runs/49375050765)
