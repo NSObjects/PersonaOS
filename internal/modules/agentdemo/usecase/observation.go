@@ -29,6 +29,7 @@ type ExecutionEvent struct {
 	Error           string                 `json:"error,omitempty"`
 	Failure         *ExecutionFailure      `json:"failure,omitempty"`
 	FinishReason    string                 `json:"finish_reason,omitempty"`
+	Vision          *ViewMetrics           `json:"vision,omitempty"`
 	ControlDecision *DeviceControlDecision `json:"control_decision,omitempty"`
 }
 
@@ -99,6 +100,10 @@ func (o *executionObserver) start(kind, name, input string) ExecutionEvent {
 }
 
 func (o *executionObserver) finish(event ExecutionEvent, output string, usage *schema.TokenUsage, err error) {
+	// Never serialize a camera tool payload even if the SDK flattens it.
+	if event.Kind == executionTool && event.Name == viewName {
+		output = ""
+	}
 	event.Phase = executionEnd
 	event.TimeMS = time.Now().UnixMilli()
 	event.Input = ""
@@ -187,7 +192,7 @@ func (h *executionCallbacks) OnStart(ctx context.Context, info *callbacks.RunInf
 	kind, name, detail := executionModel, info.Type, ""
 	if info.Component == components.ComponentOfTool {
 		kind, name = executionTool, info.Name
-		if in := tool.ConvCallbackInput(input); in != nil {
+		if in := tool.ConvCallbackInput(input); in != nil && name != viewName {
 			detail = in.ArgumentsInJSON
 		}
 	} else if in := model.ConvAgenticCallbackInput(input); in != nil {
