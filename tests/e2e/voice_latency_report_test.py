@@ -1,9 +1,11 @@
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from voice_latency_report import percentile, summarize
+from voice_latency_report import percentile, report_vision_comparison, summarize
 
 
 def event(key, clock, name, start, end, *, kind="audio", first=None):
@@ -44,6 +46,29 @@ class VoiceLatencyReportTest(unittest.TestCase):
     def test_nearest_rank_percentile(self):
         self.assertEqual(percentile([200, 100, 300, 400], .5), 200)
         self.assertEqual(percentile([200, 100, 300, 400], .95), 400)
+
+    def test_vision_gate_uses_20_acoustic_samples_per_setting(self):
+        for on_count, on_latency, expected in (
+            (20, 1200, "Pass"),
+            (20, 1201, "Over 200 ms"),
+            (19, 1200, "Incomplete"),
+        ):
+            with self.subTest(on_count=on_count, on_latency=on_latency):
+                with tempfile.TemporaryDirectory() as directory:
+                    manifest = Path(directory) / "vision.csv"
+                    rows = ["trial,environment,connection,scenario,vision,result,speech_end_ms,reply_onset_ms"]
+                    for setting, count, latency in (("off", 20, 1000), ("on", on_count, on_latency)):
+                        for trial in range(count):
+                            rows.append(f"{setting}-{trial},korvo2,warm,ordinary,{setting},ok,500,{500 + latency}")
+                    rows.append("failed,korvo2,warm,ordinary,on,failed,,")
+                    manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
+                    groups = summarize(manifest, compare_vision=True)
+                output = StringIO()
+                with redirect_stdout(output):
+                    passed = report_vision_comparison(groups)
+                self.assertEqual(passed, expected == "Pass")
+                self.assertIn(f"| 20 | {on_count} |", output.getvalue())
+                self.assertIn(expected, output.getvalue())
 
 
 if __name__ == "__main__":

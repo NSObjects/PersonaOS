@@ -125,3 +125,19 @@ ESP32-S3-Korvo-2-V3 Vision，固件 2.6.0（`4ff40d1` 工作区构建），Perso
 ```sh
 PERSONAOS_TEST_DEVICE_IDLE=1 go test -race ./internal/modules/device/http -run '^TestDeviceSessionIdleBeyondLegacyTimeout$' -count=1 -timeout=3m -v
 ```
+
+## 10. 视觉开启与关闭的首音对照（#120）
+
+同一块设备使用相同固件、角色、模型、音色、网络、监听模式和固定问句。视觉开启组须确认摄像头持续上传。用同一声学时间轴标记说话结束和扬声器正式回复首音。每个条件记录至少 20 轮有效首音，失败轮也写入 CSV。
+
+```csv
+trial,environment,connection,scenario,vision,result,speech_end_ms,reply_onset_ms
+```
+
+每行使用唯一的 `trial`，同一对照组使用相同的环境、连接条件和场景，`vision` 填 `off` 或 `on`。服务端首包可在验收记录中另附。
+
+```sh
+python3 tests/e2e/voice_latency_report.py /path/to/trials.csv --compare-vision
+```
+
+报告包含各组失败率、有效首音样本数、P50、P95 和开启视觉后的 P95 增量。任一组不足 20 个有效样本或 P95 增量超过 200 ms 时，脚本返回退出码 2。
