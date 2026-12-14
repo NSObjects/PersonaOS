@@ -73,6 +73,25 @@ func TestKnowledgeRejectsPathAndMissingConfiguration(t *testing.T) {
 	}
 }
 
+func TestKnowledgeExactFieldEvidence(t *testing.T) {
+	docs := []*schema.Document{{ID: "manual", Content: "封套编号 RA-172。"}}
+	for _, tc := range []struct {
+		name  string
+		field string
+		want  int
+	}{
+		{name: "exact field present", field: "封套编号", want: 1},
+		{name: "different identifier", field: "钥匙编号", want: 0},
+		{name: "semantic paraphrase", want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := len(selectKnowledgeEvidence(docs, tc.field)); got != tc.want {
+				t.Fatalf("got %d evidence passages, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 type knowledgeCallingModel struct {
 	sawInstruction bool
 	grounded       bool

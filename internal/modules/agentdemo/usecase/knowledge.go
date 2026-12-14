@@ -74,7 +74,8 @@ func (*knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
 		Name: knowledgeToolName,
 		Desc: "查询当前设备授权的知识库。用户询问角色、故事、产品等专属事实时先查询；只有查询后才能判断资料是否覆盖所问事实。输入包含所问对象和事实的简短问题；普通闲聊或通用常识无需查询。",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-			"query": {Type: schema.String, Desc: "待检索的问题", Required: true},
+			"query":       {Type: schema.String, Desc: "待检索的问题", Required: true},
+			"exact_field": {Type: schema.String, Desc: "仅当用户按名称询问资料中的具体字段时，提供字段全名，例如钥匙编号、封套编号或保修期限。保留限定词，不能只填编号、颜色等通用词。遇到改称、事件、关系或描述性问题时省略。"},
 		}),
 	}, nil
 }
@@ -89,12 +90,13 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 		return "", err
 	}
 	var input struct {
-		Query string `json:"query"`
+		Query      string `json:"query"`
+		ExactField string `json:"exact_field"`
 	}
 	if err := json.Unmarshal([]byte(args), &input); err != nil {
 		return "", fmt.Errorf("decode knowledge query: %w", err)
 	}
-	if strings.TrimSpace(input.Query) == "" || len(input.Query) > maxDemoMessageLength {
+	if strings.TrimSpace(input.Query) == "" || len(input.Query) > maxDemoMessageLength || len(input.ExactField) > maxDemoMessageLength {
 		return "", fmt.Errorf("invalid knowledge query")
 	}
 	if t.failed.Load() {
@@ -117,12 +119,7 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 		log.Warn().Err(err).Msg("demo agent knowledge retrieval unavailable")
 		return knowledgeUnavailable, nil
 	}
-	hits := make([]knowledgeHit, 0, len(docs))
-	for _, doc := range docs {
-		if doc != nil {
-			hits = append(hits, knowledgeHit{Source: doc.ID, Content: doc.Content})
-		}
-	}
+	hits := selectKnowledgeEvidence(docs, input.ExactField)
 	if len(hits) == 0 {
 		return `{"error":"not_found","message":"没找到相关资料呢。"}`, nil
 	}
@@ -132,4 +129,17 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 	}
 	log.Info().Str("tool", knowledgeToolName).Int("hits", len(hits)).Msg("demo agent knowledge retrieved")
 	return string(data), nil
+}
+
+// selectKnowledgeEvidence preserves semantic matches unless the tool requests
+// an exact field. For that request, require the field in the candidate text.
+func selectKnowledgeEvidence(docs []*schema.Document, exactField string) []knowledgeHit {
+	field := strings.ToLower(strings.TrimSpace(exactField))
+	hits := make([]knowledgeHit, 0, len(docs))
+	for _, doc := range docs {
+		if doc != nil && (field == "" || strings.Contains(strings.ToLower(doc.Content), field)) {
+			hits = append(hits, knowledgeHit{Source: doc.ID, Content: doc.Content})
+		}
+	}
+	return hits
 }
