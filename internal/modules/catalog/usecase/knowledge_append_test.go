@@ -13,12 +13,16 @@ import (
 type appendFixture struct {
 	*resourceMemoryStore
 	*knowledgeImportFixture
-	versions map[string][]domain.KnowledgeSourceRevision
-	conflict bool
+	versions        map[string][]domain.KnowledgeSourceRevision
+	conflict        bool
+	archiveFilename string
 }
 
 func (f *appendFixture) LoadKnowledgeSource(_ context.Context, version string) (string, string, error) {
 	if text, ok := f.indexed[version]; ok {
+		if f.archiveFilename != "" {
+			return f.archiveFilename, text, nil
+		}
 		return uploadFilename, text, nil
 	}
 	return "", "", errors.New("archive unavailable")

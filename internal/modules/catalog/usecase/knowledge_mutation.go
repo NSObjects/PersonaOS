@@ -71,6 +71,10 @@ func (u *ResourceUsecase) ReindexKnowledgeSource(ctx context.Context, id int64, 
 	if err != nil {
 		return domain.Resource{}, err
 	}
+	// The archived filename selects the parser and supplies source metadata.
+	if filename != member.Name {
+		return domain.Resource{}, apperr.NewConflict("knowledge source archive filename mismatch")
+	}
 	if knowledgeContentHash(text) != member.ContentSHA256 {
 		return domain.Resource{}, apperr.NewConflict("knowledge source archive hash mismatch")
 	}

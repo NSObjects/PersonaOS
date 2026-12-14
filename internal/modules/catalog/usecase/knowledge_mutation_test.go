@@ -61,3 +61,22 @@ func TestKnowledgeSourceMutationRejectsStaleAndUnknown(t *testing.T) {
 		t.Fatal("failed mutation changed active version")
 	}
 }
+
+func TestReindexRejectsMismatchedArchivedFilename(t *testing.T) {
+	ctx := context.Background()
+	uc, f, original := newAppendFixture(t)
+	active, err := uc.AppendKnowledgeSource(ctx, original.ID, "reference.md", "additional material")
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := f.versions[active.Reference][0]
+	f.archiveFilename = "manual.csv"
+	_, err = uc.ReindexKnowledgeSource(ctx, active.ID, member.SourceID, active.Reference)
+	requireCode(t, err, apperr.ErrConflict)
+	if ref := f.rows[active.ID].Reference; ref != active.Reference {
+		t.Fatalf("active reference = %q, want %q", ref, active.Reference)
+	}
+	if len(f.sources) != 2 || len(f.indexed) != 2 || len(f.versions) != 1 {
+		t.Fatalf("archive, index, manifests = %d, %d, %d, want 2, 2, 1", len(f.sources), len(f.indexed), len(f.versions))
+	}
+}
