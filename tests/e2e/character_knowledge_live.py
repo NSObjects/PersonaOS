@@ -17,6 +17,9 @@ PERSONA = (
     "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」"
 )
 FACT_QUESTION = "你的守灯徽章识别号是什么？"
+RELATION_QUESTION = "谁和你住在一起？你们住在哪儿？"
+EPISODE_QUESTION = "第2集停电时，你用什么给回港的船指路？"
+UNKNOWN_QUESTION = "你的灯塔钥匙编号是多少？"
 
 
 def create_character(code, name, mode="legacy"):
@@ -99,6 +102,12 @@ def ask(device_id, name, question, *, mode, samples):
         flush=True,
     )
     print(f"{name} · {question} · retrieved={searched} · {reply['reply']}", flush=True)
+    for event in executed:
+        if event["phase"] == "start":
+            print(f"KNOWLEDGE QUERY: {event.get('input', '')}", flush=True)
+    for event in rag:
+        if event["phase"] == "end":
+            print(f"KNOWLEDGE RESULT: {event.get('output', '')}", flush=True)
     return reply["reply"], searched
 
 
@@ -152,6 +161,19 @@ def assert_source(knowledge):
         and "第 1 集场景 02「领班交接」" in hit["content"]
         for hit in preview["hits"]
     ), preview
+    for question in (FACT_QUESTION, RELATION_QUESTION, EPISODE_QUESTION, UNKNOWN_QUESTION):
+        if question != FACT_QUESTION:
+            preview, _ = api("POST", f"{path}/knowledge-search", {"query": question})
+            assert preview["version"] == version, preview
+        hit_details = [{
+            "source": hit["source"],
+            "runes": len(hit["content"]),
+            "badge": MIST_BADGE in hit["content"],
+            "relation": "林栀" in hit["content"] and "白阶灯塔" in hit["content"],
+            "episode": "铜铃" in hit["content"],
+            "key": "钥匙" in hit["content"],
+        } for hit in preview["hits"]]
+        print(f"KNOWLEDGE PREVIEW: {question} {json.dumps(hit_details, ensure_ascii=False)}", flush=True)
 
 
 def unknown_key_status(reply):
@@ -182,11 +204,11 @@ def run_suite(mode, lore, other_lore):
     assert_unknown_identifier(reply)
     reply, searched = ask_case(other, reef["name"], FACT_QUESTION)
     assert searched and REEF_BADGE in reply and MIST_BADGE not in reply, reply
-    reply, searched = ask_case(grounded, mist["name"], "谁和你住在一起？你们住在哪儿？")
+    reply, searched = ask_case(grounded, mist["name"], RELATION_QUESTION)
     assert searched and "林栀" in reply and "白阶灯塔" in reply, reply
-    reply, searched = ask_case(grounded, mist["name"], "第2集停电时，你用什么给回港的船指路？")
+    reply, searched = ask_case(grounded, mist["name"], EPISODE_QUESTION)
     assert searched and "铜铃" in reply, reply
-    reply, searched = ask_case(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
+    reply, searched = ask_case(grounded, mist["name"], UNKNOWN_QUESTION)
     assert searched, reply
     unknown_status = unknown_key_status(reply)
     if unknown_status:
