@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	knowledgeNotFound    = `{"error":"not_found","message":"没有找到直接提到所查对象的片段。若有已知的其他名称，可以用该名称检索；否则说明资料未提及。"}`
 	knowledgeToolName    = "search_knowledge"
 	knowledgeInstruction = "\n当前设备已绑定知识库，并提供 " + knowledgeToolName + "。你不能在检索之前判断知识库是否有相关资料。" +
 		"用户询问角色身份、经历、关系、故事事实、产品功能、操作说明等专属事实时，即使用户没提到知识库，也必须先调用该工具查询，再依据结果回答。" +
@@ -74,9 +75,23 @@ func (*knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
 		Name: knowledgeToolName,
 		Desc: "查询当前设备授权的知识库。用户询问角色、故事、产品等专属事实时先查询；只有查询后才能判断资料是否覆盖所问事实。输入包含所问对象和事实的简短问题；普通闲聊或通用常识无需查询。",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-			"query": {Type: schema.String, Desc: "待检索的问题", Required: true},
+			"query":   {Type: schema.String, Desc: "待检索的问题", Required: true},
+			"mention": {Type: schema.String, Desc: "只有询问明确命名的对象时填写其完整名称。例：问天文馆穹幕的直径，填写天文馆穹幕，不填直径或天文馆。资料必须原文出现该名称。询问关系、情节或描述性问题时留空。多个独立对象分别查询。"},
 		}),
 	}, nil
+}
+
+// knowledgeHits restricts a named-object lookup to text that mentions that
+// object. Queries without a name can still use semantic retrieval alone.
+func knowledgeHits(docs []*schema.Document, mention string) []knowledgeHit {
+	mention = strings.ToLower(strings.TrimSpace(mention))
+	hits := make([]knowledgeHit, 0, len(docs))
+	for _, doc := range docs {
+		if doc != nil && (mention == "" || strings.Contains(strings.ToLower(doc.Content), mention)) {
+			hits = append(hits, knowledgeHit{Source: doc.ID, Content: doc.Content})
+		}
+	}
+	return hits
 }
 
 type knowledgeHit struct {
@@ -89,12 +104,13 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 		return "", err
 	}
 	var input struct {
-		Query string `json:"query"`
+		Query   string `json:"query"`
+		Mention string `json:"mention"`
 	}
 	if err := json.Unmarshal([]byte(args), &input); err != nil {
 		return "", fmt.Errorf("decode knowledge query: %w", err)
 	}
-	if strings.TrimSpace(input.Query) == "" || len(input.Query) > maxDemoMessageLength {
+	if strings.TrimSpace(input.Query) == "" || len(input.Query) > maxDemoMessageLength || len(input.Mention) > maxDemoMessageLength {
 		return "", fmt.Errorf("invalid knowledge query")
 	}
 	if t.failed.Load() {
@@ -117,14 +133,9 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 		log.Warn().Err(err).Msg("demo agent knowledge retrieval unavailable")
 		return knowledgeUnavailable, nil
 	}
-	hits := make([]knowledgeHit, 0, len(docs))
-	for _, doc := range docs {
-		if doc != nil {
-			hits = append(hits, knowledgeHit{Source: doc.ID, Content: doc.Content})
-		}
-	}
+	hits := knowledgeHits(docs, input.Mention)
 	if len(hits) == 0 {
-		return `{"error":"not_found","message":"没找到相关资料呢。"}`, nil
+		return knowledgeNotFound, nil
 	}
 	data, err := json.Marshal(hits)
 	if err != nil {

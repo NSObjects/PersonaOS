@@ -58,6 +58,29 @@ func TestKnowledgeRetrieverScopesPublishedCorpora(t *testing.T) {
 	}
 }
 
+func TestKnowledgeSearchFiltersNamedObjects(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    string
+		wantHit bool
+	}{
+		{"named object exists", `{"query":"月光徽章是什么颜色","mention":"月光徽章"}`, true},
+		{"similar object is excluded", `{"query":"月光钥匙是什么颜色","mention":"月光钥匙"}`, false},
+		{"semantic query without a name", `{"query":"什么东西是琥珀金色"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			search := knowledgeSearchTool{retriever: &knowledgeRetrieverStub{}, versions: []string{knowledgeFixtureKey}}
+			got, err := search.InvokableRun(t.Context(), tc.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantHit && !strings.Contains(got, knowledgeFixtureFact) || !tc.wantHit && got != knowledgeNotFound {
+				t.Fatalf("got %q, want hit=%t", got, tc.wantHit)
+			}
+		})
+	}
+}
+
 func TestKnowledgeRejectsPathAndMissingConfiguration(t *testing.T) {
 	active := []domain.Resource{{Kind: domain.ResourceKnowledgeBase, Provider: knowledgeProvider, Reference: "../private", Enabled: true}}
 	if _, err := newKnowledgeTool(&knowledgeRetrieverStub{}, active); err == nil {
