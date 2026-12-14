@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -103,7 +104,7 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 	}
 	version := indexProbeSources(t, ctx, store, string(content), []string{"profile.md", "episode-01.md", "episode-02.md"})
 	// These forms come from actual tool calls in the character comparison.
-	queries = append(queries,
+	toolQueries := []string{
 		"守灯徽章识别号",
 		"林灯的守灯徽章识别号",
 		"林灯第一次值夜班领到的值班胸牌编号",
@@ -113,8 +114,8 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 		"林灯的灯塔钥匙编号是什么？",
 		"林灯 灯塔钥匙 编号",
 		"林灯的守灯徽章识别号和第2集停电时指路的物品",
-	)
-	logCharacterDistances(t, ctx, store, search, version, "three-sources", queries)
+	}
+	logCharacterDistances(t, ctx, store, search, version, "three-sources", slices.Concat(queries, toolQueries))
 	probeSimilarSources(t, ctx, store, search)
 }
 
