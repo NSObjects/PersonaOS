@@ -34,6 +34,7 @@ func compileChatPrompt(ctx context.Context, in ChatInput, active domain.Publishe
 		Character:          active.Character,
 		PublishedVersion:   active.Version,
 		Spoken:             in.spoken,
+		Vision:             in.currentView != nil,
 		ControlInstruction: replyControlInstruction(ctx, in),
 		Context:            runtimeContextSnapshot(ctx, in, recalled),
 		History:            trimRecentHistory(in.History),

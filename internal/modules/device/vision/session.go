@@ -223,8 +223,7 @@ func (s *Session) prune(now time.Time) {
 	if s.frame == nil {
 		return
 	}
-	interval := time.Duration(s.policy.EffectiveIntervalMS()) * time.Millisecond
-	ttl := max(3*time.Second, 2*interval+time.Second)
+	ttl := FrameTTL(s.policy.EffectiveIntervalMS())
 	if !now.Before(s.frame.ReceivedAt.Add(ttl)) {
 		s.frame = nil
 	}
@@ -259,4 +258,9 @@ func (s *Session) Inspect(sessionID string, revision uint64, now time.Time) (Fra
 		status.Bytes = len(s.frame.JPEG)
 	}
 	return status, nil
+}
+
+// FrameTTL applies equally to the latest upload and a turn's pinned copy.
+func FrameTTL(intervalMS int) time.Duration {
+	return max(3*time.Second, 2*time.Duration(intervalMS)*time.Millisecond+time.Second)
 }

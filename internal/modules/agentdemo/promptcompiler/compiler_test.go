@@ -123,3 +123,16 @@ func assertDiagnosticTotal(t *testing.T, out CompileResult) {
 		t.Fatalf("incorrect diagnostic total: %d != %d", total, out.InputRunes)
 	}
 }
+
+func TestVisionFollowsRuntimeCapability(t *testing.T) {
+	for _, in := range []CompileInput{structuredTurnFixture(), {Character: characterFixture(), CurrentMessage: "镜头里有什么？"}} {
+		for _, enabled := range []bool{true, false} {
+			in.Vision = enabled
+			out, err := Compile(in)
+			if err != nil || strings.Contains(out.Instruction, "get_current_view") != enabled {
+				t.Fatalf("vision instruction mismatch, want enabled=%t err=%v", enabled, err)
+			}
+			assertDiagnosticTotal(t, out)
+		}
+	}
+}

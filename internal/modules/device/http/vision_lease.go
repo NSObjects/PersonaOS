@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
@@ -94,9 +93,6 @@ func (h *SocketHandler) runDeviceSession(ctx context.Context, s *deviceCaptureSe
 	if !h.connections.publish(device.ID, lease, s.sessionID, device.DeviceTypeID, camera) {
 		return
 	}
-	if camera != nil {
-		ctx = agent.WithDeviceView(ctx, h.deviceViewReader(device.ID, device.DeviceTypeID, s.sessionID, camera))
-	}
 	stopVision := h.startVisionLease(ctx, device, s)
 	defer stopVision()
 	s.onDisconnect = func() {
@@ -115,6 +111,7 @@ func (h *SocketHandler) startVisionLease(ctx context.Context, device domain.Inst
 		return func() {}
 	}
 	s.visionSync = camera.sync
+	s.readView = h.deviceViewReader(device.ID, s.sessionID)
 	if h.visionConfig != nil {
 		loadCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 		snapshot, err := h.visionConfig(loadCtx, device.DeviceTypeID)

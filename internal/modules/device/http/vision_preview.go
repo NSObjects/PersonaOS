@@ -47,9 +47,16 @@ func (r *connectionRegistry) visionReadLease(id int64) visionReadLease {
 // mutation cannot cross the credential/config checks and local frame copy.
 // A disconnected or unknown instance has no local online runtime.
 func (h *SocketHandler) ReadVision(ctx context.Context, id int64, withFrame bool) (VisionStatus, []byte, error) {
+	return h.readVision(ctx, id, "", 0, withFrame)
+}
+
+func (h *SocketHandler) readVision(ctx context.Context, id int64, session string, revision uint64, withFrame bool) (VisionStatus, []byte, error) {
 	h.visionAuthority.RLock()
 	defer h.visionAuthority.RUnlock()
 	lease := h.connections.visionReadLease(id)
+	if session != "" && lease.id != session {
+		return VisionStatus{}, nil, vision.ErrStale
+	}
 	status := VisionStatus{
 		Online: lease.id != "", Negotiated: lease.camera != nil,
 		Delivery: vision.SyncUnconfigured,
@@ -76,6 +83,9 @@ func (h *SocketHandler) ReadVision(ctx context.Context, id int64, withFrame bool
 	}
 	status.Enabled = policy.Enabled && snapshot.DeviceType.HasCamera
 	status.Revision = uint64(snapshot.Version)
+	if revision != 0 && revision != status.Revision {
+		return VisionStatus{}, nil, vision.ErrStale
+	}
 	status.IntervalMS = policy.EffectiveIntervalMS()
 	return h.connections.readVisionSnapshot(id, lease, status, withFrame)
 }
@@ -101,6 +111,7 @@ func (r *connectionRegistry) readVisionSnapshot(id int64, expected visionReadLea
 	now := time.Now()
 	frameStatus, err := camera.frames.Inspect(expected.id, status.Revision, now)
 	if err != nil {
+		status.Delivery = vision.SyncUnconfigured
 		return status, nil, nil
 	}
 	status.Frame = frameStatus

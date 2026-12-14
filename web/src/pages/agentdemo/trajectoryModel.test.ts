@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { applyExecutionEvent, duration, firstOutputLatency, observeBrowserStage, settleExecutionTurn } from './trajectoryModel';
 
 describe('trajectory projection', () => {
+  it('preserves camera metrics on a redacted device event', () => {
+    const start = { id: 3, kind: 'vision', name: 'get_current_view', phase: 'start' as const, time_ms: 10 };
+    const vision = { provider: 'openai' as const, outcome: 'ok' as const, cache_hit: false, width: 320, height: 240, bytes: 9000, age_ms: 250 };
+    const rows = applyExecutionEvent([], 1, start);
+    const [done] = applyExecutionEvent(rows, 1, { ...start, phase: 'end', time_ms: 25, vision });
+    expect(done.vision).toEqual(vision);
+    expect(done.output).toBeUndefined();
+  });
+
   it('joins start and end by turn and invocation, not name', () => {
     const start = { id: 1, kind: 'model', name: 'LLM', phase: 'start' as const, time_ms: 100 };
     const first = applyExecutionEvent([], 1, start);

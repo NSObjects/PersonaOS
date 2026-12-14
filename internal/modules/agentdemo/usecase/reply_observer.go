@@ -9,6 +9,7 @@ import (
 type replyObserverKey struct{}
 
 type spokenTextObserverKey struct{}
+
 type speechStartKey struct{}
 
 // WithSpeechStart registers an optional transport hook before the first TTS text submission.

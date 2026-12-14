@@ -1521,6 +1521,15 @@ export type DemoExecutionEvent = {
   error?: string;
   failure?: DemoExecutionFailure;
   finish_reason?: string;
+  vision?: {
+    outcome: 'ok' | 'stale' | 'unavailable' | 'canceled';
+    provider: 'openai' | 'ark' | 'responses_compatible';
+    cache_hit: boolean;
+    width: number;
+    height: number;
+    bytes: number;
+    age_ms: number;
+  };
   control_decision?: {
     kind: 'action' | 'expression';
     reference?: string;
