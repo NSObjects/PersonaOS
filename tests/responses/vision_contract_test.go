@@ -104,6 +104,10 @@ type visionWireRequest struct {
 // Validate only protocol shape and synthetic fixture bytes. Never print a
 // request body or image when a contract assertion fails.
 func decodeVisionWire(r *http.Request) (visionWireRequest, error) {
+	return decodeVisionWireMode(r, false)
+}
+
+func decodeVisionWireMode(r *http.Request, streaming bool) (visionWireRequest, error) {
 	var body visionWireRequest
 	if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/responses") {
 		return body, errors.New("expected Responses endpoint")
@@ -111,8 +115,8 @@ func decodeVisionWire(r *http.Request) (visionWireRequest, error) {
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return body, errors.New("invalid Responses request")
 	}
-	if body.Store == nil || *body.Store || body.Stream {
-		return body, errors.New("expected stateless nonstreaming request")
+	if body.Store == nil || *body.Store || body.Stream != streaming {
+		return body, errors.New("unexpected store or streaming mode")
 	}
 	return body, nil
 }
