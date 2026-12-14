@@ -55,6 +55,7 @@ func TestArkRedisLive(t *testing.T) {
 	}
 	verifyArkRetrieval(t, ctx, store)
 	probeCharacterDistances(t, ctx, store, embedder)
+	probeSimilarSources(t, ctx, store)
 }
 
 func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, embedder embedding.Embedder) {
@@ -99,7 +100,7 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 		}
 		logCharacterDistances(t, ctx, store, search, version, fmt.Sprintf("one-source-%d", config.ChunkRunes), queries)
 	}
-	version := indexCharacterSources(t, ctx, store, string(content))
+	version := indexProbeSources(t, ctx, store, string(content), []string{"profile.md", "episode-01.md", "episode-02.md"})
 	// These forms come from actual tool calls in the character comparison.
 	queries = append(queries,
 		"守灯徽章识别号",
@@ -115,11 +116,40 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 	logCharacterDistances(t, ctx, store, search, version, "three-sources", queries)
 }
 
-func indexCharacterSources(t *testing.T, ctx context.Context, store *Store, text string) string {
+// probeSimilarSources checks a separate corpus with closely related documents.
+func probeSimilarSources(t *testing.T, ctx context.Context, store *Store) {
+	t.Helper()
+	const manual = `# 松塔实验室工作站操作说明
+## 甲型
+松塔实验室工作站交接前，应使用封套保护凭条并关闭设备。甲型工作站的封套编号为 RA-172。交接凭条应放在设备后方的抽屉里。
+## 乙型
+松塔实验室工作站交接前，应使用封套保护凭条并关闭设备。乙型工作站的封套编号为 RB-391。交接凭条应放在设备后方的抽屉里。
+## 丙型
+松塔实验室工作站交接前，应使用封套保护凭条并关闭设备。丙型工作站的封套编号为 RC-264。交接凭条应放在设备后方的抽屉里。`
+	names := []string{"station-a.md", "station-b.md", "station-c.md"}
+	version := indexProbeSources(t, ctx, store, manual, names)
+	for _, query := range []string{
+		"甲型和乙型工作站各用什么封套编号？",
+		"两台设备的收据保护袋上分别写的是什么代号？甲型，乙型。",
+		"Find the two receipt sleeve identifiers, for the first and second workstations.",
+		"工作站的交接凭条收在哪里？",
+		"丙型工作站的钥匙编号是多少？",
+	} {
+		docs, err := store.Retrieve(ctx, []string{version}, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, doc := range docs {
+			t.Logf("similar sources query=%q rank=%d distance=%.4f a=%t b=%t c=%t", query, i+1, doc.Score(),
+				strings.Contains(doc.Content, "RA-172"), strings.Contains(doc.Content, "RB-391"), strings.Contains(doc.Content, "RC-264"))
+		}
+	}
+}
+
+func indexProbeSources(t *testing.T, ctx context.Context, store *Store, text string, names []string) string {
 	t.Helper()
 	// Match the source boundaries and repeated title in the HTTP acceptance fixture.
 	parts := strings.Split(text, "\n## ")
-	names := []string{"profile.md", "episode-01.md", "episode-02.md"}
 	if len(parts) != len(names)+1 {
 		t.Fatalf("got %d sections, want %d", len(parts)-1, len(names))
 	}
