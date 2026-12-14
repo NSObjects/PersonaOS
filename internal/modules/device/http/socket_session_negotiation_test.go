@@ -177,13 +177,7 @@ func assertNegotiatedSession(t *testing.T, conn *websocket.Conn, id string) {
 	if ack.ConversationID == "" || ack.ConversationID == id {
 		t.Fatal("conversation not independent of the device session")
 	}
-	sendTestUtterance(t, conn, id)
-	assertReplyEvent(t, conn, id, sttMessage, "")
-	assertReplyEvent(t, conn, id, ttsMessage, deviceStartState)
-	for range 2 {
-		assertTestPacket(t, conn)
-	}
-	assertReplyEvent(t, conn, id, ttsMessage, deviceStopState)
+	assertNegotiatedVoiceReply(t, conn, id)
 	end := xiaozhi.SessionControl{
 		Type: xiaozhi.SessionConversation, State: xiaozhi.SessionEnd, SessionID: id,
 		RequestID: "end", ConversationID: ack.ConversationID,
@@ -191,6 +185,17 @@ func assertNegotiatedSession(t *testing.T, conn *websocket.Conn, id string) {
 	assertNegotiatedControl(t, conn, end, xiaozhi.SessionEnded)
 	heartbeat.Seq++
 	assertNegotiatedControl(t, conn, heartbeat, xiaozhi.SessionAck)
+}
+
+func assertNegotiatedVoiceReply(t *testing.T, conn *websocket.Conn, id string) {
+	t.Helper()
+	sendTestUtterance(t, conn, id)
+	assertReplyEvent(t, conn, id, sttMessage, "")
+	assertReplyEvent(t, conn, id, ttsMessage, deviceStartState)
+	for range 2 {
+		assertTestPacket(t, conn)
+	}
+	assertReplyEvent(t, conn, id, ttsMessage, deviceStopState)
 }
 
 func assertNegotiatedControl(t *testing.T, conn *websocket.Conn, msg xiaozhi.SessionControl, want string) xiaozhi.SessionControl {
