@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"net/netip"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -53,6 +54,21 @@ type otaWebSocket struct {
 	DeviceSessionV2 int    `json:"session_v2"`
 }
 
+type otaServerTime struct {
+	Timestamp int64 `json:"timestamp"`
+}
+
+type otaResponse struct {
+	WebSocket  otaWebSocket  `json:"websocket"`
+	ServerTime otaServerTime `json:"server_time"`
+}
+
+func newOTAResponse(ws otaWebSocket) otaResponse {
+	// Firmware sets its system clock from this value. A timezone offset
+	// would shift the absolute time used for TLS certificate validation.
+	return otaResponse{WebSocket: ws, ServerTime: otaServerTime{Timestamp: time.Now().UnixMilli()}}
+}
+
 func (h *OTAHandler) configure(c *echo.Context) error {
 	c.Response().Header().Set(echo.HeaderCacheControl, cacheControlNoStore)
 	if h.pairing == nil {
@@ -67,12 +83,10 @@ func (h *OTAHandler) configure(c *echo.Context) error {
 		return err
 	}
 	// The firmware reads websocket at the JSON root without an API envelope.
-	return c.JSON(http.StatusOK, struct {
-		WebSocket otaWebSocket `json:"websocket"`
-	}{WebSocket: otaWebSocket{
+	return c.JSON(http.StatusOK, newOTAResponse(otaWebSocket{
 		URL: h.websocketURL, Version: xiaozhi.Version, Token: token,
 		DeviceSessionV2: h.deviceSessionV2,
-	}})
+	}))
 }
 
 func (h *OTAHandler) authorized(req *http.Request, code string) bool {
