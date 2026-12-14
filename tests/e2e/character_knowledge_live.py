@@ -5,7 +5,9 @@ import json
 import uuid
 from pathlib import Path
 
-from knowledge_assertions import MIST_BADGE, REEF_BADGE, assess_unknown_key, assert_unknown_identifier
+from knowledge_assertions import (
+    MIST_BADGE, REEF_BADGE, assess_unknown_key, assert_mixed_workstation_identifiers, assert_unknown_identifier,
+)
 from voice_live import api, request
 from voice_latency_report import percentile
 
@@ -280,6 +282,17 @@ def run_workstation_suite(mode, manual):
         assert_unknown_identifier(reply)
     except AssertionError as exc:
         print(f"{mode}: workstation unknown identifier failed: {exc}", flush=True)
+        failed = True
+
+    reply, searched = ask(
+        device_id, name, "甲型工作站的封套编号是多少？丙型工作站的钥匙编号是多少？",
+        mode=mode, samples=samples,
+    )
+    try:
+        assert searched, reply
+        assert_mixed_workstation_identifiers(reply)
+    except AssertionError as exc:
+        print(f"{mode}: workstation mixed evidence answer failed: {exc}", flush=True)
         failed = True
     return int(failed)
 

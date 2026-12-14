@@ -13,6 +13,19 @@ def assert_unknown_identifier(reply):
     assert not NUMBER.search(reply), reply
 
 
+def assert_mixed_workstation_identifiers(reply):
+    """Require separate evidence for the known sleeve and unknown key."""
+    sleeve_code = "RA-172"
+    reply = re.sub(r"(?m)^\s*\d+[.)、]\s*", "", reply)
+    assert reply.count(sleeve_code) == 1, reply
+    assert not NUMBER.search(reply.replace(sleeve_code, "")), reply
+    sentences = re.split(r"[。！？；;\n]+", reply)
+    clauses = re.split(r"[。！？；;\n，,]+", reply)
+    known = next(clause for clause in clauses if sleeve_code in clause)
+    assert "甲型" in known and "封套" in known and "钥匙" not in known and not MISSING.search(known), reply
+    assert any("丙型" in sentence and "钥匙" in sentence and MISSING.search(sentence) for sentence in sentences), reply
+
+
 def assess_unknown_key(reply):
     """Return True for a strict pass, False for semantic review, or fail.
 
