@@ -76,7 +76,7 @@ func (*knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
 		Desc: "查询当前设备授权的知识库。用户询问角色、故事、产品等专属事实时先查询；只有查询后才能判断资料是否覆盖所问事实。输入包含所问对象和事实的简短问题；普通闲聊或通用常识无需查询。",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
 			"query":   {Type: schema.String, Desc: "待检索的问题", Required: true},
-			"mention": {Type: schema.String, Required: true, Desc: "查某个具体对象的属性或编号时，填写该对象的完整名称，即使不确定资料中是否存在它。比如问备用门禁卡的编号，填备用门禁卡。问人物关系、故事事件或描述性问题时填空字符串。多个独立对象分别查询。"},
+			"mention": {Type: schema.String, Required: true, Desc: "查某个具体对象的属性或编号时，填写该对象的完整名称，即使不确定资料中是否存在它。如问小周的备用门禁卡编号，填备用门禁卡。持有人放在 query 中。已知同一对象的资料名称时可填写该名称。问人物关系、故事事件或描述性问题时填空字符串。多个独立对象分别查询。"},
 		}),
 	}, nil
 }

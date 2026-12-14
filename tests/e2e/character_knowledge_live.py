@@ -20,6 +20,8 @@ FACT_QUESTION = "你的守灯徽章识别号是什么？"
 RELATION_QUESTION = "谁和你住在一起？你们住在哪儿？"
 EPISODE_QUESTION = "第2集停电时，你用什么给回港的船指路？"
 UNKNOWN_QUESTION = "你的灯塔钥匙编号是多少？"
+OWNER_QUESTION = "林灯那把灯塔钥匙的编号是什么？"
+PARAPHRASED_QUESTION = "林灯第一次值夜班领到的那枚值班胸牌，编号是多少？"
 COMPOUND_QUESTION = "你的守灯徽章识别号是什么？第 2 集停电时又用了什么给船指路？"
 
 
@@ -199,6 +201,11 @@ def unknown_key_status(reply):
         return 1
 
 
+def merge_status(first, second):
+    """Hard failures take priority over answers that need review."""
+    return 1 if 1 in (first, second) else max(first, second)
+
+
 def run_suite(mode, lore, other_lore, *, check_compound=False):
     prefix = f"lore_{mode}"
     samples = []
@@ -238,6 +245,15 @@ def run_suite(mode, lore, other_lore, *, check_compound=False):
             print(f"{mode}: cross-source answer failed: {reply}", flush=True)
             unknown_status = 1
 
+        reply, searched = ask_case(grounded, mist["name"], OWNER_QUESTION)
+        assert searched, reply
+        unknown_status = merge_status(unknown_status, unknown_key_status(reply))
+
+        reply, searched = ask_case(grounded, mist["name"], PARAPHRASED_QUESTION)
+        if not searched or MIST_BADGE not in reply or REEF_BADGE in reply:
+            print(f"{mode}: paraphrased known fact failed: {reply}", flush=True)
+            unknown_status = 1
+
     report_metrics(mode, samples)
     return unknown_status
 
@@ -258,7 +274,7 @@ def main():
     modes = ("legacy", "structured") if args.profile_mode == "compare" else (args.profile_mode,)
     outcomes = [run_suite(mode, lore, other_lore, check_compound=True) for mode in modes]
     if 1 in outcomes:
-        print("FAIL: unknown fact grounding or cross-source recall", flush=True)
+        print("FAIL: knowledge grounding or recall", flush=True)
         raise SystemExit(1)
     if 2 in outcomes:
         print("REVIEW REQUIRED: unknown fact grounding/concision; remaining character checks passed", flush=True)
