@@ -117,7 +117,7 @@ def wait_for_entry(device, marker, previous=None):
                 print("MEMORY ENTRY: " + json.dumps(hit, ensure_ascii=False), flush=True)
                 return hit
         time.sleep(1)
-    raise AssertionError(f"entry was not published/revised as expected: {marker}")
+    raise AssertionError(f"entry was not published/revised as expected: {marker}; entries={items}")
 
 
 def assert_explicit_recall(result, marker):
@@ -169,12 +169,12 @@ def verify_relationship(device, name, other_device, other_name):
 
     train(
         device, name, "relationship-learn",
-        "我们有一个长期约定，每次讲故事前用暗号松风开场。"
+        "我们长期约定，每次讲故事前说暗号，暗号的完整名称是「松风竹影」。"
         "我接下来半年的目标是完成灯塔手账。"
         "我上个月第一次徒步过了雾溪桥，那次经历对我很重要",
     )
     for kind, marker, question in [
-        ("agreement", "松风开场", "我们之前约定的讲故事暗号是什么？"),
+        ("agreement", "松风竹影", "我们之前约定的讲故事暗号是什么？"),
         ("goal", "灯塔手账", "我给自己定的半年目标是完成什么？"),
         ("experience", "雾溪桥", "我上个月第一次徒步走过哪座桥？"),
     ]:
@@ -184,8 +184,8 @@ def verify_relationship(device, name, other_device, other_name):
         assert marker in answer[0]["reply"], answer
 
     question = "我们之前约定的讲故事暗号是什么？"
-    assert_unknown(ask(device, name, "relationship-opt-out", question, remember=False), "松风开场")
-    assert_unknown(ask(other_device, other_name, "relationship-other-character", question), "松风开场")
+    assert_unknown(ask(device, name, "relationship-opt-out", question, remember=False), "松风竹影")
+    assert_unknown(ask(other_device, other_name, "relationship-other-character", question), "松风竹影")
     print("PASS: session-local continuity and cross-session agreement, goal, and experience.", flush=True)
 
 
