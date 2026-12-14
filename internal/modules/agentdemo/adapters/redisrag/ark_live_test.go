@@ -2,6 +2,7 @@ package redisrag
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/catalog/knowledgeprocessing"
 )
 
@@ -97,21 +99,59 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 		if err := store.IngestDocuments(ctx, version, docs); err != nil {
 			t.Fatal(err)
 		}
-		generations, err := store.resolveGenerations(ctx, []string{version})
+		logCharacterDistances(t, ctx, store, search, version, fmt.Sprintf("one-source-%d", config.ChunkRunes), queries)
+	}
+	version := indexCharacterSources(t, ctx, store, string(content))
+	logCharacterDistances(t, ctx, store, search, version, "three-sources", queries)
+}
+
+func indexCharacterSources(t *testing.T, ctx context.Context, store *Store, text string) string {
+	t.Helper()
+	// Match the source boundaries and repeated title in the HTTP acceptance fixture.
+	parts := strings.Split(text, "\n## ")
+	names := []string{"profile.md", "episode-01.md", "episode-02.md"}
+	if len(parts) != len(names)+1 {
+		t.Fatalf("got %d sections, want %d", len(parts)-1, len(names))
+	}
+	sources := make([]domain.KnowledgeSourceRevision, 0, len(names))
+	for i, name := range names {
+		revision := uuid.NewString()
+		body := strings.TrimSpace(parts[0]) + "\n\n## " + strings.TrimSpace(parts[i+1]) + "\n"
+		docs, err := knowledgeprocessing.ProcessText(ctx, revision, name, body, knowledgeprocessing.DefaultConfig())
 		if err != nil {
 			t.Fatal(err)
 		}
-		filter := "@" + corpusField + ":{" + strings.Join(generations, "|") + "}"
-		for _, query := range queries {
-			hits, err := search.Retrieve(ctx, query, redisretriever.WithFilterQuery(filter))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for rank, hit := range hits {
-				t.Logf("character distance chunk_runes=%d query=%q rank=%d distance=%.4f badge=%t relation=%t bell=%t",
-					config.ChunkRunes, query, rank+1, hit.Score(), strings.Contains(hit.Content, "WG-4826"),
-					strings.Contains(hit.Content, "林栀住在白阶灯塔"), strings.Contains(hit.Content, "铜铃"))
-			}
+		if err := store.IngestDocuments(ctx, revision, docs); err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, domain.KnowledgeSourceRevision{
+			SourceID: uuid.NewString(), Revision: revision, Name: name,
+			ContentSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body))),
+		})
+	}
+	version := uuid.NewString()
+	if err := store.ComposeSourceVersion(ctx, version, sources); err != nil {
+		t.Fatal(err)
+	}
+	return version
+}
+
+func logCharacterDistances(t *testing.T, ctx context.Context, store *Store, search *redisretriever.Retriever, version, layout string, queries []string) {
+	t.Helper()
+	generations, err := store.resolveGenerations(ctx, []string{version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := "@" + corpusField + ":{" + strings.Join(generations, "|") + "}"
+	for _, query := range queries {
+		hits, err := search.Retrieve(ctx, query, redisretriever.WithFilterQuery(filter))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rank, hit := range hits {
+			t.Logf("character distance layout=%s query=%q rank=%d distance=%.4f badge=%t relation=%t bell=%t",
+				layout, query, rank+1, hit.Score(), strings.Contains(hit.Content, "WG-4826"),
+				strings.Contains(hit.Content, "林栀住在白阶灯塔"), strings.Contains(hit.Content, "铜铃"))
 		}
 	}
 }
