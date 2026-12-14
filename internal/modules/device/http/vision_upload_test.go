@@ -123,6 +123,48 @@ func TestVisionUploadHTTP(t *testing.T) {
 	f.assertStatus(t, r, http.StatusForbidden)
 }
 
+func TestVisionUploadScopesSessionToAuthenticatedDevice(t *testing.T) {
+	f := newUploadFixture(t)
+	token, hash, err := domain.NewCredential()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := domain.Instance{
+		ID: 2, DeviceTypeID: f.device.DeviceTypeID, MAC: "aa:bb:cc:dd:ee:01", Enabled: true, TokenHash: hash,
+	}
+	const otherSession = "second-camera"
+	visionRegistryFixture(t, &f.h.connections, other.ID, other.DeviceTypeID, otherSession, true)
+	authenticate := f.h.authenticate
+	f.h.authenticate = func(ctx context.Context, mac, secret string) (domain.Instance, error) {
+		if mac != other.MAC {
+			return authenticate(ctx, mac, secret)
+		}
+		if _, err := other.Authenticate(secret); err != nil {
+			return domain.Instance{}, apperr.NewUnauthorized()
+		}
+		return other, nil
+	}
+	f.h.ApplyVisionConfig(*f.snapshot.Load())
+
+	jpeg := registryJPEG(t)
+	f.assertStatus(t, f.request(jpeg, 1), http.StatusNoContent)
+	foreign := f.request(jpeg, 2)
+	foreign.Header.Set(xiaozhi.DeviceIDHeader, other.MAC)
+	foreign.Header.Set("Authorization", "Bearer "+token)
+	f.assertStatus(t, foreign, http.StatusConflict)
+
+	own := f.request(jpeg, 1)
+	own.Header.Set(xiaozhi.DeviceIDHeader, other.MAC)
+	own.Header.Set("Authorization", "Bearer "+token)
+	own.Header.Set(visionSessionHeader, otherSession)
+	f.assertStatus(t, own, http.StatusNoContent)
+	camera := f.h.connections.visionFor(f.device.ID, uploadTestSession)
+	frame, err := camera.frames.Latest(uploadTestSession, 1, time.Now())
+	if err != nil || frame.Sequence != 1 {
+		t.Fatalf("first device frame sequence = %d, err = %v, want sequence 1 with no error", frame.Sequence, err)
+	}
+}
+
 func TestVisionUploadRateAllowsJitterAndBoundsBursts(t *testing.T) {
 	f := newUploadFixture(t)
 	policy := catalog.VisionConfig{Enabled: true, IntervalMS: 1000}
