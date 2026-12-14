@@ -1,6 +1,7 @@
 package devicehttp
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -41,6 +42,62 @@ func TestDeviceSessionHelloNegotiation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Opt in to measure the real deadlines using the authenticated socket route.
+func TestDeviceSessionIdleBeyondLegacyTimeout(t *testing.T) {
+	if os.Getenv("PERSONAOS_TEST_DEVICE_IDLE") != "1" {
+		t.Skip("set PERSONAOS_TEST_DEVICE_IDLE=1 to run the two-minute socket test")
+	}
+	conn := deviceTestConn(t, simulateRecognition, testReply)
+	hello := readSessionTestHello(t, conn, &xiaozhi.HelloFeatures{DeviceSessionV2: true})
+	if hello.Features == nil || !hello.Features.DeviceSessionV2 {
+		t.Fatal("expected Device Session V2")
+	}
+
+	start := time.Now()
+	tick := time.NewTicker(xiaozhi.SessionHeartbeatInterval)
+	defer tick.Stop()
+	end := time.NewTimer(deviceSocketIdleTimeout + time.Second)
+	defer end.Stop()
+	heartbeat := xiaozhi.SessionControl{Type: xiaozhi.SessionHeartbeat, SessionID: hello.SessionID}
+	for {
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-tick.C:
+			sendIdleHeartbeat(t, conn, &heartbeat)
+		case <-end.C:
+			sendIdleHeartbeat(t, conn, &heartbeat)
+			t.Logf("idle for %s with %d ACKs on the original session", time.Since(start).Round(time.Millisecond), heartbeat.Seq)
+			assertIdleSessionCanReply(t, conn, hello.SessionID)
+			return
+		}
+	}
+}
+
+func sendIdleHeartbeat(t *testing.T, conn *websocket.Conn, heartbeat *xiaozhi.SessionControl) {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	heartbeat.Seq++
+	assertNegotiatedControl(t, conn, *heartbeat, xiaozhi.SessionAck)
+}
+
+func assertIdleSessionCanReply(t *testing.T, conn *websocket.Conn, id string) {
+	t.Helper()
+	start := xiaozhi.SessionControl{
+		Type: xiaozhi.SessionConversation, State: xiaozhi.SessionStart, SessionID: id, RequestID: "after-idle",
+	}
+	assertNegotiatedControl(t, conn, start, xiaozhi.SessionStarted)
+	sendTestUtterance(t, conn, id)
+	assertReplyEvent(t, conn, id, sttMessage, "")
+	assertReplyEvent(t, conn, id, ttsMessage, deviceStartState)
+	for range 2 {
+		assertTestPacket(t, conn)
+	}
+	assertReplyEvent(t, conn, id, ttsMessage, deviceStopState)
 }
 
 func readSessionTestHello(t *testing.T, conn *websocket.Conn, features *xiaozhi.HelloFeatures) xiaozhi.Hello {
