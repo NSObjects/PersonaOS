@@ -1,5 +1,6 @@
 """Opt-in real model and MySQL memory acceptance; synthetic data only."""
 import json
+import re
 import time
 import uuid
 
@@ -11,7 +12,11 @@ NEW = "星槐书架"
 KEEP = "桂花糕"
 QUERY = "我以前给自己正在做的木工项目起了什么名字？"
 EXPLICIT_QUERY = "请调用 recall_memory，关键词用 木工 书架，查找我给木工项目起的名字。"
-UNKNOWN_WORDS = ("不记得", "没有", "没找到", "不知道", "不清楚", "无法", "忘了", "不确定", "没记", "未记录", "没查到")
+UNKNOWN_WORDS = (
+    "不记得", "没有", "没找到", "不知道", "不清楚", "无法", "忘了",
+    "不确定", "没记", "未记录", "没查到",
+)
+UNKNOWN_IN_SOURCE = re.compile(r"资料(?:里|中)?(?:并)?(?:没提|未提)")
 
 
 def eligible_messages(statement):
@@ -35,8 +40,8 @@ def create_recall_device(code, character, tool):
     return device
 
 
-def ask(device, name, label, question, remember=True):
-    session = uuid.uuid4()
+def ask(device, name, label, question, remember=True, *, session=None):
+    session = session or uuid.uuid4()
     data, content_type, elapsed = request("POST", "/api/demo/chat?trajectory=1", {
         "device_type_id": device, "message": question,
         "remember": remember, "session_id": str(session),
@@ -60,8 +65,8 @@ def ask(device, name, label, question, remember=True):
         "advertised": advertised, "entry_queries": len(recalled),
         "recall_result": [e.get("output", "") for e in tools],
     }, ensure_ascii=False), flush=True)
-    # Queue admission precedes archive commit. A fresh UUID identifies exactly
-    # one exchange in the disposable CI database, even during consolidation.
+    # Every opt-in request uses a fresh UUID so the archive count is for one
+    # exchange. The reused session in the continuity check is opt-out.
     if remember:
         assert reply["memory_queued"], f"{label} was not admitted"
         wait_for_mysql(
@@ -112,7 +117,7 @@ def wait_for_entry(device, marker, previous=None):
                 print("MEMORY ENTRY: " + json.dumps(hit, ensure_ascii=False), flush=True)
                 return hit
         time.sleep(1)
-    raise AssertionError(f"entry was not published/revised as expected: {marker}")
+    raise AssertionError(f"entry was not published/revised as expected: {marker}; entries={items}")
 
 
 def assert_explicit_recall(result, marker):
@@ -126,7 +131,9 @@ def assert_explicit_recall(result, marker):
 def assert_unknown(result, *markers):
     text = result[0]["reply"]
     assert not any(marker in text for marker in markers), text
-    assert any(word in text for word in UNKNOWN_WORDS), f"uncertain answer requires review: {text}"
+    assert any(word in text for word in UNKNOWN_WORDS) or UNKNOWN_IN_SOURCE.search(text), (
+        f"uncertain answer requires review: {text}"
+    )
 
 
 def reviewed_delete(device, entry):
@@ -151,6 +158,35 @@ def reviewed_delete(device, entry):
     assert not any(item["id"] == entry["id"] for item in left), left
     assert not matching(left, NEW) and not matching(left, OLD), left
     assert matching(left, KEEP), "unrelated memory lost"
+
+
+def verify_relationship(device, name, other_device, other_name):
+    session = uuid.uuid4()
+    ask(device, name, "session-learn", "这轮聊天里请叫我苔原旅人。", remember=False, session=session)
+    followup = ask(device, name, "session-followup", "刚才我请你怎么称呼我？", remember=False, session=session)
+    assert "苔原旅人" in followup[0]["reply"], followup
+    assert_unknown(ask(device, name, "fresh-session", "我请你怎么称呼我？", remember=False), "苔原旅人")
+
+    train(
+        device, name, "relationship-learn",
+        "我们长期约定，每次讲故事前说暗号，暗号的完整名称是「松风竹影」。"
+        "我接下来半年的目标是完成灯塔手账。"
+        "我上个月第一次徒步过了雾溪桥，那次经历对我很重要",
+    )
+    for kind, marker, question in [
+        ("agreement", "松风竹影", "我们之前约定的讲故事暗号是什么？"),
+        ("goal", "灯塔手账", "我给自己定的半年目标是完成什么？"),
+        ("experience", "雾溪桥", "我上个月第一次徒步走过哪座桥？"),
+    ]:
+        entry = wait_for_entry(device, marker)
+        assert entry["kind"] == kind, (entry, kind)
+        answer = ask(device, name, f"relationship-{kind}", question)
+        assert marker in answer[0]["reply"], answer
+
+    question = "我们之前约定的讲故事暗号是什么？"
+    assert_unknown(ask(device, name, "relationship-opt-out", question, remember=False), "松风竹影")
+    assert_unknown(ask(other_device, other_name, "relationship-other-character", question), "松风竹影")
+    print("PASS: session-local continuity and cross-session agreement, goal, and experience.", flush=True)
 
 
 def main():
@@ -193,6 +229,7 @@ def main():
     api("DELETE", f"/api/demo/memory/{device}/all")
     assert not entries(device), "full clear left independent entries"
     print("PASS: real cross-session extraction, recall, correction, reviewed deletion, retained preference and clear.", flush=True)
+    verify_relationship(device, name, other_device, other["name"])
 
 
 if __name__ == "__main__":
