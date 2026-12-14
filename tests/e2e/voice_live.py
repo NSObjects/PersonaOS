@@ -58,7 +58,8 @@ def api(method, path, payload=None, expected=200):
     assert content_type == "application/json", (path, content_type)
     envelope = json.loads(data)
     assert envelope["code"] == 100001, (path, envelope["code"])
-    return envelope["data"], elapsed
+    # Successful commands may omit data; query callers still validate their payload.
+    return envelope.get("data"), elapsed
 
 
 def synthesize(device_id, text, output):
@@ -446,13 +447,17 @@ def live_tool_feedback(device_id):
 def memory_saved(character_id, session_id):
     # Only query the disposable database. Never expose a memory-management API
     # merely to inspect a test.
-    container = os.environ["PERSONAOS_CI_MYSQL_CONTAINER"]
     query = (
         "SELECT IF((SELECT COUNT(*) FROM conversation_messages "
         f"WHERE character_id={int(character_id)} AND session_id='{uuid.UUID(session_id)}')=2 "
         "AND EXISTS(SELECT 1 FROM memory_core_states "
         f"WHERE character_id={int(character_id)} AND CONCAT(stable, dynamic) LIKE '%紫色%'), 1, 0)"
     )
+    wait_for_mysql(query, "conversation or consolidated color preference was not persisted")
+
+
+def wait_for_mysql(query, failure):
+    container = os.environ["PERSONAOS_CI_MYSQL_CONTAINER"]
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         result = subprocess.check_output([
@@ -463,7 +468,7 @@ def memory_saved(character_id, session_id):
         if result.strip() == b"1":
             return
         time.sleep(0.5)
-    raise AssertionError("conversation or consolidated color preference was not persisted")
+    raise AssertionError(failure)
 
 
 def live_configured_tool_feedback(device_id, voice_id):

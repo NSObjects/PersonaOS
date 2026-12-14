@@ -16,6 +16,8 @@ const entryConsolidationInstruction = "\n此外可在同一个 update 对象中�
 	"kind 只允许 preference、experience、agreement、goal；content 最多300字符，仅记录明确陈述且长期有价值的信息。" +
 	"source_index 是 dialogs 的编号；quote 必须是该条 user 原文的连续精确子串（最多200字符），不要引用助手、截断标记或任何敏感信息。" +
 	"target_index=0 创建，已有记忆的明确修正使用 existing_entries 中对应编号；不要编造编号，不要重复保存相同内容，不因未提及就删除旧记忆。" +
+	"明确修正时，content 只写更正后当前有效的事实。旧值、曾用名和被否定的信息只保留在 quote 证据中，不写进更新后的 stable/dynamic 或 content。" +
+	"例如用户说‘我的工作室现在叫松庭，旧称林屋停用’，content 写‘用户的工作室名为松庭’，quote 引用用户原话，target_index 指向旧条目。" +
 	"不需要改变摘要但有新条目时仍返回 update，stable/dynamic 保持原值；没有任何变化时返回 noop 且不附 entries。"
 
 type entryConsolidationStore interface {
