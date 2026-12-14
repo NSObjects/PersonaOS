@@ -76,6 +76,8 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 	}
 	queries := []string{
 		"林灯 守灯徽章 识别号",
+		"林灯第一次值夜班领到的那枚值班胸牌的编号是多少？",
+		"林灯那把灯塔钥匙的编号是什么？",
 		"舟白 守灯徽章 识别号",
 		"林灯和谁住在一起，住在哪里",
 		"第2集停电时，林灯用什么给回港的船指路？",
