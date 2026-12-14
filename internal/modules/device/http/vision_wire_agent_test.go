@@ -133,9 +133,13 @@ func assertVisionWireTraces(t *testing.T, f *visionWireFixture, encoded string) 
 			if strings.Contains(event.Input+event.Output, encoded[:32]) {
 				t.Fatal("JPEG bytes escaped to the trace")
 			}
-			if event.Vision != nil && event.Vision.Outcome == "ok" {
-				reads++
+			if event.Vision == nil {
+				continue
 			}
+			if event.Vision.Outcome != traceVisionSuccess {
+				t.Fatalf("trace %d got vision outcome %q, want %q", i, event.Vision.Outcome, traceVisionSuccess)
+			}
+			reads++
 		}
 		want := i
 		if reads != want {
