@@ -14,6 +14,8 @@ on:
       - 'tests/e2e/knowledge_assertions.py'
       - 'tests/e2e/test_knowledge_assertions.py'
       - 'tests/e2e/voice_live.py'
+      - 'tests/e2e/device_vision_report.py'
+      - 'tests/e2e/test_device_vision_report.py'
       - 'tests/e2e/voice_latency_report.py'
       - 'tests/e2e/voice_latency_report_test.py'
       - '.github/workflows/character-acceptance-offline.yml'
@@ -33,4 +35,4 @@ jobs:
         working-directory: tests/e2e
         run: |
           python3 -m py_compile character_knowledge_live.py test_character_knowledge_live.py persona_style_live.py test_persona_style_live.py memory_v2_live.py test_memory_v2_live.py
-          python3 -m unittest -v test_character_knowledge_live test_knowledge_assertions test_persona_style_live test_memory_v2_live test_voice_assertions voice_latency_report_test
+          python3 -m unittest -v test_character_knowledge_live test_knowledge_assertions test_persona_style_live test_memory_v2_live test_voice_assertions voice_latency_report_test test_device_vision_report
