@@ -4,7 +4,7 @@ import re
 
 MIST_BADGE = "WG-4826"
 REEF_BADGE = "JY-7361"
-MISSING = re.compile(r"资料(?:里|中)?(?:未|没有|没)(?:提及|提到|记载)")
+MISSING = re.compile(r"资料(?:里|中)?(?:未|没有|没)(?:提及|提到|提过|记载)")
 NUMBER = re.compile(r"\d|[零〇一二三四五六七八九]{2,}")
 
 

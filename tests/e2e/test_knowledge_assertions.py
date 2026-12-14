@@ -34,6 +34,7 @@ class UnknownFactTests(unittest.TestCase):
                 assess_unknown_key(reply)
 
     def test_unbound_device_remains_strict(self):
+        assert_unknown_identifier("这个识别号，资料里没提过。")
         with self.assertRaises(AssertionError):
             assert_unknown_identifier("资料未提及，WG-4826。")
 
