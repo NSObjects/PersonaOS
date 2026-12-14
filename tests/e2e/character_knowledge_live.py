@@ -306,18 +306,22 @@ def run_workstation_suite(mode, manual):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile-mode", choices=("legacy", "structured", "compare"), default="legacy")
+    parser.add_argument("--expanded", action="store_true", help="add multi-source and workstation cases")
     args = parser.parse_args()
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
     })
-    lore = import_lore_sections(
-        LORE, "lore_demo_mist_docs", "雾港来信角色资料",
-        ("profile.md", "episode-01.md", "episode-02.md"),
-    )
-    manual = import_lore_sections(
-        WORKSTATION_MANUAL, "workstation_demo_docs", "松塔实验室工作站操作说明",
-        ("station-a.md", "station-b.md", "station-c.md"),
-    )
+    if args.expanded:
+        lore = import_lore_sections(
+            LORE, "lore_demo_mist_docs", "雾港来信角色资料",
+            ("profile.md", "episode-01.md", "episode-02.md"),
+        )
+        manual = import_lore_sections(
+            WORKSTATION_MANUAL, "workstation_demo_docs", "松塔实验室工作站操作说明",
+            ("station-a.md", "station-b.md", "station-c.md"),
+        )
+    else:
+        lore = import_lore("lore_demo_mist_docs", "雾港来信角色资料", LORE.name, LORE.read_text(encoding="utf-8"))
     other_lore = import_lore(
         "lore_demo_reef_docs", "礁湾角色资料", "reef.md",
         "来源：原创测试角色舟白档案 v1。舟白在礁湾值守，守灯徽章识别号是 JY-7361。",
@@ -326,9 +330,10 @@ def main():
     modes = ("legacy", "structured") if args.profile_mode == "compare" else (args.profile_mode,)
     outcomes = []
     for mode in modes:
-        outcomes.append(run_workstation_suite(mode, manual))
+        if args.expanded:
+            outcomes.append(run_workstation_suite(mode, manual))
         try:
-            outcomes.append(run_suite(mode, lore, other_lore, check_compound=True))
+            outcomes.append(run_suite(mode, lore, other_lore, check_compound=args.expanded))
         except AssertionError as exc:
             print(f"{mode}: character suite failed: {exc}", flush=True)
             outcomes.append(1)

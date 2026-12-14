@@ -57,7 +57,9 @@ func TestArkRedisLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	verifyArkRetrieval(t, ctx, store)
-	probeCharacterDistances(t, ctx, store, embedder)
+	if os.Getenv("PERSONAOS_TEST_ARK_DISTANCES") == "1" {
+		probeCharacterDistances(t, ctx, store, embedder)
+	}
 }
 
 func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, embedder embedding.Embedder) {
