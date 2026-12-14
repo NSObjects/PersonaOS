@@ -8,6 +8,8 @@ import (
 	agent "github.com/NSObjects/PersonaOS/internal/modules/agentdemo/usecase"
 )
 
+const traceVisionSuccess = "ok"
+
 func TestDeviceTraceRecordsDownlinkTiming(t *testing.T) {
 	start := time.Unix(0, 0)
 	trace := &deviceTurnTrace{start: start}
@@ -64,7 +66,7 @@ func TestDeviceTracePreservesOnlySafeControlDecision(t *testing.T) {
 
 func TestCameraTraceMetadata(t *testing.T) {
 	trace := &deviceTurnTrace{}
-	v := &agent.ViewMetrics{Provider: agent.VisionOpenAI, Outcome: "ok", CacheHit: true, Width: 16, Height: 16, Bytes: 500, AgeMS: 250}
+	v := &agent.ViewMetrics{Provider: agent.VisionOpenAI, Outcome: traceVisionSuccess, CacheHit: true, Width: 16, Height: 16, Bytes: 500, AgeMS: 250}
 	trace.record(agent.ExecutionEvent{Vision: v, Output: "private image"})
 	v.Provider = "https://example.invalid/private"
 	trace.record(agent.ExecutionEvent{Vision: v})
@@ -75,7 +77,7 @@ func TestCameraTraceMetadata(t *testing.T) {
 	v.Outcome = "private payload"
 	trace.record(agent.ExecutionEvent{Vision: v})
 	got := trace.events[0]
-	if got.Output != "" || got.Vision == nil || got.Vision.Bytes != 500 || got.Vision.Outcome != "ok" || trace.events[2].Vision != nil {
+	if got.Output != "" || got.Vision == nil || got.Vision.Bytes != 500 || got.Vision.Outcome != traceVisionSuccess || trace.events[2].Vision != nil {
 		t.Fatal("got incomplete or unredacted vision trace, want copied metadata only")
 	}
 }

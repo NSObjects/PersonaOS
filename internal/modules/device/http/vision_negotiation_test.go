@@ -68,6 +68,11 @@ type visionWireFixture struct {
 
 func openVisionWireFixture(t *testing.T) *visionWireFixture {
 	t.Helper()
+	return openVisionWireFixtureWithReply(t, testReply)
+}
+
+func openVisionWireFixtureWithReply(t *testing.T, reply deviceReply) *visionWireFixture {
+	t.Helper()
 	token, hash, err := domain.NewCredential()
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +89,7 @@ func openVisionWireFixture(t *testing.T) *visionWireFixture {
 		}
 		return device, nil
 	}, func(context.Context, int64) error { return nil }).
-		WithRecognition(simulateRecognition).WithReply(testReply).
+		WithRecognition(simulateRecognition).WithReply(reply).
 		WithVisionConfig(func(context.Context, int64) (catalog.PublishedDeviceConfig, error) {
 			return *f.snapshot.Load(), nil
 		}, socketURL)
