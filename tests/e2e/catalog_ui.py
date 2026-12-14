@@ -14,6 +14,8 @@ from urllib.parse import unquote
 
 from playwright.sync_api import expect, sync_playwright
 
+from knowledge_sources_ui import verify_knowledge_sources
+
 BASE = os.environ.get("PERSONAOS_E2E_BASE_URL", "http://127.0.0.1:8000")
 USER = os.environ.get("PERSONAOS_E2E_USERNAME", "ciadmin")
 PASSWORD = os.environ.get("PERSONAOS_E2E_PASSWORD", "ci-administrator-only")
@@ -155,6 +157,9 @@ def main():
             page.get_by_placeholder("请输入密码").fill(PASSWORD)
             page.locator(".ant-pro-form-login-main button.ant-btn-primary").click()
             expect(page).to_have_url(re.compile(r"/dashboard"), timeout=30000)
+
+            if os.environ.get("KNOWLEDGE_SOURCES") == "true":
+                verify_knowledge_sources(page, context.request)
 
             # Verify the actual granted sidebar entry, not only direct URL routing.
             group = page.get_by_text("AI角色平台", exact=True)
