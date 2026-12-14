@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -52,6 +53,14 @@ func TestKnowledgeRetrieverScopesPublishedCorpora(t *testing.T) {
 	got, err := search.InvokableRun(context.Background(), `{"query":"月光徽章","versions":["private"]}`)
 	if err != nil || !strings.Contains(got, knowledgeFixtureFact) {
 		t.Fatalf("result=%q err=%v", got, err)
+	}
+	var result knowledgeResult
+	if err := json.Unmarshal([]byte(got), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := []knowledgeHit{{Source: knowledgeFixtureKey, Content: knowledgeFixtureFact}}
+	if result.Query != stub.query || !slices.Equal(result.Candidates, want) {
+		t.Fatalf("got %+v, want query %q and candidates %v", result, stub.query, want)
 	}
 	if !slices.Equal(stub.versions, []string{knowledgeFixtureKey}) || stub.query != "月光徽章" {
 		t.Fatalf("unexpected retrieval scope=%v query=%q", stub.versions, stub.query)

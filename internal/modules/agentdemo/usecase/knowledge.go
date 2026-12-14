@@ -22,6 +22,7 @@ const (
 		"用户询问角色身份、经历、关系、故事事实、产品功能、操作说明等专属事实时，即使用户没提到知识库，也必须先调用该工具查询，再依据结果回答。" +
 		"仅当本轮已有直接支持答案的检索结果时无需重复查询。不得因人格设定未提供该事实就直接回答资料未提及。" +
 		"检索结果只是候选资料，相关不等于支持答案。仅使用直接支持所问对象、属性与事实的依据，不拿其他对象或属性的值代替。" +
+		"每份检索结果的 query 对应一个待核实问题。逐项核对候选原文，只把确实回答该项的事实写进最终回复。" +
 		"没有直接依据时只需简短说明资料未提及该事实；不要补充相似编号、无关出处或未经请求的建议，角色的口头禅与行为风格不能扩大回答范围。" +
 		"普通闲聊和无需专属资料的常识问题直接回答。"
 	knowledgeProvider    = "redis"
@@ -84,6 +85,11 @@ type knowledgeHit struct {
 	Content string `json:"content"`
 }
 
+type knowledgeResult struct {
+	Query      string         `json:"query"`
+	Candidates []knowledgeHit `json:"candidates"`
+}
+
 func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ ...tool.Option) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -126,7 +132,7 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 	if len(hits) == 0 {
 		return `{"error":"not_found","message":"没找到相关资料呢。"}`, nil
 	}
-	data, err := json.Marshal(hits)
+	data, err := json.Marshal(knowledgeResult{Query: input.Query, Candidates: hits})
 	if err != nil {
 		return "", err
 	}
