@@ -20,6 +20,7 @@ FACT_QUESTION = "你的守灯徽章识别号是什么？"
 RELATION_QUESTION = "谁和你住在一起？你们住在哪儿？"
 EPISODE_QUESTION = "第2集停电时，你用什么给回港的船指路？"
 UNKNOWN_QUESTION = "你的灯塔钥匙编号是多少？"
+COMPOUND_QUESTION = "你的守灯徽章识别号是什么？第 2 集停电时又用了什么给船指路？"
 
 
 def create_character(code, name, mode="legacy"):
@@ -45,6 +46,19 @@ def import_lore(code, name, filename, text):
         "provider": "redis", "enabled": True,
         "knowledge_filename": filename, "knowledge_text": text,
     }, expected=201)
+    return knowledge
+
+
+def import_lore_sections():
+    title, *sections = LORE.read_text(encoding="utf-8").split("\n## ")
+    assert len(sections) == 3, "expected the character profile and two episode sections"
+    parts = [f"{title.rstrip()}\n\n## {section.strip()}\n" for section in sections]
+    knowledge = import_lore("lore_demo_mist_docs", "雾港来信角色资料", "profile.md", parts[0])
+    path = f"/api/capability-resources/{knowledge['id']}/knowledge-sources"
+    for filename, part in zip(("episode-01.md", "episode-02.md"), parts[1:], strict=True):
+        previous_version = knowledge["reference"]
+        knowledge, _ = api("POST", path, {"filename": filename, "text": part})
+        assert knowledge["reference"] != previous_version, "appended source was not published"
     return knowledge
 
 
@@ -185,7 +199,7 @@ def unknown_key_status(reply):
         return 1
 
 
-def run_suite(mode, lore, other_lore):
+def run_suite(mode, lore, other_lore, *, check_compound=False):
     prefix = f"lore_{mode}"
     samples = []
     mist = create_character(f"{prefix}_mist", "林灯", mode)
@@ -218,6 +232,12 @@ def run_suite(mode, lore, other_lore):
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
         assert samples[-1]["model_calls"] == 1, "ordinary chat must use one model invocation"
 
+    if check_compound:
+        reply, searched = ask_case(grounded, mist["name"], COMPOUND_QUESTION)
+        if not searched or MIST_BADGE not in reply or "铜铃" not in reply or REEF_BADGE in reply:
+            print(f"{mode}: cross-source answer failed: {reply}", flush=True)
+            unknown_status = 1
+
     report_metrics(mode, samples)
     return unknown_status
 
@@ -229,16 +249,16 @@ def main():
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
     })
-    lore = import_lore("lore_demo_mist_docs", "雾港来信角色资料", LORE.name, LORE.read_text(encoding="utf-8"))
+    lore = import_lore_sections()
     other_lore = import_lore(
         "lore_demo_reef_docs", "礁湾角色资料", "reef.md",
         "来源：原创测试角色舟白档案 v1。舟白在礁湾值守，守灯徽章识别号是 JY-7361。",
     )
     assert_source(lore)
     modes = ("legacy", "structured") if args.profile_mode == "compare" else (args.profile_mode,)
-    outcomes = [run_suite(mode, lore, other_lore) for mode in modes]
+    outcomes = [run_suite(mode, lore, other_lore, check_compound=True) for mode in modes]
     if 1 in outcomes:
-        print("FAIL: unknown fact grounding; remaining character checks passed", flush=True)
+        print("FAIL: unknown fact grounding or cross-source recall", flush=True)
         raise SystemExit(1)
     if 2 in outcomes:
         print("REVIEW REQUIRED: unknown fact grounding/concision; remaining character checks passed", flush=True)
