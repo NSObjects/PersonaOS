@@ -19,7 +19,7 @@ const (
 	knowledgeFixtureFact     = "月光徽章的颜色是琥珀金。"
 	knowledgeFixtureQuestion = "月光徽章是什么颜色？"
 	knowledgeFixturePersona  = "依据事实回答"
-	knowledgeFixtureArgs     = `{"query":"月光徽章"}`
+	knowledgeFixtureArgs     = `{"query":"月光徽章","mention":"月光徽章"}`
 	knowledgeFixtureFallback = "这次我暂时查不到资料。"
 )
 
@@ -49,12 +49,35 @@ func TestKnowledgeRetrieverScopesPublishedCorpora(t *testing.T) {
 	if !ok {
 		t.Fatal("knowledge search tool missing")
 	}
-	got, err := search.InvokableRun(context.Background(), `{"query":"月光徽章","versions":["private"]}`)
+	got, err := search.InvokableRun(context.Background(), `{"query":"月光徽章","mention":"月光徽章","versions":["private"]}`)
 	if err != nil || !strings.Contains(got, knowledgeFixtureFact) {
 		t.Fatalf("result=%q err=%v", got, err)
 	}
 	if !slices.Equal(stub.versions, []string{knowledgeFixtureKey}) || stub.query != "月光徽章" {
 		t.Fatalf("unexpected retrieval scope=%v query=%q", stub.versions, stub.query)
+	}
+}
+
+func TestKnowledgeSearchFiltersNamedObjects(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    string
+		wantHit bool
+	}{
+		{"named object exists", `{"query":"月光徽章是什么颜色","mention":"月光徽章"}`, true},
+		{"similar object is excluded", `{"query":"月光钥匙是什么颜色","mention":"月光钥匙"}`, false},
+		{"semantic query without a name", `{"query":"什么东西是琥珀金色","mention":""}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			search := knowledgeSearchTool{retriever: &knowledgeRetrieverStub{}, versions: []string{knowledgeFixtureKey}}
+			got, err := search.InvokableRun(t.Context(), tc.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantHit && !strings.Contains(got, knowledgeFixtureFact) || !tc.wantHit && got != knowledgeNotFound {
+				t.Fatalf("got %q, want hit=%t", got, tc.wantHit)
+			}
+		})
 	}
 }
 
@@ -227,7 +250,7 @@ func TestKnowledgeFailureSuppressesSubsequentRetrievalOnlyWithinTurn(t *testing.
 	if !ok {
 		t.Fatal("expected scoped knowledge tool")
 	}
-	for _, args := range []string{knowledgeFixtureArgs, `{"query":"另一个角色事实"}`} {
+	for _, args := range []string{knowledgeFixtureArgs, `{"query":"另一个角色事实","mention":""}`} {
 		got, err := search.InvokableRun(t.Context(), args)
 		if err != nil || got != knowledgeUnavailable {
 			t.Fatalf("feedback=%q err=%v", got, err)
@@ -252,7 +275,7 @@ func TestKnowledgeFailureSuppressesSubsequentRetrievalOnlyWithinTurn(t *testing.
 func TestKnowledgeSuccessfulQueriesDoNotTripFailureGuard(t *testing.T) {
 	stub := &knowledgeRetrieverStub{}
 	search := &knowledgeSearchTool{retriever: stub, versions: []string{knowledgeFixtureKey}}
-	const nextArgs = `{"query":"第二个问题"}`
+	const nextArgs = `{"query":"第二个问题","mention":""}`
 	for _, args := range []string{knowledgeFixtureArgs, nextArgs} {
 		if got, err := search.InvokableRun(t.Context(), args); err != nil || !strings.Contains(got, knowledgeFixtureFact) {
 			t.Fatalf("successful retrieval=%q err=%v", got, err)
