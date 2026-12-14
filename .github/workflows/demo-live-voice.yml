@@ -13,11 +13,6 @@ on:
         type: choice
         options: [legacy, structured, compare]
         default: legacy
-      character_reasoning:
-        description: DeepSeek reasoning effort (character target only)
-        type: choice
-        options: [none, low]
-        default: none
 
 permissions:
   contents: read
@@ -61,9 +56,7 @@ jobs:
       PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
       PERSONAOS_LLM_MODEL: deepseek-flash
       PERSONAOS_LLM_BASE_URL: https://api.deepseek.com
-      PERSONAOS_LLM_EXTRA_FIELDS: >-
-        ${{ inputs.target == 'character' && inputs.character_reasoning == 'low'
-          && '{"reasoning":{"effort":"low"}}' || '{"reasoning":{"effort":"none"}}' }}
+      PERSONAOS_LLM_EXTRA_FIELDS: '{"reasoning":{"effort":"none"}}'
     steps:
       - uses: actions/checkout@v7
       - name: Check required configuration
