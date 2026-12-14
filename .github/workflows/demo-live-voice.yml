@@ -13,6 +13,11 @@ on:
         type: choice
         options: [legacy, structured, compare]
         default: legacy
+      character_model:
+        description: DeepSeek Responses model for character acceptance
+        type: choice
+        options: [deepseek-flash, deepseek-v4-pro]
+        default: deepseek-flash
 
 permissions:
   contents: read
@@ -54,7 +59,7 @@ jobs:
     # Stable Responses acceptance baseline; application configuration remains independent.
     env:
       PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_TOOL_EVAL_DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY }}
-      PERSONAOS_LLM_MODEL: deepseek-flash
+      PERSONAOS_LLM_MODEL: ${{ inputs.target == 'character' && inputs.character_model || 'deepseek-flash' }}
       PERSONAOS_LLM_BASE_URL: https://api.deepseek.com
       PERSONAOS_LLM_EXTRA_FIELDS: '{"reasoning":{"effort":"none"}}'
     steps:
