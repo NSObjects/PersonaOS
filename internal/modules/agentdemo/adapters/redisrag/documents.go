@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	redisretriever "github.com/cloudwego/eino-ext/components/retriever/redis"
 
 	"github.com/cloudwego/eino/schema"
 	"github.com/redis/go-redis/v9"
@@ -119,16 +116,4 @@ func decodeDocument(_ context.Context, raw redis.Document) (*schema.Document, er
 		metadata[documentIDField] = id
 	}
 	return &schema.Document{ID: raw.ID, Content: content, MetaData: metadata}, nil
-}
-
-func decodeScoredDocument(ctx context.Context, raw redis.Document) (*schema.Document, error) {
-	doc, err := decodeDocument(ctx, raw)
-	if err != nil {
-		return nil, err
-	}
-	distance, err := strconv.ParseFloat(raw.Fields[redisretriever.SortByDistanceAttributeName], 64)
-	if err != nil {
-		return nil, fmt.Errorf("decode vector distance: %w", err)
-	}
-	return doc.WithScore(distance), nil
 }

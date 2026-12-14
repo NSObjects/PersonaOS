@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	redisretriever "github.com/cloudwego/eino-ext/components/retriever/redis"
 	"github.com/cloudwego/eino/components/embedding"
+	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
@@ -55,7 +57,6 @@ func TestArkRedisLive(t *testing.T) {
 	}
 	verifyArkRetrieval(t, ctx, store)
 	probeCharacterDistances(t, ctx, store, embedder)
-	probeSimilarSources(t, ctx, store)
 }
 
 func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, embedder embedding.Embedder) {
@@ -70,7 +71,7 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 		Client: store.client, Index: indexName, VectorField: vectorField, TopK: topK,
 		ReturnFields:      []string{contentField, corpusField, documentIDField, metadataField, distanceField},
 		Embedding:         embedder,
-		DocumentConverter: decodeScoredDocument,
+		DocumentConverter: decodeProbeDistance,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,10 +115,11 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 		"林灯的守灯徽章识别号和第2集停电时指路的物品",
 	)
 	logCharacterDistances(t, ctx, store, search, version, "three-sources", queries)
+	probeSimilarSources(t, ctx, store, search)
 }
 
 // probeSimilarSources checks a separate corpus with closely related documents.
-func probeSimilarSources(t *testing.T, ctx context.Context, store *Store) {
+func probeSimilarSources(t *testing.T, ctx context.Context, store *Store, search *redisretriever.Retriever) {
 	t.Helper()
 	const manual = `# 松塔实验室工作站操作说明
 ## 甲型
@@ -128,6 +130,11 @@ func probeSimilarSources(t *testing.T, ctx context.Context, store *Store) {
 松塔实验室工作站交接前，应使用封套保护凭条并关闭设备。丙型工作站的封套编号为 RC-264。交接凭条应放在设备后方的抽屉里。`
 	names := []string{"station-a.md", "station-b.md", "station-c.md"}
 	version := indexProbeSources(t, ctx, store, manual, names)
+	generations, err := store.resolveGenerations(ctx, []string{version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := "@" + corpusField + ":{" + strings.Join(generations, "|") + "}"
 	for _, query := range []string{
 		"甲型和乙型工作站各用什么封套编号？",
 		"两台设备的收据保护袋上分别写的是什么代号？甲型，乙型。",
@@ -135,7 +142,7 @@ func probeSimilarSources(t *testing.T, ctx context.Context, store *Store) {
 		"工作站的交接凭条收在哪里？",
 		"丙型工作站的钥匙编号是多少？",
 	} {
-		docs, err := store.Retrieve(ctx, []string{version}, query)
+		docs, err := search.Retrieve(ctx, query, redisretriever.WithFilterQuery(filter))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -194,6 +201,18 @@ func logCharacterDistances(t *testing.T, ctx context.Context, store *Store, sear
 				strings.Contains(hit.Content, "林栀住在白阶灯塔"), strings.Contains(hit.Content, "铜铃"))
 		}
 	}
+}
+
+func decodeProbeDistance(ctx context.Context, raw redis.Document) (*schema.Document, error) {
+	doc, err := decodeDocument(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	distance, err := strconv.ParseFloat(raw.Fields[redisretriever.SortByDistanceAttributeName], 64)
+	if err != nil {
+		return nil, fmt.Errorf("decode probe distance: %w", err)
+	}
+	return doc.WithScore(distance), nil
 }
 
 func verifyArkRetrieval(t *testing.T, ctx context.Context, store *Store) {

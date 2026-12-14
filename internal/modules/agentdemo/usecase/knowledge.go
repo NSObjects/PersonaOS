@@ -108,10 +108,6 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 	if err == nil {
 		err = readCtx.Err()
 	}
-	if err == nil && weakCluster(docs) {
-		stage.finish("no distinct evidence among three weak candidates", nil)
-		return `{"error":"not_found","message":"资料未提及所问事实。"}`, nil
-	}
 	stage.finish(fmt.Sprintf("%d hits", len(docs)), err)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -136,15 +132,4 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 	}
 	log.Info().Str("tool", knowledgeToolName).Int("hits", len(hits)).Msg("demo agent knowledge retrieved")
 	return string(data), nil
-}
-
-// weakCluster is an acceptance experiment using the ranked cosine distances.
-// A missing score or a tiny corpus provides no basis for the comparison.
-func weakCluster(docs []*schema.Document) bool {
-	if len(docs) != 3 || docs[0] == nil || docs[1] == nil || docs[2] == nil {
-		return false
-	}
-	first, second, third := docs[0].Score(), docs[1].Score(), docs[2].Score()
-	return first >= .50 && first <= second && second <= third &&
-		second-first <= .016 && third-first <= .032
 }
