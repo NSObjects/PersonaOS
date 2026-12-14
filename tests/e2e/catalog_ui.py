@@ -95,6 +95,46 @@ def verify_session_observer(context, device_type_id):
         observer.close()
 
 
+def verify_contextual_preview(page):
+    """Exercise both outcomes on one unsaved form, without an LLM."""
+    page.get_by_role("button", name="新增角色").click()
+    editor = page.get_by_role("dialog", name="新增角色")
+    editor.get_by_label("角色编码").fill("preview_only")
+    editor.get_by_label("名称", exact=True).fill("预览角色")
+    editor.get_by_text("结构化角色", exact=True).click()
+    editor.get_by_label("身份与自我认知").fill("我是灯塔管理员。")
+    editor.get_by_label("示例选择方式").click()
+    page.get_by_text("场景触发词", exact=True).last.click()
+    editor.get_by_role("button", name="添加示例").click()
+    editor.get_by_placeholder("example_01").fill("lantern")
+    keywords = editor.get_by_label("触发词（仅场景模式使用）")
+    keywords.click()
+    keywords.fill("夜航，")
+    expect(editor.locator(".ant-select-selection-item-content").filter(has_text="夜航")).to_be_visible()
+    keywords.press("Escape")
+    messages = editor.get_by_label("内容", exact=True)
+    messages.nth(0).fill("天黑了，怎么回家？")
+    messages.nth(1).fill("跟着港口的灯走。")
+    for sample, selected in [("今晚夜航要准备什么？", True), ("早上好", False)]:
+        editor.get_by_label("预览测试消息").fill(sample)
+        with page.expect_response(re.compile(r"/api/characters/preview$"), timeout=30000) as response:
+            editor.get_by_role("button", name="角色 Prompt 预览").click()
+        assert response.value.ok, response.value.status
+        preview = page.get_by_role("dialog", name="角色 Prompt 预览")
+        prompt = preview.locator("pre")
+        expect(prompt).to_contain_text("我是灯塔管理员。")
+        if selected:
+            expect(prompt).to_contain_text("跟着港口的灯走。")
+        else:
+            expect(prompt).not_to_contain_text("跟着港口的灯走。")
+        expect(prompt).not_to_contain_text("夜航")
+        preview.locator("button.ant-modal-close").click()
+        expect(preview).not_to_be_visible()
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_role("button", name="新增角色")).to_be_visible(timeout=30000)
+    expect(page.get_by_role("row").filter(has_text="preview_only")).to_have_count(0)
+
+
 def main():
     character_code = "d1_browser_role"
     role_name = "小新浏览器验收"
@@ -128,6 +168,7 @@ def main():
 
             page.goto(BASE + "/characters", wait_until="domcontentloaded")
             expect(page.get_by_role("button", name="新增角色")).to_be_visible(timeout=30000)
+            verify_contextual_preview(page)
             page.get_by_role("button", name="新增角色").click()
             modal = page.get_by_role("dialog")
             expect(modal).to_be_visible()
@@ -189,7 +230,7 @@ def main():
             response = context.request.get(BASE + "/api/characters")
             assert response.ok
             assert all(item["code"] != character_code for item in response.json()["data"])
-            print("D1 browser acceptance passed: login, CRUD, A3/A4 sharing, FK protection")
+            print("D1 browser acceptance passed: login, CRUD, contextual preview, A3/A4 sharing, FK protection")
         except Exception:
             save(page, "d1-browser-failure.png")
             raise
