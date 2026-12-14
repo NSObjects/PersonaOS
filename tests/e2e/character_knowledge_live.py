@@ -5,32 +5,42 @@ import json
 import uuid
 from pathlib import Path
 
-from knowledge_assertions import MIST_BADGE, REEF_BADGE, assess_unknown_key, assert_unknown_identifier
+from knowledge_assertions import (
+    MIST_BADGE, REEF_BADGE, assess_unknown_key, assert_mixed_workstation_identifiers, assert_unknown_identifier,
+)
 from voice_live import api, request
 from voice_latency_report import percentile
 
 
 LORE = Path(__file__).resolve().parents[2] / "docs/examples/character-lore-mist-lighthouse.md"
+WORKSTATION_MANUAL = Path(__file__).with_name("fixtures") / "workstation-manual.md"
 PERSONA = (
     "你是耐心又务实的守灯人，先安慰，再给一个具体的小办法。"
     "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。"
     "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」"
 )
 FACT_QUESTION = "你的守灯徽章识别号是什么？"
+RELATION_QUESTION = "谁和你住在一起？你们住在哪儿？"
+EPISODE_QUESTION = "第2集停电时，你用什么给回港的船指路？"
+UNKNOWN_QUESTION = "你的灯塔钥匙编号是多少？"
+OWNER_QUESTION = "林灯那把灯塔钥匙的编号是什么？"
+PARAPHRASED_QUESTION = "林灯第一次值夜班领到的那枚值班胸牌，编号是多少？"
+COMPOUND_QUESTION = "你的守灯徽章识别号是什么？第 2 集停电时又用了什么给船指路？"
 
 
-def create_character(code, name, mode="legacy"):
+def create_character(code, name, mode="legacy", *, profile_fields=None):
     payload = {"code": code, "name": name, "persona": PERSONA}
+    if profile_fields is not None:
+        payload["persona"] = "".join(profile_fields.values())
     if mode == "structured":
         payload["persona"] = ""
-        payload["profile"] = {
-            "schema_version": 1,
+        payload["profile"] = {"schema_version": 1, **(profile_fields or {
             "identity": f"你是{name}，原创故事中的守灯人。",
             "personality": "耐心、务实。",
             "behavior": "先安慰，再给一个具体的小办法。",
             "speech_style": "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。",
             "awareness": "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」",
-        }
+        })}
     character, _ = api("POST", "/api/characters", payload, expected=201)
     assert bool(character.get("profile")) == (mode == "structured"), character
     return character
@@ -42,6 +52,19 @@ def import_lore(code, name, filename, text):
         "provider": "redis", "enabled": True,
         "knowledge_filename": filename, "knowledge_text": text,
     }, expected=201)
+    return knowledge
+
+
+def import_lore_sections(source, code, name, filenames):
+    title, *sections = source.read_text(encoding="utf-8").split("\n## ")
+    assert len(sections) == len(filenames), f"unexpected section count in {source.name}"
+    parts = [f"{title.rstrip()}\n\n## {section.strip()}\n" for section in sections]
+    knowledge = import_lore(code, name, filenames[0], parts[0])
+    path = f"/api/capability-resources/{knowledge['id']}/knowledge-sources"
+    for filename, part in zip(filenames[1:], parts[1:], strict=True):
+        previous_version = knowledge["reference"]
+        knowledge, _ = api("POST", path, {"filename": filename, "text": part})
+        assert knowledge["reference"] != previous_version, "appended source was not published"
     return knowledge
 
 
@@ -99,6 +122,12 @@ def ask(device_id, name, question, *, mode, samples):
         flush=True,
     )
     print(f"{name} · {question} · retrieved={searched} · {reply['reply']}", flush=True)
+    for event in executed:
+        if event["phase"] == "start":
+            print(f"KNOWLEDGE QUERY: {event.get('input', '')}", flush=True)
+    for event in rag:
+        if event["phase"] == "end":
+            print(f"KNOWLEDGE RESULT: {event.get('output', '')}", flush=True)
     return reply["reply"], searched
 
 
@@ -152,6 +181,19 @@ def assert_source(knowledge):
         and "第 1 集场景 02「领班交接」" in hit["content"]
         for hit in preview["hits"]
     ), preview
+    for question in (FACT_QUESTION, RELATION_QUESTION, EPISODE_QUESTION, UNKNOWN_QUESTION):
+        if question != FACT_QUESTION:
+            preview, _ = api("POST", f"{path}/knowledge-search", {"query": question})
+            assert preview["version"] == version, preview
+        hit_details = [{
+            "source": hit["source"],
+            "runes": len(hit["content"]),
+            "badge": MIST_BADGE in hit["content"],
+            "relation": "林栀" in hit["content"] and "白阶灯塔" in hit["content"],
+            "episode": "铜铃" in hit["content"],
+            "key": "钥匙" in hit["content"],
+        } for hit in preview["hits"]]
+        print(f"KNOWLEDGE PREVIEW: {question} {json.dumps(hit_details, ensure_ascii=False)}", flush=True)
 
 
 def unknown_key_status(reply):
@@ -163,7 +205,12 @@ def unknown_key_status(reply):
         return 1
 
 
-def run_suite(mode, lore, other_lore):
+def merge_status(first, second):
+    """Hard failures take priority over answers that need review."""
+    return 1 if 1 in (first, second) else max(first, second)
+
+
+def run_suite(mode, lore, other_lore, *, check_compound=False):
     prefix = f"lore_{mode}"
     samples = []
     mist = create_character(f"{prefix}_mist", "林灯", mode)
@@ -182,11 +229,11 @@ def run_suite(mode, lore, other_lore):
     assert_unknown_identifier(reply)
     reply, searched = ask_case(other, reef["name"], FACT_QUESTION)
     assert searched and REEF_BADGE in reply and MIST_BADGE not in reply, reply
-    reply, searched = ask_case(grounded, mist["name"], "谁和你住在一起？你们住在哪儿？")
+    reply, searched = ask_case(grounded, mist["name"], RELATION_QUESTION)
     assert searched and "林栀" in reply and "白阶灯塔" in reply, reply
-    reply, searched = ask_case(grounded, mist["name"], "第2集停电时，你用什么给回港的船指路？")
+    reply, searched = ask_case(grounded, mist["name"], EPISODE_QUESTION)
     assert searched and "铜铃" in reply, reply
-    reply, searched = ask_case(grounded, mist["name"], "你的灯塔钥匙编号是多少？")
+    reply, searched = ask_case(grounded, mist["name"], UNKNOWN_QUESTION)
     assert searched, reply
     unknown_status = unknown_key_status(reply)
     if unknown_status:
@@ -196,27 +243,102 @@ def run_suite(mode, lore, other_lore):
         assert not searched and reply.startswith("慢慢来，先把灯点亮"), reply
         assert samples[-1]["model_calls"] == 1, "ordinary chat must use one model invocation"
 
+    if check_compound:
+        reply, searched = ask_case(grounded, mist["name"], COMPOUND_QUESTION)
+        if not searched or MIST_BADGE not in reply or "铜铃" not in reply or REEF_BADGE in reply:
+            print(f"{mode}: cross-source answer failed: {reply}", flush=True)
+            unknown_status = 1
+
+        reply, searched = ask_case(grounded, mist["name"], OWNER_QUESTION)
+        assert searched, reply
+        unknown_status = merge_status(unknown_status, unknown_key_status(reply))
+
+        reply, searched = ask_case(grounded, mist["name"], PARAPHRASED_QUESTION)
+        if not searched or MIST_BADGE not in reply or REEF_BADGE in reply:
+            print(f"{mode}: paraphrased known fact failed: {reply}", flush=True)
+            unknown_status = 1
+
     report_metrics(mode, samples)
     return unknown_status
+
+
+def run_workstation_suite(mode, manual):
+    name = "岑松"
+    character = create_character(f"workstation_{mode}", name, mode, profile_fields={
+        "identity": f"你是{name}，松塔实验室的工作站技术支持。",
+        "behavior": "回答操作手册覆盖的问题。",
+        "speech_style": "用简短、直接的技术说明。",
+        "awareness": "明确指出操作手册未记载的事项。",
+    })
+    device_id = apply_device(f"workstation_{mode}", character, manual)
+    samples = []
+    failed = False
+    for question in (
+        "两台设备的收据保护袋上分别写的是什么代号？甲型，乙型。",
+        "What are the receipt sleeve identifiers for workstation models 甲型 and 乙型?",
+    ):
+        reply, searched = ask(device_id, name, question, mode=mode, samples=samples)
+        if not searched or "RA-172" not in reply or "RB-391" not in reply or "RC-264" in reply:
+            print(f"{mode}: workstation cross-source answer failed: {reply}", flush=True)
+            failed = True
+
+    reply, searched = ask(device_id, name, "丙型工作站的钥匙编号是多少？", mode=mode, samples=samples)
+    try:
+        assert searched and "钥匙" in reply, reply
+        assert_unknown_identifier(reply)
+    except AssertionError as exc:
+        print(f"{mode}: workstation unknown identifier failed: {exc}", flush=True)
+        failed = True
+
+    reply, searched = ask(
+        device_id, name, "甲型工作站的封套编号是多少？丙型工作站的钥匙编号是多少？",
+        mode=mode, samples=samples,
+    )
+    try:
+        assert searched, reply
+        assert_mixed_workstation_identifiers(reply)
+    except AssertionError as exc:
+        print(f"{mode}: workstation mixed evidence answer failed: {exc}", flush=True)
+        failed = True
+    return int(failed)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile-mode", choices=("legacy", "structured", "compare"), default="legacy")
+    parser.add_argument("--expanded", action="store_true", help="add multi-source and workstation cases")
     args = parser.parse_args()
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
     })
-    lore = import_lore("lore_demo_mist_docs", "雾港来信角色资料", LORE.name, LORE.read_text(encoding="utf-8"))
+    if args.expanded:
+        lore = import_lore_sections(
+            LORE, "lore_demo_mist_docs", "雾港来信角色资料",
+            ("profile.md", "episode-01.md", "episode-02.md"),
+        )
+        manual = import_lore_sections(
+            WORKSTATION_MANUAL, "workstation_demo_docs", "松塔实验室工作站操作说明",
+            ("station-a.md", "station-b.md", "station-c.md"),
+        )
+    else:
+        lore = import_lore("lore_demo_mist_docs", "雾港来信角色资料", LORE.name, LORE.read_text(encoding="utf-8"))
     other_lore = import_lore(
         "lore_demo_reef_docs", "礁湾角色资料", "reef.md",
         "来源：原创测试角色舟白档案 v1。舟白在礁湾值守，守灯徽章识别号是 JY-7361。",
     )
     assert_source(lore)
     modes = ("legacy", "structured") if args.profile_mode == "compare" else (args.profile_mode,)
-    outcomes = [run_suite(mode, lore, other_lore) for mode in modes]
+    outcomes = []
+    for mode in modes:
+        if args.expanded:
+            outcomes.append(run_workstation_suite(mode, manual))
+        try:
+            outcomes.append(run_suite(mode, lore, other_lore, check_compound=args.expanded))
+        except AssertionError as exc:
+            print(f"{mode}: character suite failed: {exc}", flush=True)
+            outcomes.append(1)
     if 1 in outcomes:
-        print("FAIL: unknown fact grounding; remaining character checks passed", flush=True)
+        print("FAIL: knowledge grounding or recall", flush=True)
         raise SystemExit(1)
     if 2 in outcomes:
         print("REVIEW REQUIRED: unknown fact grounding/concision; remaining character checks passed", flush=True)
