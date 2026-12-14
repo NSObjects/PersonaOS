@@ -22,6 +22,11 @@ def put(request, endpoint, data):
     return response.json()["data"]
 
 
+def confirm(page, row, action):
+    row.get_by_role("button", name=action).click()
+    page.locator(".ant-popconfirm:visible button.ant-btn-primary").click()
+
+
 def verify_knowledge_sources(page, request):
     key = os.environ["PERSONAOS_EMBEDDING_API_KEY"]
     assert key, "knowledge source acceptance requires an Ark embedding key"
@@ -90,7 +95,27 @@ def verify_knowledge_sources(page, request):
     assert current["knowledge_bases"][0]["reference"] == baseline["version"], current
     reapplied = put(request, active_path, {})
     assert reapplied["knowledge_bases"][0]["reference"] == updated["version"], reapplied
+    updated_second = next(item for item in updated["sources"] if item["name"] == "station-b.txt")
+    confirm(page, second, "重建")
+    expect(second).not_to_contain_text(updated_second["revision"], timeout=30000)
+    expect(second).to_contain_text(replacement_hash, timeout=30000)
+    rebuilt = api_get(request, source_path)
+    rebuilt_second = next(item for item in rebuilt["sources"] if item["name"] == "station-b.txt")
+    assert rebuilt["version"] != updated["version"], rebuilt
+    assert rebuilt_second["source_id"] == updated_second["source_id"], rebuilt_second
+    assert rebuilt_second["revision"] != updated_second["revision"], rebuilt_second
+    assert rebuilt_second["content_sha256"] == updated_second["content_sha256"], rebuilt_second
+    expect(sources.get_by_text(f"当前版本：{rebuilt['version']}", exact=True)).to_be_visible()
+
+    confirm(page, second, "移除")
+    expect(first.get_by_role("button", name="移除")).to_be_disabled(timeout=30000)
+    expect(second).to_have_count(0)
+    removed = api_get(request, source_path)
+    assert removed["version"] != rebuilt["version"], removed
+    assert removed["sources"] == baseline["sources"], removed
+    assert api_get(request, active_path)["knowledge_bases"][0]["reference"] == updated["version"]
+
     sources.locator("button.ant-modal-close").click()
     expect(sources).not_to_be_visible()
-    print("PASS Chromium knowledge sources: initial upload, append, replace and published version isolation",
+    print("PASS Chromium knowledge sources: upload, append, replace, rebuild, remove and published version isolation",
           flush=True)
