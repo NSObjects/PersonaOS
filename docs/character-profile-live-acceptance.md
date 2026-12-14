@@ -61,3 +61,5 @@ Run [48253878933](https://github.com/NSObjects/PersonaOS/actions/runs/4825387893
 [DeepSeek Flash 低推理对照](https://github.com/NSObjects/PersonaOS/actions/runs/49352077962)只在验收工作流使用 `reasoning.effort=low`。两种模式各完成 11 轮，四条未知钥匙问题中两条严格通过、两条仍复述徽章编号。改称、跨来源和闲聊用例通过，知识问答退出码仍为 2。较非推理基线，Legacy 首模型输出 P50 从 654 ms 到 810 ms，总 Token P50 从 1998 到 2112，模型调用次数 P95 从 2 到 3。Structured 首模型输出 P50 从 423 ms 到 679 ms，总 Token P50 从 2044 到 2151。单次对照未达到上线验收，已撤回工作流实验选项。
 
 [DeepSeek V4 Pro 对照](https://github.com/NSObjects/PersonaOS/actions/runs/49357282596)使用同一 Responses 账户、非推理配置和三来源资料。两种角色模式各完成 11 轮，四条钥匙问答均复述无关徽章号，知识验收退出码为 1。首模型输出 P50 分别为 1136 和 1020 ms，非推理 Flash 基线分别为 654 和 423 ms。该工作流实验选项已撤回。
+
+[实际工具检索词的距离差](https://github.com/NSObjects/PersonaOS/actions/runs/49358281817)在同一个三来源版本中，六种钥匙问法的前两名余弦距离相差 0.0001–0.0137，已知单项问题相差 0.0724–0.1559，合并的跨来源问题相差 0.0584，且前两名分别支持徽章和铜铃。未知饮食问题相差 0.0643，高于该已知复合问题。这组数据支持把距离差作为候选置信度的信号。仅凭距离差统一判断有无答案，会出现未知饮食问题得分高于已知复合问题的情况。两种角色模式实测仍需要人工复核，知识验收退出码为 2。
