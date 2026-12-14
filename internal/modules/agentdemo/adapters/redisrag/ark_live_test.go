@@ -5,14 +5,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	redisretriever "github.com/cloudwego/eino-ext/components/retriever/redis"
 	"github.com/cloudwego/eino/components/embedding"
-	"github.com/cloudwego/eino/schema"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
@@ -71,7 +69,7 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 		Client: store.client, Index: indexName, VectorField: vectorField, TopK: topK,
 		ReturnFields:      []string{contentField, corpusField, documentIDField, metadataField, distanceField},
 		Embedding:         embedder,
-		DocumentConverter: decodeProbeDistance,
+		DocumentConverter: decodeScoredDocument,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -166,18 +164,6 @@ func logCharacterDistances(t *testing.T, ctx context.Context, store *Store, sear
 				strings.Contains(hit.Content, "林栀住在白阶灯塔"), strings.Contains(hit.Content, "铜铃"))
 		}
 	}
-}
-
-func decodeProbeDistance(ctx context.Context, raw redis.Document) (*schema.Document, error) {
-	doc, err := decodeDocument(ctx, raw)
-	if err != nil {
-		return nil, err
-	}
-	distance, err := strconv.ParseFloat(raw.Fields[redisretriever.SortByDistanceAttributeName], 64)
-	if err != nil {
-		return nil, fmt.Errorf("decode probe distance: %w", err)
-	}
-	return doc.WithScore(distance), nil
 }
 
 func verifyArkRetrieval(t *testing.T, ctx context.Context, store *Store) {

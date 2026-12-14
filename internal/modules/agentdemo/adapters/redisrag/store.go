@@ -56,8 +56,8 @@ func New(ctx context.Context, client *redis.Client, embedder embedding.Embedder)
 	}
 	search, err := redisretriever.NewRetriever(ctx, &redisretriever.RetrieverConfig{
 		Client: client, Index: indexName, VectorField: vectorField,
-		TopK: topK, ReturnFields: []string{contentField, corpusField, documentIDField, metadataField},
-		DocumentConverter: decodeDocument, Embedding: embedder,
+		TopK: topK, ReturnFields: []string{contentField, corpusField, documentIDField, metadataField, redisretriever.SortByDistanceAttributeName},
+		DocumentConverter: decodeScoredDocument, Embedding: embedder,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initialize Eino Redis retriever: %w", err)

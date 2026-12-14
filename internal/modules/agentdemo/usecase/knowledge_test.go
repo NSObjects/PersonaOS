@@ -262,3 +262,27 @@ func TestKnowledgeSuccessfulQueriesDoNotTripFailureGuard(t *testing.T) {
 		t.Fatal("valid follow-up lookup was suppressed")
 	}
 }
+
+func TestWeakKnowledgeCluster(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		scores []float64
+		want   bool
+	}{
+		{"weak and close", []float64{.5296, .5297, .5543}, true},
+		{"strong and close", []float64{.341, .342, .343}, false},
+		{"two relevant sources", []float64{.44, .50, .57}, false},
+		{"single source", []float64{.58}, false},
+		{"unscored", []float64{0, 0, 0}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := make([]*schema.Document, 0, len(tc.scores))
+			for _, score := range tc.scores {
+				docs = append(docs, (&schema.Document{}).WithScore(score))
+			}
+			if got := weakCluster(docs); got != tc.want {
+				t.Errorf("got %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
