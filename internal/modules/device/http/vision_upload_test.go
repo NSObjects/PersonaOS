@@ -36,6 +36,16 @@ type uploadFixture struct {
 	revokeAt  int32
 }
 
+type trackedBody struct {
+	*bytes.Reader
+	closed atomic.Bool
+}
+
+func (b *trackedBody) Close() error {
+	b.closed.Store(true)
+	return nil
+}
+
 func newUploadFixture(t *testing.T) *uploadFixture {
 	t.Helper()
 	token, hash, err := domain.NewCredential()
@@ -103,13 +113,43 @@ func TestVisionUploadHTTP(t *testing.T) {
 	if err != nil || frame.Sequence != 1 || !bytes.Equal(frame.JPEG, data) {
 		t.Fatalf("uploaded frame missing: %v", err)
 	}
-	f.assertStatus(t, f.request(data, 2), http.StatusTooManyRequests)
+	f.assertStatus(t, f.request(data, 2), http.StatusNoContent)
+	f.assertStatus(t, f.request(data, 3), http.StatusTooManyRequests)
 	disabled := visionPublishedFixture(2, 2, false)
 	f.snapshot.Store(&disabled) // Simulate DB commit before publication callback.
 	f.assertStatus(t, f.request(data, 3), http.StatusConflict)
 	r := f.request(data, 3)
 	r.Header.Set(visionRevisionHeader, "2")
 	f.assertStatus(t, r, http.StatusForbidden)
+}
+
+func TestVisionUploadRateAllowsJitterAndBoundsBursts(t *testing.T) {
+	f := newUploadFixture(t)
+	policy := catalog.VisionConfig{Enabled: true, IntervalMS: 1000}
+	start := time.Now()
+	for i, tc := range []struct {
+		after time.Duration
+		busy  bool
+	}{
+		{0, false},
+		{370 * time.Millisecond, false},
+		{499 * time.Millisecond, true},
+		{500 * time.Millisecond, false},
+		{999 * time.Millisecond, true},
+		{time.Second, false},
+		{3 * time.Second, false},
+		{3 * time.Second, false},
+		{3 * time.Second, true},
+	} {
+		in := visionUploadRequest{sessionID: uploadTestSession, revision: 1, sequence: uint64(i + 1)}
+		_, release, err := f.h.connections.reserveVisionUpload(f.device, in, policy, start.Add(tc.after))
+		if release != nil {
+			release()
+		}
+		if tc.busy && !errors.Is(err, vision.ErrBusy) || !tc.busy && err != nil {
+			t.Errorf("at %v attempt %d got %v, want busy=%t", tc.after, i+1, err, tc.busy)
+		}
+	}
 }
 
 func TestVisionUploadHTTPRejectsInvalidRequests(t *testing.T) {
@@ -133,6 +173,27 @@ func TestVisionUploadHTTPRejectsInvalidRequests(t *testing.T) {
 			f.assertStatus(t, r, tc.want)
 		})
 	}
+}
+
+func TestVisionUploadClosesBodyOnEarlyRejection(t *testing.T) {
+	f := newUploadFixture(t)
+	body := &trackedBody{Reader: bytes.NewReader([]byte("invalid"))}
+	r := f.request(nil, 1)
+	r.Body = body
+	r.ContentLength = int64(len("invalid"))
+	r.Header.Set("Content-Type", "text/plain")
+	f.assertStatus(t, r, http.StatusBadRequest)
+	if !body.closed.Load() {
+		t.Fatal("request body was not closed after early rejection")
+	}
+}
+
+func TestVisionUploadHandlesNilBody(t *testing.T) {
+	f := newUploadFixture(t)
+	r := f.request(nil, 1)
+	r.Body = nil
+	r.ContentLength = 0
+	f.assertStatus(t, r, http.StatusBadRequest)
 }
 
 func TestVisionUploadRechecksRevokedCredential(t *testing.T) {

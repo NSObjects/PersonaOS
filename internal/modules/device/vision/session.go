@@ -56,7 +56,7 @@ type Session struct {
 	revision  uint64
 	policy    catalog.VisionConfig
 	lastSeq   uint64
-	accepted  uint64
+	status    FrameStatus
 	pending   *Upload
 	frame     *Frame
 }
@@ -86,6 +86,7 @@ func (s *Session) Configure(revision uint64, policy catalog.VisionConfig) error 
 		}
 		return nil
 	}
+	s.status = FrameStatus{}
 	s.revision = revision
 	s.policy = normalized
 	s.frame = nil
@@ -97,6 +98,7 @@ func (s *Session) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	s.pending = nil
 	s.frame = nil
 }
 
@@ -189,7 +191,12 @@ func (u *Upload) commitFrame(frame *Frame) error {
 		return err
 	}
 	s.lastSeq = u.sequence
-	s.accepted++
+	s.status.Accepted++
+	s.status.Sequence = frame.Sequence
+	s.status.ReceivedAt = frame.ReceivedAt
+	s.status.Width = frame.Width
+	s.status.Height = frame.Height
+	s.status.Bytes = len(frame.JPEG)
 	s.frame = frame
 	return nil
 }
@@ -231,6 +238,8 @@ func (s *Session) prune(now time.Time) {
 
 // FrameStatus contains metadata only, never image bytes.
 type FrameStatus struct {
+	Rejected   uint64    `json:"rejected"`
+	LastError  int       `json:"last_error,omitempty"`
 	Accepted   uint64    `json:"accepted"`
 	Fresh      bool      `json:"fresh"`
 	Sequence   uint64    `json:"sequence,omitempty"`
@@ -248,19 +257,23 @@ func (s *Session) Inspect(sessionID string, revision uint64, now time.Time) (Fra
 		return FrameStatus{}, err
 	}
 	s.prune(now)
-	status := FrameStatus{Accepted: s.accepted}
-	if s.frame != nil {
-		status.Fresh = true
-		status.Sequence = s.frame.Sequence
-		status.ReceivedAt = s.frame.ReceivedAt
-		status.Width = s.frame.Width
-		status.Height = s.frame.Height
-		status.Bytes = len(s.frame.JPEG)
-	}
+	status := s.status
+	status.Fresh = s.frame != nil
 	return status, nil
 }
 
 // FrameTTL applies equally to the latest upload and a turn's pinned copy.
 func FrameTTL(intervalMS int) time.Duration {
 	return max(3*time.Second, 2*time.Duration(intervalMS)*time.Millisecond+time.Second)
+}
+
+// RecordRejection counts authenticated attempts on this revision only. Store
+// the HTTP status, never a provider error, credential or device-supplied text.
+func (s *Session) RecordRejection(revision uint64, status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed && revision == s.revision {
+		s.status.Rejected++
+		s.status.LastError = status
+	}
 }

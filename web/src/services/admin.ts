@@ -1853,6 +1853,8 @@ export type DeviceVisionStatus = {
   attempts: number;
   frame: {
     accepted: number;
+    rejected: number;
+    last_error?: number;
     fresh: boolean;
     sequence?: number;
     received_at?: string;

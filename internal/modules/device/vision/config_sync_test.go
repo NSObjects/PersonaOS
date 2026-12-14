@@ -126,3 +126,22 @@ func TestConfigSyncExplicitErrorStopsRetry(t *testing.T) {
 		t.Fatal("new revision did not reset error")
 	}
 }
+
+func TestConfigSyncRunningCanFailUntilNewRevision(t *testing.T) {
+	s := newSyncFixture(t)
+	updateSync(t, s, 1, true)
+	now := time.Unix(1000, 0)
+	if _, ok := s.Next(now); !ok || !s.Ack(syncAck(1, xiaozhi.VisionRunning)) {
+		t.Fatal("got unconfirmed config, want running")
+	}
+	if !s.Ack(syncAck(1, xiaozhi.VisionError)) || s.Snapshot().Status != SyncError {
+		t.Fatalf("after capture failure got %v, want error", s.Snapshot().Status)
+	}
+	if s.Ack(syncAck(1, xiaozhi.VisionRunning)) {
+		t.Fatal("got accepted late running ACK, want rejection")
+	}
+	updateSync(t, s, 2, true)
+	if _, ok := s.Next(now); !ok || !s.Ack(syncAck(2, xiaozhi.VisionRunning)) || s.Ack(syncAck(1, xiaozhi.VisionError)) {
+		t.Fatalf("got %v, want new revision running and stale failure rejected", s.Snapshot())
+	}
+}

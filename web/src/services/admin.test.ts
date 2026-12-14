@@ -221,7 +221,7 @@ describe('device vision preview API', () => {
     const { getDeviceVisionStatus, getDeviceVisionFrame } = await import('./admin');
     const signal = new AbortController().signal;
     const status = { online: true, negotiated: true, enabled: true, revision: 1,
-      delivery: 'running', attempts: 1, frame: { accepted: 1, fresh: true } };
+      delivery: 'running', attempts: 1, frame: { accepted: 1, rejected: 0, fresh: true } };
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ code: 100001, data: status })))
       .mockResolvedValueOnce(new Response(new Uint8Array([255, 216, 255, 217]), {

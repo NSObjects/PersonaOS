@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/labstack/echo/v5"
+	"github.com/rs/zerolog/log"
 
 	catalog "github.com/NSObjects/PersonaOS/internal/modules/catalog/domain"
 	"github.com/NSObjects/PersonaOS/internal/modules/device/domain"
@@ -55,6 +56,13 @@ func parseVisionUpload(r *http.Request) (visionUploadRequest, int) {
 // UploadVisionFrame is a hardware-authenticated, non-cacheable raw JPEG
 // endpoint. No administrator cookie, model invocation or disk storage is used.
 func (h *SocketHandler) UploadVisionFrame(c *echo.Context) error {
+	defer func() {
+		if body := c.Request().Body; body != nil {
+			if err := body.Close(); err != nil {
+				log.Warn().Err(err).Msg("close vision upload request body")
+			}
+		}
+	}()
 	c.Response().Header().Set(cacheControlHeader, cacheControlNoStore)
 	if h == nil || h.authenticate == nil || h.visionConfig == nil {
 		return c.NoContent(http.StatusServiceUnavailable)
@@ -70,12 +78,19 @@ func (h *SocketHandler) UploadVisionFrame(c *echo.Context) error {
 	return c.NoContent(h.receiveVisionFrame(r, in))
 }
 
-func (h *SocketHandler) receiveVisionFrame(r *http.Request, in visionUploadRequest) int {
+func (h *SocketHandler) receiveVisionFrame(r *http.Request, in visionUploadRequest) (status int) {
 	ctx := r.Context()
 	device, err := h.authenticate(ctx, in.credentials.MAC, in.credentials.Token)
 	if err != nil {
 		return visionUploadStatus(err)
 	}
+	defer func() {
+		if status >= 400 {
+			if camera := h.connections.visionFor(device.ID, in.sessionID); camera != nil {
+				camera.frames.RecordRejection(in.revision, status)
+			}
+		}
+	}()
 	policy, err := h.authorizeVision(ctx, device, in.revision)
 	if err != nil {
 		return visionUploadStatus(err)

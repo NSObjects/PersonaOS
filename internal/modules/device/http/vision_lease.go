@@ -20,7 +20,7 @@ type visionLink struct {
 	// Immutable before publication; rechecks the negotiated credential.
 	authorize func(context.Context) error
 	// Guarded by the owning registry lock.
-	lastUpload time.Time
+	nextUpload time.Time
 }
 
 func newVisionLink(deviceID int64, sessionID, websocketURL string) (*visionLink, error) {

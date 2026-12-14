@@ -6,7 +6,7 @@ on:
       target:
         description: Acceptance target
         type: choice
-        options: [device, web, controls, character, persona]
+        options: [device, web, controls, character, persona, memory]
         default: device
       character_mode:
         description: Character knowledge profile mode (web or character; compare doubles chat cases)
@@ -23,8 +23,8 @@ concurrency:
 
 jobs:
   live:
-    if: inputs.target == 'web' || inputs.target == 'character' || inputs.target == 'persona'
-    name: Real character knowledge / persona style / optional web voice
+    if: inputs.target == 'web' || inputs.target == 'character' || inputs.target == 'persona' || inputs.target == 'memory'
+    name: Real character knowledge / persona / memory / optional web voice
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -98,8 +98,8 @@ jobs:
           git diff --exit-code -- go.mod go.sum
       - name: Verify test scripts offline
         run: |
-          python3 -m py_compile tests/e2e/voice_live.py tests/e2e/character_knowledge_live.py tests/e2e/persona_style_live.py
-          (cd tests/e2e && python3 -m unittest -v test_knowledge_assertions test_voice_assertions test_character_knowledge_live test_persona_style_live)
+          python3 -m py_compile tests/e2e/voice_live.py tests/e2e/character_knowledge_live.py tests/e2e/persona_style_live.py tests/e2e/memory_v2_live.py tests/e2e/test_memory_v2_live.py
+          (cd tests/e2e && python3 -m unittest -v test_knowledge_assertions test_voice_assertions test_character_knowledge_live test_persona_style_live test_memory_v2_live)
       - name: Install audio tools
         if: inputs.target == 'web'
         timeout-minutes: 4
@@ -127,7 +127,7 @@ jobs:
           "$bin/ffprobe" -version
           echo "$bin" >> "$GITHUB_PATH"
       - name: Verify real Ark embedding and Redis retrieval
-        if: inputs.target != 'persona'
+        if: inputs.target != 'persona' && inputs.target != 'memory'
         env:
           PERSONAOS_EMBEDDING_API_KEY: ${{ secrets.PERSONAOS_EMBEDDING_API_KEY }}
           PERSONAOS_TEST_ARK_LIVE: "1"
@@ -188,6 +188,10 @@ jobs:
           python3 -u tests/e2e/voice_live.py "${configure_args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$ACCEPTANCE_TARGET" = persona ]; then
             python3 -u tests/e2e/persona_style_live.py | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$ACCEPTANCE_TARGET" = memory ]; then
+            python3 -u tests/e2e/memory_v2_live.py | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           knowledge_status=0
