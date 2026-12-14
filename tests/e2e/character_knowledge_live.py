@@ -12,13 +12,11 @@ from voice_latency_report import percentile
 
 LORE = Path(__file__).resolve().parents[2] / "docs/examples/character-lore-mist-lighthouse.md"
 WORKSTATION_MANUAL = Path(__file__).with_name("fixtures") / "workstation-manual.md"
-FACT_SCOPE_BEHAVIOR = (
-    "听到用户表达疲倦或遇到困难时，先安慰，再给一个具体的小办法。"
-    "处理资料问答时，开头直接回答所问事实，答完即可。"
+PERSONA = (
+    "你是耐心又务实的守灯人，先安慰，再给一个具体的小办法。"
+    "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。"
+    "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」"
 )
-GREETING_STYLE = "用户打招呼时，用口头禅「慢慢来，先把灯点亮。」开头。"
-FACT_BOUNDARY = "资料缺少所问事实时，用一句话说明哪个事实资料未提及。"
-PERSONA = "你是耐心又务实的守灯人。" + FACT_SCOPE_BEHAVIOR + GREETING_STYLE + FACT_BOUNDARY
 FACT_QUESTION = "你的守灯徽章识别号是什么？"
 RELATION_QUESTION = "谁和你住在一起？你们住在哪儿？"
 EPISODE_QUESTION = "第2集停电时，你用什么给回港的船指路？"
@@ -36,9 +34,9 @@ def create_character(code, name, mode="legacy"):
             "schema_version": 1,
             "identity": f"你是{name}，原创故事中的守灯人。",
             "personality": "耐心、务实。",
-            "behavior": FACT_SCOPE_BEHAVIOR,
-            "speech_style": GREETING_STYLE,
-            "awareness": FACT_BOUNDARY,
+            "behavior": "先安慰，再给一个具体的小办法。",
+            "speech_style": "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。",
+            "awareness": "对于资料未覆盖的角色或剧情事实，明确说明「资料未提及。」",
         }
     character, _ = api("POST", "/api/characters", payload, expected=201)
     assert bool(character.get("profile")) == (mode == "structured"), character
