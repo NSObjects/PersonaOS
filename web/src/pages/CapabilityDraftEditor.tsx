@@ -118,7 +118,7 @@ const CapabilityDraftEditor: React.FC<Props> = ({ device, canEdit, onClose }) =>
               options={resourceOptions(resources.knowledge_base)} />
           </Form.Item>
           <Form.Item name={['vision', 'enabled']} label="视觉采集" valuePropName="checked"
-            extra={device.has_camera ? '发布配置后，支持视觉协议的在线设备自动采集；不需要开始语音对话。' : '此设备类型未声明摄像头，不能启用视觉。'}>
+            extra={device.has_camera ? '发布后，支持视觉协议的在线设备会自动上传画面。管理员可预览，支持视觉的对话模型可按需读取当前帧。' : '此设备类型未声明摄像头，不能启用视觉。'}>
             <Switch aria-label="视觉采集" disabled={!device.has_camera && !visionEnabled} />
           </Form.Item>
           <Form.Item name={['vision', 'interval_ms']} label="采集间隔（毫秒）"

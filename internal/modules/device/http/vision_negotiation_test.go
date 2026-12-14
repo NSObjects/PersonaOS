@@ -1,8 +1,12 @@
 package devicehttp
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -69,7 +73,9 @@ func openVisionWireFixture(t *testing.T) *visionWireFixture {
 		t.Fatal(err)
 	}
 	device := domain.Instance{ID: 1, MAC: uploadTestMAC, DeviceTypeID: 2, Enabled: true, TokenHash: hash}
-	f := &visionWireFixture{headers: make(http.Header)}
+	e := echo.New()
+	f := &visionWireFixture{headers: make(http.Header), server: httptest.NewUnstartedServer(e)}
+	socketURL := "wss://" + f.server.Listener.Addr().String() + deviceSocketPath
 	initial := visionPublishedFixture(2, 1, false)
 	f.snapshot.Store(&initial)
 	f.h = NewSocket(func(_ context.Context, mac, secret string) (domain.Instance, error) {
@@ -81,16 +87,16 @@ func openVisionWireFixture(t *testing.T) *visionWireFixture {
 		WithRecognition(simulateRecognition).WithReply(testReply).
 		WithVisionConfig(func(context.Context, int64) (catalog.PublishedDeviceConfig, error) {
 			return *f.snapshot.Load(), nil
-		}, "wss://persona.example/api/device/ws")
-	e := echo.New()
+		}, socketURL)
 	RegisterSocket(e.Group("/api"), f.h)
-	f.server = httptest.NewServer(e)
+	f.server.StartTLS()
 	t.Cleanup(f.server.Close)
 	f.headers.Set(xiaozhi.DeviceIDHeader, device.MAC)
 	f.headers.Set(xiaozhi.ClientIDHeader, "vision-wire-fixture")
 	f.headers.Set("Protocol-Version", "1")
 	f.headers.Set("Authorization", "Bearer "+token)
-	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(f.server.URL, "http")+deviceSocketPath, f.headers)
+	dialer := websocket.Dialer{TLSClientConfig: f.tlsConfig(), HandshakeTimeout: 3 * time.Second}
+	conn, resp, err := dialer.DialContext(t.Context(), socketURL, f.headers)
 	if err != nil {
 		if resp != nil {
 			if closeErr := resp.Body.Close(); closeErr != nil {
@@ -123,7 +129,7 @@ func (f *visionWireFixture) expectConfig(t *testing.T, id string, revision uint6
 	}
 	if msg.Type != xiaozhi.SessionVision || msg.State != xiaozhi.VisionConfigState ||
 		msg.SessionID != id || msg.Revision != revision || msg.Enabled != enabled ||
-		msg.UploadURL != "https://persona.example/api/device/vision/frame" {
+		msg.UploadURL != f.server.URL+uploadTestPath {
 		t.Fatalf("unexpected config: %+v", msg)
 	}
 	status := xiaozhi.VisionStopped
@@ -149,7 +155,7 @@ func TestVisionWireEnableDisableWithoutConversation(t *testing.T) {
 	f.expectConfig(t, id, 1, false)
 	f.apply(2, true)
 	f.expectConfig(t, id, 2, true)
-	// Send an actual raw JPEG over HTTP while the voice session stays idle.
+	// Send an actual raw JPEG over HTTPS while the voice session stays idle.
 	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+uploadTestPath, bytes.NewReader(registryJPEG(t)))
 	if err != nil {
 		t.Fatal(err)
@@ -181,4 +187,80 @@ func TestVisionWireEnableDisableWithoutConversation(t *testing.T) {
 	}
 	heartbeat := xiaozhi.SessionControl{Type: xiaozhi.SessionHeartbeat, SessionID: id, Seq: 1}
 	assertNegotiatedControl(t, f.conn, heartbeat, xiaozhi.SessionAck)
+}
+
+// Trust only this loopback server. Exercise the actual upload origin and port.
+func (f *visionWireFixture) tlsConfig() *tls.Config {
+	roots := x509.NewCertPool()
+	roots.AddCert(f.server.Certificate())
+	return &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+}
+
+func expectUploadStatus(t *testing.T, r *bufio.Reader, want int) {
+	t.Helper()
+	resp, err := http.ReadResponse(r, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != want {
+		t.Fatalf("got upload status %d, want %d", resp.StatusCode, want)
+	}
+}
+
+func TestVisionUploadDoesNotBlockVoiceOrRevocation(t *testing.T) {
+	f := openVisionWireFixture(t)
+	hello := readSessionTestHello(t, f.conn, &xiaozhi.HelloFeatures{DeviceSessionV2: true, VisionJPEG: true})
+	id := hello.SessionID
+	f.expectConfig(t, id, 1, false)
+	f.apply(2, true)
+	f.expectConfig(t, id, 2, true)
+
+	// The provisional response proves that the upload slot is held and the
+	// handler is awaiting JPEG bytes. Leave that connection idle during voice.
+	dialer := tls.Dialer{Config: f.tlsConfig()}
+	addr := strings.TrimPrefix(f.server.URL, "https://")
+	conn, err := dialer.DialContext(t.Context(), "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	jpeg := registryJPEG(t)
+	headers := f.headers.Clone()
+	headers.Set(visionSessionHeader, id)
+	headers.Set(visionRevisionHeader, "2")
+	headers.Set(visionSequenceHeader, "1")
+	headers.Set("Expect", "100-continue")
+	headers.Set("Content-Type", "image/jpeg")
+	if _, err := fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n", uploadTestPath, addr, len(jpeg)); err != nil {
+		t.Fatal(err)
+	}
+	if err := headers.Write(conn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write([]byte("\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(conn)
+	expectUploadStatus(t, reader, http.StatusContinue)
+	assertNegotiatedSession(t, f.conn, id)
+	f.apply(3, false)
+	f.expectConfig(t, id, 3, false)
+	if _, err := conn.Write(jpeg); err != nil {
+		t.Fatal(err)
+	}
+	expectUploadStatus(t, reader, http.StatusConflict)
+	status, data, err := f.h.ReadVision(t.Context(), 1, true)
+	if err != nil || status.Enabled || len(data) != 0 {
+		t.Fatalf("got enabled=%v bytes=%d err=%v, want no frame after disable", status.Enabled, len(data), err)
+	}
 }

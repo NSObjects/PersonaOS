@@ -3,7 +3,6 @@ package devicehttp
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"io"
 	"math"
 	"net"
@@ -157,9 +156,15 @@ func physicalFixtureHandler(t *testing.T, addr, mac string, pcm []byte) (*echo.E
 			return c.NoContent(http.StatusForbidden)
 		}
 		c.Response().Header().Set(echo.HeaderCacheControl, cacheControlNoStore)
+		ws := otaWebSocket{URL: "ws://" + addr + deviceSocketPath, Token: token, Version: xiaozhi.Version}
+		if c.Request().TLS != nil && handler.visionReady() {
+			ws.URL = "wss://" + addr + deviceSocketPath
+			ws.DeviceSessionV2 = 1
+		}
 		return c.JSON(http.StatusOK, struct {
-			WebSocket otaWebSocket `json:"websocket"`
-		}{WebSocket: otaWebSocket{URL: "ws://" + addr + deviceSocketPath, Token: token, Version: xiaozhi.Version}})
+			WebSocket  otaWebSocket     `json:"websocket"`
+			ServerTime map[string]int64 `json:"server_time"`
+		}{WebSocket: ws, ServerTime: map[string]int64{"timestamp": time.Now().UnixMilli()}})
 	})
 	return e, handler
 }
@@ -195,16 +200,39 @@ func TestPhysicalFixedPCM(t *testing.T) {
 	}()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
+	wantPackets := (len(pcm) + fixtureFrameBytes - 1) / fixtureFrameBytes
 	t.Logf("Physical PCM fixture: OTA http://%s/api/device/ota; samples=%d; expected Opus packets=%d",
-		addr, len(pcm)/2, (len(pcm)+fixtureFrameBytes-1)/fixtureFrameBytes)
-	timer := time.NewTimer(5 * time.Minute)
-	defer timer.Stop()
-	select {
-	case err := <-done:
-		if !errors.Is(err, http.ErrServerClosed) {
-			t.Fatal(err)
+		addr, len(pcm)/2, wantPackets)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("fixture listener exited before a device reply: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("waiting for a device reply: %v", ctx.Err())
+		case <-tick.C:
+			if checkPhysicalPCMTrace(t, handler.RecentTraces(7), wantPackets) {
+				return
+			}
 		}
-	case <-timer.C:
-	case <-t.Context().Done():
 	}
+}
+
+func checkPhysicalPCMTrace(t *testing.T, traces []DeviceTrace, wantPackets int) bool {
+	t.Helper()
+	for _, trace := range traces {
+		if trace.Stage != "reply" {
+			continue
+		}
+		t.Logf("session=%s turn=%d mode=%s first_downlink_ms=%d packets=%d starves=%d duration_ms=%d",
+			trace.SessionID, trace.Turn, trace.Mode, trace.FirstDownlinkMS, trace.DownlinkPackets, trace.DownlinkStarves, trace.DurationMS)
+		if trace.Failure != nil || trace.DownlinkPackets != wantPackets {
+			t.Fatalf("got packets=%d failure=%v, want packets=%d and no failure", trace.DownlinkPackets, trace.Failure, wantPackets)
+		}
+		return true
+	}
+	return false
 }
