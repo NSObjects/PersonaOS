@@ -15,7 +15,7 @@ function unavailable(status?: DeviceVisionStatus): string {
   if (!status.online) return '设备离线';
   if (!status.negotiated) return '设备未协商视觉协议';
   if (!status.enabled) return '已发布视觉配置关闭';
-  return '暂无新鲜画面';
+  return status.frame.sequence ? '画面已过期' : '暂无新鲜画面';
 }
 
 // This panel observes a running camera. It never starts capture or changes
@@ -90,7 +90,7 @@ export default function DeviceVisionPanel({ device, onClose }: { device: DeviceI
   }, [device.id]);
 
   return (
-    <Drawer title={'设备视觉预览 #' + device.id} open onClose={onClose} size="large">
+    <Drawer title={`设备视觉预览 #${device.id}`} open onClose={onClose} size="large">
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         <Typography.Text type="secondary">只读取当前设备最近一张授权画面。关闭窗口后停止刷新，不保存历史图片。</Typography.Text>
         {error && <Alert type="error" showIcon message={error} />}
@@ -100,12 +100,14 @@ export default function DeviceVisionPanel({ device, onClose }: { device: DeviceI
             <Descriptions.Item label="视觉协议">{status.negotiated ? '已协商' : '未协商'}</Descriptions.Item>
             <Descriptions.Item label="发布配置">{status.negotiated ? (status.enabled ? '启用' : '关闭') : '—'}</Descriptions.Item>
             <Descriptions.Item label="配置版本">{status.revision || '—'}</Descriptions.Item>
-            <Descriptions.Item label="采集间隔">{status.interval_ms ? status.interval_ms + ' ms' : '—'}</Descriptions.Item>
+            <Descriptions.Item label="采集间隔">{status.interval_ms ? `${status.interval_ms} ms` : '—'}</Descriptions.Item>
             <Descriptions.Item label="配置下发">{deliveryLabels[status.delivery] ?? '未知'} · {status.attempts} 次</Descriptions.Item>
-            <Descriptions.Item label="累计接收帧数">{status.frame.accepted}</Descriptions.Item>
-            <Descriptions.Item label="最新帧">{status.frame.fresh ? '新鲜' : '暂无'}</Descriptions.Item>
-            <Descriptions.Item label="图像尺寸">{status.frame.width && status.frame.height ? status.frame.width + ' × ' + status.frame.height : '—'}</Descriptions.Item>
-            <Descriptions.Item label="图像大小">{status.frame.bytes ? (status.frame.bytes / 1024).toFixed(1) + ' KiB' : '—'}</Descriptions.Item>
+            <Descriptions.Item label="接收 / 拒绝">{status.frame.accepted} / {status.frame.rejected}</Descriptions.Item>
+            <Descriptions.Item label="最近上传错误">{status.frame.last_error ? `HTTP ${status.frame.last_error}` : '—'}</Descriptions.Item>
+            <Descriptions.Item label="帧序号">{status.frame.sequence ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="最新帧">{status.frame.fresh ? '新鲜' : status.frame.sequence ? '已过期' : '暂无'}</Descriptions.Item>
+            <Descriptions.Item label="图像尺寸">{status.frame.width && status.frame.height ? `${status.frame.width} × ${status.frame.height}` : '—'}</Descriptions.Item>
+            <Descriptions.Item label="图像大小">{status.frame.bytes ? `${(status.frame.bytes / 1024).toFixed(1)} KiB` : '—'}</Descriptions.Item>
             <Descriptions.Item label="接收时间" span={2}>{status.frame.received_at ? new Date(status.frame.received_at).toLocaleString() : '—'}</Descriptions.Item>
           </Descriptions>}
           {imageURL

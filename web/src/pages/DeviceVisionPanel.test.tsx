@@ -29,7 +29,7 @@ const running: DeviceVisionStatus = {
   revision: 1,
   delivery: 'running',
   attempts: 1,
-  frame: { accepted: 1, fresh: true },
+  frame: { accepted: 1, rejected: 0, fresh: true },
 };
 
 describe('DeviceVisionPanel', () => {
@@ -56,6 +56,18 @@ describe('DeviceVisionPanel', () => {
     vi.unstubAllGlobals();
   });
 
+  it('shows expired metadata and rejected uploads without fetching an expired JPEG', async () => {
+    status.mockResolvedValue({
+      ...running,
+      frame: { accepted: 1, rejected: 2, last_error: 429, fresh: false, sequence: 42 },
+    });
+    await act(async () => root.render(<DeviceVisionPanel device={device} onClose={vi.fn()} />));
+    expect(document.body.textContent).toContain('画面已过期');
+    expect(document.body.textContent).toContain('HTTP 429');
+    expect(document.body.textContent).toContain('1 / 2');
+    expect(frame).not.toHaveBeenCalled();
+  });
+
   it('revokes the JPEG URL and stops requesting frames when the device goes offline', async () => {
     const imageURL = 'blob:device-frame';
     vi.spyOn(URL, 'createObjectURL').mockReturnValue(imageURL);
@@ -63,7 +75,7 @@ describe('DeviceVisionPanel', () => {
     status.mockResolvedValueOnce(running).mockResolvedValue({
       ...running,
       online: false,
-      frame: { accepted: 1, fresh: false },
+      frame: { accepted: 1, rejected: 0, fresh: false },
     });
     frame.mockResolvedValueOnce(new Blob(['frame'], { type: 'image/jpeg' }));
 

@@ -86,6 +86,12 @@ func TestSessionRevisionAndCloseFence(t *testing.T) {
 	enableSession(t, s, 3, 5000)
 	current := beginFrame(t, s, 3, 2)
 	s.Close()
+	s.mu.Lock()
+	pending := s.pending
+	s.mu.Unlock()
+	if pending != nil {
+		t.Fatal("closed session retained an in-flight upload")
+	}
 	if err := current.Commit(jpegFixture(t, 320, 240), time.Now()); !errors.Is(err, ErrStale) {
 		t.Fatalf("closed upload committed: %v", err)
 	}

@@ -36,6 +36,16 @@ type uploadFixture struct {
 	revokeAt  int32
 }
 
+type trackedBody struct {
+	*bytes.Reader
+	closed atomic.Bool
+}
+
+func (b *trackedBody) Close() error {
+	b.closed.Store(true)
+	return nil
+}
+
 func newUploadFixture(t *testing.T) *uploadFixture {
 	t.Helper()
 	token, hash, err := domain.NewCredential()
@@ -163,6 +173,27 @@ func TestVisionUploadHTTPRejectsInvalidRequests(t *testing.T) {
 			f.assertStatus(t, r, tc.want)
 		})
 	}
+}
+
+func TestVisionUploadClosesBodyOnEarlyRejection(t *testing.T) {
+	f := newUploadFixture(t)
+	body := &trackedBody{Reader: bytes.NewReader([]byte("invalid"))}
+	r := f.request(nil, 1)
+	r.Body = body
+	r.ContentLength = int64(len("invalid"))
+	r.Header.Set("Content-Type", "text/plain")
+	f.assertStatus(t, r, http.StatusBadRequest)
+	if !body.closed.Load() {
+		t.Fatal("request body was not closed after early rejection")
+	}
+}
+
+func TestVisionUploadHandlesNilBody(t *testing.T) {
+	f := newUploadFixture(t)
+	r := f.request(nil, 1)
+	r.Body = nil
+	r.ContentLength = 0
+	f.assertStatus(t, r, http.StatusBadRequest)
 }
 
 func TestVisionUploadRechecksRevokedCredential(t *testing.T) {

@@ -119,8 +119,8 @@ func (s *ConfigSync) Next(now time.Time) (xiaozhi.VisionConfigMessage, bool) {
 
 // Ack accepts only an acknowledgement of the current attempted revision,
 // with a result consistent with desired enablement. Older, future, foreign
-// and conflicting ACKs do not change state. A terminal ACK is immutable until
-// a newer desired revision arrives.
+// and conflicting ACKs do not change state. Capture can fail after startup.
+// Only a newer desired revision can recover from a terminal error.
 func (s *ConfigSync) Ack(msg xiaozhi.SessionControl) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -132,7 +132,7 @@ func (s *ConfigSync) Ack(msg xiaozhi.SessionControl) bool {
 		return false
 	}
 	switch s.snapshot.Status {
-	case SyncPending, SyncUnconfirmed:
+	case SyncPending, SyncUnconfirmed, SyncRunning:
 		s.snapshot.Status = status
 		s.snapshot.Reason = msg.Reason
 		return true
