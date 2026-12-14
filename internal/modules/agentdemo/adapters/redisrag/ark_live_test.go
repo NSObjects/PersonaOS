@@ -135,7 +135,7 @@ func probeSimilarSources(t *testing.T, ctx context.Context, store *Store, search
 	for _, query := range []string{
 		"甲型和乙型工作站各用什么封套编号？",
 		"两台设备的收据保护袋上分别写的是什么代号？甲型，乙型。",
-		"Find the two receipt sleeve identifiers, for the first and second workstations.",
+		"What are the receipt sleeve identifiers for workstation models 甲型 and 乙型?",
 		"工作站的交接凭条收在哪里？",
 		"丙型工作站的钥匙编号是多少？",
 	} {
