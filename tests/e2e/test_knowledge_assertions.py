@@ -39,6 +39,8 @@ class UnknownFactTests(unittest.TestCase):
             assert_unknown_identifier("资料未提及，WG-4826。")
 
     def test_mixed_workstation_identifiers(self):
+        assert_mixed_workstation_identifiers("甲型工作站的封套编号是 RA-172。操作手册中未记载丙型工作站的钥匙编号。")
+        assert_mixed_workstation_identifiers("甲型工作站封套编号：RA-172。\n\n丙型工作站的钥匙编号操作手册未记载。")
         assert_mixed_workstation_identifiers("甲型封套编号是 RA-172。资料里没提到丙型钥匙编号。")
         assert_mixed_workstation_identifiers("丙型钥匙编号资料未提及，甲型封套编号为 RA-172。")
         assert_mixed_workstation_identifiers("1. 甲型封套编号 RA-172\n2. 丙型钥匙编号资料未提及。")
