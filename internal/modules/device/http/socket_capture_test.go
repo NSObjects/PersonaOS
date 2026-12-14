@@ -153,11 +153,19 @@ func deviceTestConn(t *testing.T, recognize deviceRecognizer, reply deviceReply)
 
 func connectedTestDevice(t *testing.T, recognize deviceRecognizer, reply deviceReply) (*websocket.Conn, *SocketHandler) {
 	t.Helper()
+	dial, handler := newTestDeviceDialer(t, recognize, reply)
+	return dial(), handler
+}
+
+const captureTestDeviceID = 7
+
+func newTestDeviceDialer(t *testing.T, recognize deviceRecognizer, reply deviceReply) (func() *websocket.Conn, *SocketHandler) {
+	t.Helper()
 	token, hash, err := domain.NewCredential()
 	if err != nil {
 		t.Fatal(err)
 	}
-	device := domain.Instance{ID: 7, MAC: "aa:bb:cc:00:11:22", DeviceTypeID: 2, Enabled: true, TokenHash: hash}
+	device := domain.Instance{ID: captureTestDeviceID, MAC: "aa:bb:cc:00:11:22", DeviceTypeID: 2, Enabled: true, TokenHash: hash}
 	handler := NewSocket(func(_ context.Context, mac, secret string) (domain.Instance, error) {
 		if mac != device.MAC || secret != token {
 			return domain.Instance{}, apperr.NewUnauthorized()
@@ -173,8 +181,15 @@ func connectedTestDevice(t *testing.T, recognize deviceRecognizer, reply deviceR
 	headers.Set("Client-Id", "capture-test")
 	headers.Set("Protocol-Version", "1")
 	headers.Set("Authorization", "Bearer "+token)
+	return func() *websocket.Conn {
+		return dialTestDevice(t, server.URL, headers)
+	}, handler
+}
+
+func dialTestDevice(t *testing.T, url string, headers http.Header) *websocket.Conn {
+	t.Helper()
 	dialer := websocket.Dialer{HandshakeTimeout: 2 * time.Second}
-	conn, response, err := dialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+deviceSocketPath, headers)
+	conn, response, err := dialer.Dial("ws"+strings.TrimPrefix(url, "http")+deviceSocketPath, headers)
 	if err != nil {
 		if response != nil {
 			if closeErr := response.Body.Close(); closeErr != nil {
@@ -188,7 +203,7 @@ func connectedTestDevice(t *testing.T, recognize deviceRecognizer, reply deviceR
 			t.Logf("close capture test socket: %v", err)
 		}
 	})
-	return conn, handler
+	return conn
 }
 
 func TestCaptureEndpointIsIdempotent(t *testing.T) {
