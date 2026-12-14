@@ -156,25 +156,7 @@ func TestVisionWireEnableDisableWithoutConversation(t *testing.T) {
 	f.apply(2, true)
 	f.expectConfig(t, id, 2, true)
 	// Send an actual raw JPEG over HTTPS while the voice session stays idle.
-	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+uploadTestPath, bytes.NewReader(registryJPEG(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.Header = f.headers.Clone()
-	r.Header.Set("Content-Type", "image/jpeg")
-	r.Header.Set(visionSessionHeader, id)
-	r.Header.Set(visionRevisionHeader, "2")
-	r.Header.Set(visionSequenceHeader, "1")
-	response, err := f.server.Client().Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := response.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusNoContent {
-		t.Fatalf("upload status=%d", response.StatusCode)
-	}
+	f.uploadJPEG(t, id, "1", registryJPEG(t))
 	status, jpeg, err := f.h.ReadVision(t.Context(), 1, true)
 	if err != nil || !status.Frame.Fresh || len(jpeg) == 0 {
 		t.Fatalf("preview status=%+v error=%v", status, err)
@@ -187,6 +169,69 @@ func TestVisionWireEnableDisableWithoutConversation(t *testing.T) {
 	}
 	heartbeat := xiaozhi.SessionControl{Type: xiaozhi.SessionHeartbeat, SessionID: id, Seq: 1}
 	assertNegotiatedControl(t, f.conn, heartbeat, xiaozhi.SessionAck)
+}
+
+func (f *visionWireFixture) uploadJPEG(t *testing.T, id, sequence string, jpeg []byte) {
+	t.Helper()
+	r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+uploadTestPath, bytes.NewReader(jpeg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header = f.headers.Clone()
+	r.Header.Set("Content-Type", "image/jpeg")
+	r.Header.Set(visionSessionHeader, id)
+	r.Header.Set(visionRevisionHeader, "2")
+	r.Header.Set(visionSequenceHeader, sequence)
+	response, err := f.server.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("upload status=%d", response.StatusCode)
+	}
+}
+
+func TestVisionWireRemainsActiveAcrossConversations(t *testing.T) {
+	f := openVisionWireFixture(t)
+	hello := readSessionTestHello(t, f.conn, &xiaozhi.HelloFeatures{DeviceSessionV2: true, VisionJPEG: true})
+	id := hello.SessionID
+	f.expectConfig(t, id, 1, false)
+	f.apply(2, true)
+	f.expectConfig(t, id, 2, true)
+
+	frame := registryJPEG(t)
+	f.uploadJPEG(t, id, "1", frame)
+	var previousConversation string
+	for round := range 2 {
+		start := xiaozhi.SessionControl{
+			Type: xiaozhi.SessionConversation, State: xiaozhi.SessionStart, SessionID: id,
+			RequestID: fmt.Sprintf("start-%d", round),
+		}
+		ack := assertNegotiatedControl(t, f.conn, start, xiaozhi.SessionStarted)
+		if ack.ConversationID == "" || ack.ConversationID == id || ack.ConversationID == previousConversation {
+			t.Fatalf("round %d got conversation %q, want new voice scope", round, ack.ConversationID)
+		}
+		previousConversation = ack.ConversationID
+		assertNegotiatedVoiceReply(t, f.conn, id)
+		end := xiaozhi.SessionControl{
+			Type: xiaozhi.SessionConversation, State: xiaozhi.SessionEnd, SessionID: id,
+			RequestID: fmt.Sprintf("end-%d", round), ConversationID: ack.ConversationID,
+		}
+		assertNegotiatedControl(t, f.conn, end, xiaozhi.SessionEnded)
+
+		status, jpeg, err := f.h.ReadVision(t.Context(), 1, true)
+		if err != nil || !status.Frame.Fresh || !bytes.Equal(jpeg, frame) {
+			t.Fatalf("round %d after end got status=%+v bytes=%d err=%v, want prior JPEG", round, status, len(jpeg), err)
+		}
+	}
+	f.uploadJPEG(t, id, "2", frame)
+	status, _, err := f.h.ReadVision(t.Context(), 1, false)
+	if err != nil || status.Frame.Accepted != 2 {
+		t.Fatalf("got accepted=%d err=%v, want two frames in the same device session", status.Frame.Accepted, err)
+	}
 }
 
 // Trust only this loopback server. Exercise the actual upload origin and port.
