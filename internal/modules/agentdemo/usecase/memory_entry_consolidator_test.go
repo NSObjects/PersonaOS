@@ -73,6 +73,12 @@ func assertEntryConsolidationInput(t *testing.T, extractor *consolidationModelSt
 			t.Fatalf("missing entry context %q", marker)
 		}
 	}
+	instruction := testMessageText(extractor.last[0])
+	for _, rule := range []string{"content 只写更正后当前有效的事实", "只保留在 quote 证据中", "不写进更新后的 stable/dynamic 或 content"} {
+		if !strings.Contains(instruction, rule) {
+			t.Errorf("consolidation instruction missing %q", rule)
+		}
+	}
 	if strings.Contains(input, `"id":91`) || strings.Contains(input, `"revision":4`) {
 		t.Fatal("database identifiers leaked into consolidation input")
 	}
