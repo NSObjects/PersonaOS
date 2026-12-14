@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      knowledge_sources:
+        description: Exercise browser knowledge imports with real Ark embeddings
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -268,6 +273,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
+      redis:
+        image: ${{ inputs.knowledge_sources && 'redis:8' || '' }}
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=15
       mysql:
         image: mysql:8.4
         env:
@@ -304,15 +318,19 @@ jobs:
         run: go build -o /tmp/personaos-d1 .
       - name: Run real browser acceptance against Umi and Go
         env:
+          KNOWLEDGE_SOURCES: ${{ inputs.knowledge_sources }}
+          PERSONAOS_EMBEDDING_API_KEY: ${{ inputs.knowledge_sources && secrets.PERSONAOS_EMBEDDING_API_KEY || '' }}
+          ECHO_ADMIN_REDIS_ENABLED: ${{ inputs.knowledge_sources }}
+          ECHO_ADMIN_REDIS_ADDRESS: 127.0.0.1:6379
           ECHO_ADMIN_MYSQL_PASSWORD: ci-test-only
           ECHO_ADMIN_WEB_API_TARGET: http://127.0.0.1:9322
           PERSONAOS_E2E_BASE_URL: http://127.0.0.1:8000
           PERSONAOS_E2E_ARTIFACT_DIR: /tmp/personaos-e2e
         run: |
           set -euo pipefail
-          /tmp/personaos-d1 --config configs/config.ci.toml > /tmp/personaos-d1-api.log 2>&1 &
+          env -u PERSONAOS_EMBEDDING_API_KEY /tmp/personaos-d1 --config configs/config.ci.toml > /tmp/personaos-d1-api.log 2>&1 &
           api_pid=$!
-          (cd web && npm run dev) > /tmp/personaos-d1-web.log 2>&1 &
+          (cd web && env -u PERSONAOS_EMBEDDING_API_KEY npm run dev) > /tmp/personaos-d1-web.log 2>&1 &
           web_pid=$!
           trap 'kill "$web_pid" "$api_pid" 2>/dev/null || true; tail -n 90 /tmp/personaos-d1-api.log; tail -n 90 /tmp/personaos-d1-web.log' EXIT
           started=0
@@ -346,7 +364,7 @@ jobs:
           done
           test "$started" = "1"
           /tmp/personaos-playwright/bin/python tests/e2e/catalog_ui.py
-          /tmp/personaos-playwright/bin/python tests/e2e/capability_draft_ui.py
+          env -u PERSONAOS_EMBEDDING_API_KEY /tmp/personaos-playwright/bin/python tests/e2e/capability_draft_ui.py
       - name: Upload UI evidence on failure
         if: failure()
         uses: actions/upload-artifact@v4
