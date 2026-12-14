@@ -67,19 +67,9 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 	const distanceField = redisretriever.SortByDistanceAttributeName
 	search, err := redisretriever.NewRetriever(ctx, &redisretriever.RetrieverConfig{
 		Client: store.client, Index: indexName, VectorField: vectorField, TopK: topK,
-		ReturnFields: []string{contentField, corpusField, documentIDField, metadataField, distanceField},
-		Embedding:    embedder,
-		DocumentConverter: func(ctx context.Context, raw redis.Document) (*schema.Document, error) {
-			doc, err := decodeDocument(ctx, raw)
-			if err != nil {
-				return nil, err
-			}
-			distance, err := strconv.ParseFloat(raw.Fields[distanceField], 64)
-			if err != nil {
-				return nil, fmt.Errorf("decode probe distance: %w", err)
-			}
-			return doc.WithScore(distance), nil
-		},
+		ReturnFields:      []string{contentField, corpusField, documentIDField, metadataField, distanceField},
+		Embedding:         embedder,
+		DocumentConverter: decodeProbeDistance,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +112,18 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 			}
 		}
 	}
+}
+
+func decodeProbeDistance(ctx context.Context, raw redis.Document) (*schema.Document, error) {
+	doc, err := decodeDocument(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	distance, err := strconv.ParseFloat(raw.Fields[redisretriever.SortByDistanceAttributeName], 64)
+	if err != nil {
+		return nil, fmt.Errorf("decode probe distance: %w", err)
+	}
+	return doc.WithScore(distance), nil
 }
 
 func verifyArkRetrieval(t *testing.T, ctx context.Context, store *Store) {
