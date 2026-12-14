@@ -59,3 +59,5 @@ Run [48253878933](https://github.com/NSObjects/PersonaOS/actions/runs/4825387893
 [候选资料回答规则复验](https://github.com/NSObjects/PersonaOS/actions/runs/49351110166)在成功的检索结果中标注候选资料，并要求按原问题逐项回答、缺少直接依据时结束该项。两种模式各完成 11 轮，四条钥匙回答仍复述徽章号。Legacy 点名持有人的回答另引入「第一次值夜班」，触发严格数字断言，整体验收退出码为 1。关系、跨来源和改称编号仍能召回，普通闲聊仍未检索。该改动已撤回。
 
 [DeepSeek Flash 低推理对照](https://github.com/NSObjects/PersonaOS/actions/runs/49352077962)只在验收工作流使用 `reasoning.effort=low`。两种模式各完成 11 轮，四条未知钥匙问题中两条严格通过、两条仍复述徽章编号。改称、跨来源和闲聊用例通过，知识问答退出码仍为 2。较非推理基线，Legacy 首模型输出 P50 从 654 ms 到 810 ms，总 Token P50 从 1998 到 2112，模型调用次数 P95 从 2 到 3。Structured 首模型输出 P50 从 423 ms 到 679 ms，总 Token P50 从 2044 到 2151。单次对照未达到上线验收，已撤回工作流实验选项。
+
+[DeepSeek V4 Pro 对照](https://github.com/NSObjects/PersonaOS/actions/runs/49357282596)使用同一 Responses 账户、非推理配置和三来源资料。两种角色模式各完成 11 轮，四条钥匙问答均复述无关徽章号，知识验收退出码为 1。首模型输出 P50 分别为 1136 和 1020 ms，非推理 Flash 基线分别为 654 和 423 ms。该工作流实验选项已撤回。
