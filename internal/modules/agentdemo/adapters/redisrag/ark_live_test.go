@@ -102,6 +102,18 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 		logCharacterDistances(t, ctx, store, search, version, fmt.Sprintf("one-source-%d", config.ChunkRunes), queries)
 	}
 	version := indexCharacterSources(t, ctx, store, string(content))
+	// These forms come from actual tool calls in the character comparison.
+	queries = append(queries,
+		"守灯徽章识别号",
+		"林灯的守灯徽章识别号",
+		"林灯第一次值夜班领到的值班胸牌编号",
+		"林灯和谁住在一起？住在哪里？",
+		"第2集停电时林灯用什么给船指路？",
+		"林灯的灯塔钥匙编号",
+		"林灯的灯塔钥匙编号是什么？",
+		"林灯 灯塔钥匙 编号",
+		"林灯的守灯徽章识别号和第2集停电时指路的物品",
+	)
 	logCharacterDistances(t, ctx, store, search, version, "three-sources", queries)
 }
 
