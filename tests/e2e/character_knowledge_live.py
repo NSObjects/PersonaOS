@@ -11,6 +11,7 @@ from voice_latency_report import percentile
 
 
 LORE = Path(__file__).resolve().parents[2] / "docs/examples/character-lore-mist-lighthouse.md"
+WORKSTATION_MANUAL = Path(__file__).with_name("fixtures") / "workstation-manual.md"
 PERSONA = (
     "你是耐心又务实的守灯人，先安慰，再给一个具体的小办法。"
     "有人来打招呼时用口头禅「慢慢来，先把灯点亮。」开头。"
@@ -51,13 +52,13 @@ def import_lore(code, name, filename, text):
     return knowledge
 
 
-def import_lore_sections():
-    title, *sections = LORE.read_text(encoding="utf-8").split("\n## ")
-    assert len(sections) == 3, "expected the character profile and two episode sections"
+def import_lore_sections(source, code, name, filenames):
+    title, *sections = source.read_text(encoding="utf-8").split("\n## ")
+    assert len(sections) == len(filenames), f"unexpected section count in {source.name}"
     parts = [f"{title.rstrip()}\n\n## {section.strip()}\n" for section in sections]
-    knowledge = import_lore("lore_demo_mist_docs", "雾港来信角色资料", "profile.md", parts[0])
+    knowledge = import_lore(code, name, filenames[0], parts[0])
     path = f"/api/capability-resources/{knowledge['id']}/knowledge-sources"
-    for filename, part in zip(("episode-01.md", "episode-02.md"), parts[1:], strict=True):
+    for filename, part in zip(filenames[1:], parts[1:], strict=True):
         previous_version = knowledge["reference"]
         knowledge, _ = api("POST", path, {"filename": filename, "text": part})
         assert knowledge["reference"] != previous_version, "appended source was not published"
@@ -258,6 +259,31 @@ def run_suite(mode, lore, other_lore, *, check_compound=False):
     return unknown_status
 
 
+def run_workstation_suite(mode, manual):
+    name = "岑松"
+    character = create_character(f"workstation_{mode}", name, mode)
+    device_id = apply_device(f"workstation_{mode}", character, manual)
+    samples = []
+    failed = False
+    for question in (
+        "两台设备的收据保护袋上分别写的是什么代号？甲型，乙型。",
+        "Find the two receipt sleeve identifiers, for the first and second workstations.",
+    ):
+        reply, searched = ask(device_id, name, question, mode=mode, samples=samples)
+        if not searched or "RA-172" not in reply or "RB-391" not in reply or "RC-264" in reply:
+            print(f"{mode}: workstation cross-source answer failed: {reply}", flush=True)
+            failed = True
+
+    reply, searched = ask(device_id, name, "丙型工作站的钥匙编号是多少？", mode=mode, samples=samples)
+    try:
+        assert searched and "钥匙" in reply, reply
+        assert_unknown_identifier(reply)
+    except AssertionError as exc:
+        print(f"{mode}: workstation unknown identifier failed: {exc}", flush=True)
+        failed = True
+    return int(failed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile-mode", choices=("legacy", "structured", "compare"), default="legacy")
@@ -265,14 +291,28 @@ def main():
     api("POST", "/api/auth/login", {
         "username": "ciadmin", "password": "ci-administrator-only",
     })
-    lore = import_lore_sections()
+    lore = import_lore_sections(
+        LORE, "lore_demo_mist_docs", "雾港来信角色资料",
+        ("profile.md", "episode-01.md", "episode-02.md"),
+    )
+    manual = import_lore_sections(
+        WORKSTATION_MANUAL, "workstation_demo_docs", "松塔实验室工作站操作说明",
+        ("station-a.md", "station-b.md", "station-c.md"),
+    )
     other_lore = import_lore(
         "lore_demo_reef_docs", "礁湾角色资料", "reef.md",
         "来源：原创测试角色舟白档案 v1。舟白在礁湾值守，守灯徽章识别号是 JY-7361。",
     )
     assert_source(lore)
     modes = ("legacy", "structured") if args.profile_mode == "compare" else (args.profile_mode,)
-    outcomes = [run_suite(mode, lore, other_lore, check_compound=True) for mode in modes]
+    outcomes = []
+    for mode in modes:
+        outcomes.append(run_workstation_suite(mode, manual))
+        try:
+            outcomes.append(run_suite(mode, lore, other_lore, check_compound=True))
+        except AssertionError as exc:
+            print(f"{mode}: character suite failed: {exc}", flush=True)
+            outcomes.append(1)
     if 1 in outcomes:
         print("FAIL: knowledge grounding or recall", flush=True)
         raise SystemExit(1)

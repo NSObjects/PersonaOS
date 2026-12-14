@@ -121,15 +121,12 @@ func probeCharacterDistances(t *testing.T, ctx context.Context, store *Store, em
 // probeSimilarSources checks a separate corpus with closely related documents.
 func probeSimilarSources(t *testing.T, ctx context.Context, store *Store, search *redisretriever.Retriever) {
 	t.Helper()
-	const manual = `# 松塔实验室工作站操作说明
-## 甲型
-松塔实验室工作站交接前，应使用封套保护凭条并关闭设备。甲型工作站的封套编号为 RA-172。交接凭条应放在设备后方的抽屉里。
-## 乙型
-松塔实验室工作站交接前，应使用封套保护凭条并关闭设备。乙型工作站的封套编号为 RB-391。交接凭条应放在设备后方的抽屉里。
-## 丙型
-松塔实验室工作站交接前，应使用封套保护凭条并关闭设备。丙型工作站的封套编号为 RC-264。交接凭条应放在设备后方的抽屉里。`
+	manual, err := os.ReadFile("../../../../../tests/e2e/fixtures/workstation-manual.md")
+	if err != nil {
+		t.Fatal(err)
+	}
 	names := []string{"station-a.md", "station-b.md", "station-c.md"}
-	version := indexProbeSources(t, ctx, store, manual, names)
+	version := indexProbeSources(t, ctx, store, string(manual), names)
 	generations, err := store.resolveGenerations(ctx, []string{version})
 	if err != nil {
 		t.Fatal(err)
