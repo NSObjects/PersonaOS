@@ -4,7 +4,7 @@ import time
 import uuid
 
 from character_knowledge_live import apply_device, create_character, turn_metrics
-from voice_live import api, request
+from voice_live import api, request, wait_for_mysql
 
 OLD = "青梧书架"
 NEW = "星槐书架"
@@ -36,9 +36,10 @@ def create_recall_device(code, character, tool):
 
 
 def ask(device, name, label, question, remember=True):
+    session = uuid.uuid4()
     data, content_type, elapsed = request("POST", "/api/demo/chat?trajectory=1", {
         "device_type_id": device, "message": question,
-        "remember": remember, "session_id": str(uuid.uuid4()),
+        "remember": remember, "session_id": str(session),
     }, accept="application/x-ndjson")
     assert content_type == "application/x-ndjson", content_type
     frames = [json.loads(line) for line in data.splitlines()]
@@ -59,13 +60,21 @@ def ask(device, name, label, question, remember=True):
         "advertised": advertised, "entry_queries": len(recalled),
         "recall_result": [e.get("output", "") for e in tools],
     }, ensure_ascii=False), flush=True)
+    # Queue admission precedes archive commit. A fresh UUID identifies exactly
+    # one exchange in the disposable CI database, even during consolidation.
+    if remember:
+        assert reply["memory_queued"], f"{label} was not admitted"
+        wait_for_mysql(
+            "SELECT COUNT(*)=2 AND COUNT(DISTINCT role)=2 FROM conversation_messages "
+            f"WHERE session_id='{session}' AND role IN ('user','assistant')",
+            f"{label} archive incomplete",
+        )
     return reply, metrics, recalled, tools, advertised
 
 
 def train(device, name, label, statement):
     for index, message in enumerate(eligible_messages(statement)):
-        reply, _, _, _, _ = ask(device, name, f"{label}-{index + 1}", message)
-        assert reply["memory_queued"], f"{label} was not admitted"
+        ask(device, name, f"{label}-{index + 1}", message)
 
 
 def snapshot(device):
