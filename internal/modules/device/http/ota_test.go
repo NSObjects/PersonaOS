@@ -39,6 +39,25 @@ func TestOTAAutomaticallyPairsFirmware(t *testing.T) {
 	}
 }
 
+func TestOTAProvidesUnixTimeInMilliseconds(t *testing.T) {
+	server := testOTAServer(&testOTAStore{}, func(context.Context, int64) error { return nil })
+	before := time.Now().UnixMilli()
+	rec := postOTA(server, testOTACode, testOTAMAC, testOTAClient)
+	after := time.Now().UnixMilli()
+	var reply struct {
+		ServerTime struct {
+			Timestamp      int64 `json:"timestamp"`
+			TimezoneOffset int   `json:"timezone_offset"`
+		} `json:"server_time"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK || reply.ServerTime.Timestamp < before || reply.ServerTime.Timestamp > after || reply.ServerTime.TimezoneOffset != 0 {
+		t.Fatalf("got HTTP %d and clock %+v, want HTTP 200 and UTC milliseconds in [%d, %d]", rec.Code, reply.ServerTime, before, after)
+	}
+}
+
 func TestOTARejectsUnauthorizedPairing(t *testing.T) {
 	tests := []struct {
 		name, code, client string
@@ -142,9 +161,7 @@ func readOTAWebSocket(t *testing.T, rec *httptest.ResponseRecorder) otaWebSocket
 	if rec.Code != http.StatusOK || rec.Header().Get(echo.HeaderCacheControl) != cacheControlNoStore {
 		t.Fatalf("got HTTP %d and cache control %q, want HTTP 200 and %s", rec.Code, rec.Header().Get(echo.HeaderCacheControl), cacheControlNoStore)
 	}
-	var reply struct {
-		WebSocket otaWebSocket
-	}
+	var reply otaResponse
 	decoder := json.NewDecoder(rec.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&reply); err != nil || reply.WebSocket.Token == "" {

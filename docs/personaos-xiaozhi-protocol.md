@@ -13,7 +13,7 @@
 
 ## 配置和认证
 
-固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 仅返回 websocket。初期固定 version=1。PersonaOS 提供 OTA 配置发现。配对成功后，固件直接保存 WebSocket 配置。固件升级和小智激活流程由部署方另行管理。
+固件通过 OTA URL 请求配置，解析 websocket 对象并保存 url、token、version 到 NVS。若同时返回 mqtt，应用优先选择 MQTT；Demo 使用 WebSocket，初期固定 version=1。成功的 OTA 响应同时返回根字段 `server_time.timestamp`，以 Unix 毫秒为单位。固件用它初始化系统时钟。PersonaOS 提供 OTA 配置发现。配对成功后，固件直接保存 WebSocket 配置。固件升级和小智激活流程由部署方另行管理。
 
 握手发送 Authorization: Bearer token、Protocol-Version、Device-Id (MAC)、Client-Id (UUID)。Client-Id 可能随 NVS 擦除而变化。MAC 和 UUID 都不是秘密，不得仅凭它们下发有效凭证。后台实例数字 ID 不应要求固件新增同名 header。独立凭证和 MAC 映射由后端校验；不得使用管理员身份模拟硬件身份。
 

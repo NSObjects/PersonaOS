@@ -161,10 +161,7 @@ func physicalFixtureHandler(t *testing.T, addr, mac string, pcm []byte) (*echo.E
 			ws.URL = "wss://" + addr + deviceSocketPath
 			ws.DeviceSessionV2 = 1
 		}
-		return c.JSON(http.StatusOK, struct {
-			WebSocket  otaWebSocket     `json:"websocket"`
-			ServerTime map[string]int64 `json:"server_time"`
-		}{WebSocket: ws, ServerTime: map[string]int64{"timestamp": time.Now().UnixMilli()}})
+		return c.JSON(http.StatusOK, newOTAResponse(ws))
 	})
 	return e, handler
 }
