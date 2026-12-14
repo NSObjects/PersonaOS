@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -17,6 +18,7 @@ import (
 )
 
 const (
+	knowledgeNotFound    = `{"error":"not_found","message":"没有找到直接提到所查对象的片段。若有已知的其他名称，可以用该名称检索；否则说明资料未提及。"}`
 	knowledgeToolName    = "search_knowledge"
 	knowledgeInstruction = "\n当前设备已绑定知识库，并提供 " + knowledgeToolName + "。你不能在检索之前判断知识库是否有相关资料。" +
 		"用户询问角色身份、经历、关系、故事事实、产品功能、操作说明等专属事实时，即使用户没提到知识库，也必须先调用该工具查询，再依据结果回答。" +
@@ -74,9 +76,45 @@ func (*knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
 		Name: knowledgeToolName,
 		Desc: "查询当前设备授权的知识库。用户询问角色、故事、产品等专属事实时先查询；只有查询后才能判断资料是否覆盖所问事实。输入包含所问对象和事实的简短问题；普通闲聊或通用常识无需查询。",
 		ParamsOneOf: schema.NewParamsOneOfByParams(map[string]*schema.ParameterInfo{
-			"query": {Type: schema.String, Desc: "待检索的问题", Required: true},
+			"query":   {Type: schema.String, Desc: "待检索的问题", Required: true},
+			"mention": {Type: schema.String, Required: true, Desc: "查某个具体对象的属性或编号时，填写该对象的完整名称，即使不确定资料中是否存在它。如问小周的备用门禁卡编号，填备用门禁卡。持有人放在 query 中。可用 | 补充同一对象的同义词。若对象仅凭描述识别，如去年搬家时找到的那件纪念品，可补充定位该对象的独特事件短语「搬家时」。完整命名的对象只按对象名筛选。问人物关系、故事事件或描述性问题时填空字符串。多个独立对象分别查询。"},
 		}),
 	}, nil
+}
+
+// knowledgeHits restricts a named-object lookup to text that mentions that
+// object. Queries without a name can still use semantic retrieval alone.
+func knowledgeHits(docs []*schema.Document, names []string) []knowledgeHit {
+	hits := make([]knowledgeHit, 0, len(docs))
+	for _, doc := range docs {
+		if doc == nil {
+			continue
+		}
+		content := strings.ToLower(doc.Content)
+		if len(names) == 0 || slices.ContainsFunc(names, func(name string) bool { return strings.Contains(content, name) }) {
+			hits = append(hits, knowledgeHit{Source: doc.ID, Content: doc.Content})
+		}
+	}
+	return hits
+}
+
+// knowledgeNames interprets the tool argument without changing the semantic
+// query or the set of authorized versions.
+func knowledgeNames(argument string) ([]string, error) {
+	if strings.TrimSpace(argument) == "" {
+		return nil, nil
+	}
+	names := strings.SplitN(argument, "|", 4)
+	if len(names) > 3 {
+		return nil, fmt.Errorf("too many knowledge object names")
+	}
+	for i, name := range names {
+		names[i] = strings.ToLower(strings.TrimSpace(name))
+		if names[i] == "" {
+			return nil, fmt.Errorf("empty knowledge object name")
+		}
+	}
+	return names, nil
 }
 
 type knowledgeHit struct {
@@ -89,13 +127,18 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 		return "", err
 	}
 	var input struct {
-		Query string `json:"query"`
+		Query   string  `json:"query"`
+		Mention *string `json:"mention"`
 	}
 	if err := json.Unmarshal([]byte(args), &input); err != nil {
 		return "", fmt.Errorf("decode knowledge query: %w", err)
 	}
-	if strings.TrimSpace(input.Query) == "" || len(input.Query) > maxDemoMessageLength {
+	if strings.TrimSpace(input.Query) == "" || len(input.Query) > maxDemoMessageLength || input.Mention == nil || len(*input.Mention) > maxDemoMessageLength {
 		return "", fmt.Errorf("invalid knowledge query")
+	}
+	names, err := knowledgeNames(*input.Mention)
+	if err != nil {
+		return "", err
 	}
 	if t.failed.Load() {
 		return knowledgeUnavailable, nil
@@ -108,7 +151,8 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 	if err == nil {
 		err = readCtx.Err()
 	}
-	stage.finish(fmt.Sprintf("%d hits", len(docs)), err)
+	hits := knowledgeHits(docs, names)
+	stage.finish(fmt.Sprintf("%d candidates, %d returned", len(docs), len(hits)), err)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -117,14 +161,8 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 		log.Warn().Err(err).Msg("demo agent knowledge retrieval unavailable")
 		return knowledgeUnavailable, nil
 	}
-	hits := make([]knowledgeHit, 0, len(docs))
-	for _, doc := range docs {
-		if doc != nil {
-			hits = append(hits, knowledgeHit{Source: doc.ID, Content: doc.Content})
-		}
-	}
 	if len(hits) == 0 {
-		return `{"error":"not_found","message":"没找到相关资料呢。"}`, nil
+		return knowledgeNotFound, nil
 	}
 	data, err := json.Marshal(hits)
 	if err != nil {
