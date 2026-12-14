@@ -79,6 +79,14 @@ func (*knowledgeSearchTool) Info(context.Context) (*schema.ToolInfo, error) {
 	}, nil
 }
 
+const knowledgeAnswerRule = "按用户原问题逐项作答。有候选原文直接支持所问事实时，只给出该事实。" +
+	"缺少直接支持时，该项只写「资料未提及」并说明所问事实，随后结束该项。两个问题各自判断。"
+
+type knowledgeCandidates struct {
+	Candidates []knowledgeHit `json:"candidates"`
+	AnswerRule string         `json:"answer_rule"`
+}
+
 type knowledgeHit struct {
 	Source  string `json:"source"`
 	Content string `json:"content"`
@@ -126,7 +134,7 @@ func (t *knowledgeSearchTool) InvokableRun(ctx context.Context, args string, _ .
 	if len(hits) == 0 {
 		return `{"error":"not_found","message":"没找到相关资料呢。"}`, nil
 	}
-	data, err := json.Marshal(hits)
+	data, err := json.Marshal(knowledgeCandidates{Candidates: hits, AnswerRule: knowledgeAnswerRule})
 	if err != nil {
 		return "", err
 	}
