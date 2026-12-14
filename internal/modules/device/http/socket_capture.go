@@ -180,6 +180,7 @@ type deviceCaptureSession struct {
 	heartbeat *sessionHeartbeat
 	// Immutable after session setup; delivery status is independently locked.
 	visionSync *vision.ConfigSync
+	readView   agent.ViewReader
 	// V2 conversation lifecycle is reader-owned. Realtime workers use the
 	// captured parent context and pin the Agent conversation at turn admission.
 	conversationState  *xiaozhi.ConversationState

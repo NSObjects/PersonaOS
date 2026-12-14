@@ -35,3 +35,5 @@ Access owns Casbin RBAC, current authorization views, and exact Managed API Rout
 
 
 Catalog business module (`catalogModule`) is mounted through `BusinessModules` and reuses the configured MySQL and audit services. Routes for characters and device types are managed routes; existing installations must run `go run . upgrade-access-authorization` after deploying the new catalog.
+
+The per-turn chat runtime pins the Responses model and its camera eligibility from the same provider snapshot. Keep `cameraProvider` and the [device camera guide](../../docs/personaos-xiaozhi-protocol.md#设备视觉问答) in sync. The device transport supplies a session-bound reader only after vision negotiation. Resolving the model never reads a frame.

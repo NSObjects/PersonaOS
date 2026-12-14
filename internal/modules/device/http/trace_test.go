@@ -61,3 +61,21 @@ func TestDeviceTracePreservesOnlySafeControlDecision(t *testing.T) {
 		t.Fatal("unauthorized reference leaked")
 	}
 }
+
+func TestCameraTraceMetadata(t *testing.T) {
+	trace := &deviceTurnTrace{}
+	v := &agent.ViewMetrics{Provider: agent.VisionOpenAI, Outcome: "ok", CacheHit: true, Width: 16, Height: 16, Bytes: 500, AgeMS: 250}
+	trace.record(agent.ExecutionEvent{Vision: v, Output: "private image"})
+	v.Provider = "https://example.invalid/private"
+	trace.record(agent.ExecutionEvent{Vision: v})
+	if trace.events[1].Vision != nil {
+		t.Fatal("got raw provider in trace, want rejected metadata")
+	}
+	v.Provider = agent.VisionOpenAI
+	v.Outcome = "private payload"
+	trace.record(agent.ExecutionEvent{Vision: v})
+	got := trace.events[0]
+	if got.Output != "" || got.Vision == nil || got.Vision.Bytes != 500 || got.Vision.Outcome != "ok" || trace.events[2].Vision != nil {
+		t.Fatal("got incomplete or unredacted vision trace, want copied metadata only")
+	}
+}

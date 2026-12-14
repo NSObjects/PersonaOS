@@ -51,6 +51,7 @@ type ChatInput struct {
 	expressive       bool
 	controlReply     *controlReplyOutput
 	deviceControls   *deviceControlTurn
+	currentView      *viewTool
 }
 
 // ChatOutput is one real LLM reply, not a prerecorded or simulated answer.
@@ -65,13 +66,14 @@ type ChatOutput struct {
 // ChatUsecase uses Eino ADK, not an application-specific orchestration framework.
 // Executable tools are resolved from the confirmed device configuration.
 type ChatUsecase struct {
-	configs      ConfigReader
-	model        model.AgenticModel
-	modelOptions map[string]any
-	memory       *MemoryService
-	knowledge    KnowledgeRetriever
-	toolRegistry *ToolRegistry
-	runtime      ChatRuntimeResolver
+	configs        ConfigReader
+	model          model.AgenticModel
+	visionProvider VisionProvider
+	modelOptions   map[string]any
+	memory         *MemoryService
+	knowledge      KnowledgeRetriever
+	toolRegistry   *ToolRegistry
+	runtime        ChatRuntimeResolver
 }
 
 // NewChatUsecase accepts a shared Eino model and active configuration reader.
@@ -131,9 +133,13 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if err != nil {
 		return "", scope, err
 	}
+	in.currentView = u.deviceViewTool(ctx, active)
 	tools, knowledge, err := u.resolveTurnTools(ctx, in, active, scope)
 	if err != nil {
 		return "", scope, err
+	}
+	if in.currentView != nil {
+		tools = append(tools, in.currentView)
 	}
 	handlers, err := demoSkillHandlers(ctx, active.Skills)
 	if err != nil {
@@ -478,10 +484,11 @@ func validateChatInput(ctx context.Context, in ChatInput) error {
 
 // ChatRuntime carries the pinned dependencies and model configuration for one turn.
 type ChatRuntime struct {
-	Model        model.AgenticModel
-	ModelOptions map[string]any
-	Knowledge    KnowledgeRetriever
-	Tools        *ToolRegistry
+	Model          model.AgenticModel
+	VisionProvider VisionProvider
+	ModelOptions   map[string]any
+	Knowledge      KnowledgeRetriever
+	Tools          *ToolRegistry
 }
 
 // ChatRuntimeResolver builds the executable dependencies of one new turn.
@@ -505,6 +512,7 @@ func (u *ChatUsecase) Snapshot(ctx context.Context) (*ChatUsecase, error) {
 	}
 	next := *u
 	next.model, next.knowledge, next.toolRegistry = runtime.Model, runtime.Knowledge, runtime.Tools
+	next.visionProvider = runtime.VisionProvider
 	next.modelOptions = runtime.ModelOptions
 	next.runtime = nil
 	return &next, nil

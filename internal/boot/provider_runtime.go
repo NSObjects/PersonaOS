@@ -2,6 +2,8 @@ package boot
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/cloudwego/eino-ext/components/model/agenticopenai"
@@ -29,7 +31,7 @@ func chatRuntime(store *providerconfig.Store, bundle *Resources, endpoints map[s
 		if backend := runtimeKnowledge(ctx, bundle, snapshot.Get("PERSONAOS_EMBEDDING_API_KEY")); backend != nil {
 			knowledge = backend
 		}
-		return agentdemousecase.ChatRuntime{Model: chatModel, ModelOptions: extra, Knowledge: knowledge, Tools: registry}, nil
+		return agentdemousecase.ChatRuntime{Model: chatModel, VisionProvider: cameraProvider(snapshot.Get("PERSONAOS_LLM_MODEL"), snapshot.Get("PERSONAOS_LLM_BASE_URL")), ModelOptions: extra, Knowledge: knowledge, Tools: registry}, nil
 	}
 }
 
@@ -103,4 +105,34 @@ func runtimeKnowledge(ctx context.Context, bundle *Resources, key string) *redis
 		return nil
 	}
 	return backend
+}
+
+// Only advertise image tool results for explicitly recognized Responses models.
+// Unknown deployment aliases must not cause camera data to be sent by default.
+func cameraProvider(name, endpoint string) agentdemousecase.VisionProvider {
+	if name == "doubao-seed-2-1-pro-260915" {
+		u, err := url.Parse(endpoint)
+		if err == nil && u.Scheme == "https" && strings.EqualFold(u.Hostname(), "ark.cn-beijing.volces.com") &&
+			u.User == nil && (u.Port() == "" || u.Port() == "443") && strings.TrimRight(u.Path, "/") == "/api/v3" &&
+			u.RawQuery == "" && u.Fragment == "" {
+			return agentdemousecase.VisionArk
+		}
+		return ""
+	}
+	switch name {
+	case "gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini", "gpt-5", "gpt-5-mini", "gpt-5.1", "gpt-5.2":
+	default:
+		return ""
+	}
+	if endpoint == "" {
+		return agentdemousecase.VisionOpenAI
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	if u.Scheme == "https" && strings.EqualFold(u.Hostname(), "api.openai.com") {
+		return agentdemousecase.VisionOpenAI
+	}
+	return agentdemousecase.VisionCompatible
 }

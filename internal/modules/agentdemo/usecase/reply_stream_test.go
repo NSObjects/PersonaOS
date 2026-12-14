@@ -416,3 +416,27 @@ func TestReceiveReplyAudioRejectsLateChunkAndEOFOnCancellation(t *testing.T) {
 		}
 	}
 }
+
+func TestCameraReplySynthesizesOnlyAssistantText(t *testing.T) {
+	config := &fakeConfigReader{value: domain.PublishedDeviceConfig{
+		Version: 1, Character: domain.Character{ID: 9, Name: streamTestCharacter, Persona: streamTestPersona},
+		Voice: &domain.Resource{Provider: streamTestProvider, Reference: streamTestVoice, Enabled: true},
+	}}
+	config.value.DeviceType.HasCamera = true
+	config.value.Capabilities.Vision.Enabled = true
+	voice := NewVoiceUsecase(config, nil, func(string) (tts.Client, error) {
+		return &duplexClientStub{stream: &duplexStreamStub{chunks: make(chan string)}}, nil
+	}, audio.Format{})
+	m := &cameraModel{ask: true}
+	chat := NewChatUsecase(config, m)
+	chat.visionProvider = VisionCompatible
+	ctx := WithDeviceView(t.Context(), func(context.Context, uint64, bool) (DeviceView, error) { return freshView(), nil })
+	var spoken strings.Builder
+	out, err := voice.DeviceReplyRuntime(chat)(ctx, ChatInput{DeviceTypeID: 7, Message: "镜头里是什么？"}, func(chunk audio.Chunk) error {
+		spoken.Write(chunk.Data)
+		return nil
+	})
+	if err != nil || !m.received || spoken.String() != out.Reply || out.Reply == "" {
+		t.Fatalf("got image=%t spoken=%q reply=%q err=%v, want only the grounded answer", m.received, spoken.String(), out.Reply, err)
+	}
+}

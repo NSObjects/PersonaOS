@@ -109,6 +109,9 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	})
 	streamCtx = agent.WithSpeechStart(streamCtx, start)
 	streamCtx = agent.WithSpokenTextObserver(streamCtx, echo.appendText)
+	if s.readView != nil {
+		streamCtx = agent.WithDeviceView(streamCtx, s.readView)
+	}
 	streamCtx = agent.WithDeviceSkillResolver(streamCtx, s.skillResolver(turn))
 	streamCtx = agent.WithDeviceActionHistory(streamCtx, s.recentDeviceActions(turn))
 	// The reply worker owns the provider and Opus encoder. The caller owns playback,

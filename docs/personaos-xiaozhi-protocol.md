@@ -108,3 +108,31 @@ OTA 的 websocket 对象中 `session_v2` 为整数 0/1（NVS 键最长 15 字节
 | Content-Type、Content-Length | `image/jpeg` 和准确字节数，不使用分块传输、压缩或 multipart |
 
 每设备限一帧在途，最长边 640、最短边 480 像素以内，最多 512 KiB。服务端允许网络抖动造成的两帧短时聚集，持续上传速率上限为发布采集频率的两倍。可复用 HTTPS 连接。204 表示已接收。400 表示格式错误，413 表示字节超限。401、403、409 分别表示认证、授权或会话/版本/序号失效，停止并等待有效授权。429 或 5xx 时退避并丢弃旧帧。禁止积压或补发图片。管理员通过设备实例读取权限访问 `GET /api/device-instances/:id/vision/status` 和 `GET /api/device-instances/:id/vision/frame`。无可用帧时后者返回 404，两者均禁止缓存。
+
+## 设备视觉问答
+
+在配套 xiaozhi-esp32 仓库的 Korvo2 Wi-Fi 视觉构建中使用 ESP-IDF 6.1，执行以下命令生成镜像。默认的 `esp32s3-korvo2-v3` 构建保留 RGB565 拍照，不声明持续视觉能力。
+
+```sh
+python scripts/build.py espressif/esp32-s3-korvo-2-v3.0 --name esp32s3-korvo2-v3-vision --language zh-CN
+```
+
+视觉版要求设备 Bearer 凭据、可信 WSS 地址和已初始化的摄像头。OV3660 使用硬件 JPEG。实测 PID 0x364c 属于 OV3640，硬件 JPEG 取帧超时，该型号改用 VGA RGB565 并在板端编码 JPEG。屏幕 CAM 标识表示后台采集任务已开启，限流退避期间仍会显示。禁用会撤销采集授权，正在执行的驱动或网络调用可能需要等待超时才能释放资源。传感器可能仍向驱动内部缓冲区送帧，关闭采集不代表物理断电。
+
+在设备类型中确认摄像头能力，开启视觉、设置间隔并应用配置。设备需同时协商 V2 与 JPEG，并按收到的配置上传。管理员的设备详情可查看配置同步状态、最近帧和本次连接当前版本的计数。拒绝计数仅统计请求头解析及设备认证通过、可归属当前会话和版本的上传失败。最近错误为 HTTP 状态码。过期时保留最近一次接收的序号、时间、尺寸及字节数，清除图像数据。切换版本后重置展示统计，帧序号仍须在同一连接内递增。
+
+服务端目前仅为下列 Responses 模型名提供内置工具，按名称精确匹配。该列表是部署限制，未逐一完成付费验证。
+
+- `gpt-4.1`、`gpt-4.1-mini`、`gpt-4o`、`gpt-4o-mini`
+- `gpt-5`、`gpt-5-mini`、`gpt-5.1`、`gpt-5.2`
+- `doubao-seed-2-1-pro-260915`，使用方舟北京站 `https://ark.cn-beijing.volces.com/api/v3`。
+
+设备语音问答使用同一个角色 Agent。模型按需调用 `get_current_view({})`。没有新鲜图片时返回 `unavailable` 或 `stale`，不等待下一帧。每轮最多复制一次 JPEG，重复调用会重新验证设备凭据、连接、已发布版本、开关与原图时效。时效按服务端收图时间加上 3 秒与“两倍间隔加 1 秒”中的较大值计算。关闭后拒绝新读取，已发送给模型的内容无法撤回。仅当前 Agent 执行使用图片，对话历史只保留文本。设备轨迹的 `vision` 事件记录服务类型（OpenAI、火山方舟或其他 Responses 兼容服务）、结果、缓存命中、尺寸、字节数和帧龄，不记录服务地址。只有成功复用本轮帧才计入缓存命中，模型事件提供耗时与可用的 token 统计。
+
+### 验收
+
+- 离线检查可运行 `go test ./internal/boot -run TestCameraResponsesStream`。本地模拟 Responses 服务验证流式调用、原生 JPEG、调用 ID、脱敏，以及模型收到图片后打断时取消请求并阻止迟到文本。
+- 付费检查需要显式设置与部署一致的 `PERSONAOS_LLM_MODEL`、`PERSONAOS_LLM_API_KEY`、`PERSONAOS_LLM_BASE_URL` 和可选 `PERSONAOS_LLM_EXTRA_FIELDS`。使用专用测试凭据执行 `PERSONAOS_LIVE_VISION=1 go test -count=1 -v ./internal/boot -run '^TestLiveCameraColors$'`。五次独立问答仅使用合成色块，记录首段文字、总耗时、正确性和可用的 token 统计。
+- 方舟验收在 `PERSONAOS_LLM_API_KEY` 中使用已开通该模型调用权限的方舟凭据。设备部署通过「第三方服务配置」里的「Responses API 模型服务」组配置同一模型和 Base URL。
+- 2026-12-14 方舟验收运行 49298335882，验收分支提交 `25faeb7`，模型 `doubao-seed-2-1-pro-260915`。五张 256×256 合成色卡全部答对，每轮恰好一次图片读取。首段文字耗时 5.26–8.41 秒，整轮耗时 5.26–8.41 秒，供应商报告每轮 2949–3024 tokens。该运行使用合成色块和角色 Agent，真机取景问答及首音对照待测。
+- 真机仍需按 #120、#210 和 #271 分别记录固件、板型、摄像头、网络、开关切换、连续上传、普通对话误调用、视觉正确率、打断和实际首音。模拟服务及合成色块无法验证这些指标。

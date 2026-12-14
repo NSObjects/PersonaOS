@@ -111,6 +111,7 @@ func (h *SocketHandler) startVisionLease(ctx context.Context, device domain.Inst
 		return func() {}
 	}
 	s.visionSync = camera.sync
+	s.readView = h.deviceViewReader(device.ID, s.sessionID)
 	if h.visionConfig != nil {
 		loadCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 		snapshot, err := h.visionConfig(loadCtx, device.DeviceTypeID)
