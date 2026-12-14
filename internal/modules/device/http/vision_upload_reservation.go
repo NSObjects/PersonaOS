@@ -27,10 +27,10 @@ func (r *connectionRegistry) reserveVisionUpload(device domain.Instance, in visi
 	if _, busy := r.uploads[device.ID]; busy || len(r.uploads) >= maxDeviceConnections {
 		return nil, nil, vision.ErrBusy
 	}
-	// Permit normal network jitter but reject sustained uploads above twice
-	// the published capture rate, including malformed JPEG attempts.
+	// Allow two arrivals to bunch after a slow request. Charge each admission
+	// against the next slot to bound sustained load, including malformed JPEGs.
 	minInterval := time.Duration(policy.EffectiveIntervalMS()) * time.Millisecond / 2
-	if !camera.lastUpload.IsZero() && now.Sub(camera.lastUpload) < minInterval {
+	if now.Before(camera.nextUpload.Add(-minInterval)) {
 		return nil, nil, vision.ErrBusy
 	}
 	upload, err := camera.frames.BeginUpload(in.sessionID, in.revision, in.sequence)
@@ -41,7 +41,10 @@ func (r *connectionRegistry) reserveVisionUpload(device domain.Instance, in visi
 		r.uploads = make(map[int64]struct{})
 	}
 	r.uploads[device.ID] = struct{}{}
-	camera.lastUpload = now
+	if camera.nextUpload.Before(now) {
+		camera.nextUpload = now
+	}
+	camera.nextUpload = camera.nextUpload.Add(minInterval)
 	return upload, sync.OnceFunc(func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
