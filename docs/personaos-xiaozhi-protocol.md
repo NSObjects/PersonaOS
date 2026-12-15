@@ -46,6 +46,22 @@
 
 ## Demo 实机接入
 
+在同一台电脑的两个终端分别启动后端和管理页。以下命令均从仓库根目录执行，将示例 IP 替换为电脑的局域网 IPv4。板端 OTA 地址为 `http://192.168.1.125:9322/api/device/ota`。
+
+```sh
+ECHO_ADMIN_SYSTEM_PORT=192.168.1.125:9322 \
+ECHO_ADMIN_DEVICE_OTA_WEBSOCKET_URL=ws://192.168.1.125:9322/api/device/ws \
+make run
+```
+
+```sh
+ECHO_ADMIN_WEB_API_TARGET=http://192.168.1.125:9322 npm --prefix web run dev
+```
+
+访问 `http://127.0.0.1:8000/api/ready` 检查前端代理和后端。打开「设备类型」中的「能力草稿」，在已声明摄像头的型号上设置「视觉采集」，保存后点击「应用配置」。在「设备实例」查看在线状态和视觉预览。
+
+### OTA 自动配对
+
 1. 在后台应用默认设备型号的角色与音色配置。型号 ID 使用后台记录的数字 ID。
 2. 设置 `device_ota` 的默认型号、WebSocket 地址和密钥。详见[服务端配置](../configs/README.md#设备-ota-自动配对)。
 3. 将 `https://persona.example/api/device/ota?code=<配对码>` 填入固件的 `CONFIG_OTA_URL`，或通过设备已有的自定义 OTA 设置覆盖。本机启用免配对码后，地址可改为 `http://<本机私有 IP>:<端口>/api/device/ota`。固件请求携带的 `Device-Id`（MAC）和 `Client-Id`（NVS 保存的 UUID）会自动用于登记。
@@ -53,12 +69,14 @@
 
 同一个板子重试会拿到相同的凭证。修改默认型号只影响新设备。已停用或已由后台重签的设备无法通过 OTA 取回旧凭证。原先手动签发的设备继续使用其已保存的凭证。保留 NVS 可以让固件重用原来的客户端 UUID。
 
+### 手动签发凭据
+
 1. 后台应用设备类型的角色与音色配置。
 2. 创建设备实例，录入真实 MAC 并保存一次性展示的独立 token。
 3. 将连接地址及凭证通过现有 OTA/安全预配流程提供给固件。不得仅凭 MAC 签发或查询 token。
 4. 固件连接 PersonaOS 后完成认证和语音会话。
 
-当前尚未验收具体 OTA/预配流程及真实硬件连接；PersonaOS 不负责其实现。已初始化的 PersonaOS 环境需执行项目现有 access authorization upgrade 同步设备实例菜单及权限。
+本机 OTA 和 Korvo2 的实测记录见[真机验收记录](device-voice-baseline.md)。已初始化的 PersonaOS 环境需执行项目现有 access authorization upgrade 同步设备实例菜单及权限。
 
 当前下行按 24kHz 解码、60ms 帧发送，发送以单一服务端预计播放结束时间调度，初始实验基线为最多两帧（120ms，包含下一帧）的预计余量。每次成功下发后按 max(旧结束时间, 实际发送完成时间) + 60ms 更新；供给恢复后仅补足该余量，不追赶已经错过的时间点，首次有效语音文本提交 TTS 前发送一次 `tts/start`，利用合成时间让固件主任务切换 Speaking；首个完整 Opus 包可用即发送，不再固定等待 180ms 或等待第二帧。直接提供 PCM 的测试替身在首包前补发 Start。纯控制无语音文本或音频时仍不发 Start，沿用终止 Stop。原生协议没有 Speaking Ready ACK，极快首包场景仍需真机验收；不修改固件。末包后仍等待预计播放结束加 6 帧 tail，取消代际隔离、有界队列和正常收尾不变。120ms 只是实验基线，不是设备实际水位，真机需比较首音、卡顿和打断表现后确定。回合失败（provider 或运行时错误）在已发音频排空后以 `tts/stop` 收尾并保持连接，固件播完已入队音频后回到监听，下一轮唤醒继续同一会话；只有设备授权失败才断连。真实 Seed-TTS 连续合成探针已收到 111 个 20ms 包（2220ms），首次 Flush 探针失败；增加在完整 EOS/BOS 边界接受后续 Ogg 逻辑流的兼容处理后，真实探针两项均通过：连续合成 111 包（2220ms），Flush 合成 122 包（2440ms）。见 [真实探针运行 #47047683374](https://github.com/NSObjects/PersonaOS/actions/runs/47047683374)。本次未验证克隆音色。相关 CI 为 Device Seed playback (paid)，不在普通单元测试中调用付费服务。真机卡顿排查看设备轨迹的 `downlink_starves` 与 `downlink_starve_max_ms`：这些值仅统计下游等待源包的时间，不包含主动发送调度与 socket 写入等待；结合 `downlink_estimated_playout_gap_ms` 和真实录音判断卡顿，不作为设备实际播放证明。真实 ESP32 解码、流切换和尾音仍需独立验收。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作仍在后续范围。
 
