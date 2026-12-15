@@ -1521,6 +1521,7 @@ export type DemoExecutionEvent = {
   error?: string;
   failure?: DemoExecutionFailure;
   finish_reason?: string;
+  vision_tool_enabled?: boolean;
   vision?: {
     outcome: 'ok' | 'stale' | 'unavailable' | 'canceled';
     provider: 'openai' | 'ark' | 'responses_compatible';

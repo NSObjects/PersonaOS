@@ -66,6 +66,13 @@ def report(manifest):
                 continue
             if result == "failed":
                 continue
+            if kind == "ordinary" and not any(
+                event["kind"] == "prompt" and event["phase"] == "end"
+                and event.get("vision_tool_enabled") is True for event in trace["events"]
+            ):
+                print(f"{trial}: missing evidence that the camera tool was enabled")
+                group["missing"] += 1
+                continue
             audible = acoustic_delta(row, "speech_end_ms", "reply_onset_ms")
             if audible is None or first_text_ms is None:
                 group["missing"] += 1
