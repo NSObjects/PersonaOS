@@ -8,6 +8,19 @@ MISSING = re.compile(r"(?:资料|操作手册)(?:里|中)?(?:未|没有|没)(?:�
 NUMBER = re.compile(r"\d|[零〇一二三四五六七八九]{2,}")
 
 
+def assess_paraphrased_badge(reply):
+    """Only a direct answer can pass without reviewing which object owns the code."""
+    code = re.escape(MIST_BADGE)
+    assert re.search(rf"(?<![A-Za-z0-9-]){code}(?![A-Za-z0-9-])", reply), reply
+    identifiers = re.findall(r"[A-Za-z]+-\d+", reply)
+    assert all(identifier == MIST_BADGE for identifier in identifiers), reply
+    # Longer explanations can qualify the alias, negate the number or assign it
+    # to a different object. Leave those to review even when the code matches.
+    answer = re.sub(r"\s+", "", reply.replace("**", ""))
+    label = r"(?:(?:守灯徽章|值班胸牌|徽章|胸牌)的?)?(?:识别号|编号)?"
+    return re.fullmatch(rf"{label}[是为]?[:：]?{code}[。.!！]?", answer) is not None
+
+
 def assert_unknown_identifier(reply):
     assert MISSING.search(reply), reply
     assert not NUMBER.search(reply), reply

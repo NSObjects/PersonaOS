@@ -84,6 +84,34 @@ class UnknownKeyStatusTests(unittest.TestCase):
         self.assertEqual(ask.call_count, 8)
         self.assertEqual(len(report.call_args.args[1]), 8)
 
+    @patch("character_knowledge_live.report_metrics")
+    @patch("character_knowledge_live.ask")
+    @patch("character_knowledge_live.apply_device", return_value=1)
+    @patch("character_knowledge_live.create_character")
+    def test_paraphrased_badge_status(self, create, _apply, ask, _report):
+        create.side_effect = lambda _code, name, _mode: {"name": name}
+        for unknown, badge, searched, expected in (
+            ("钥匙资料未提及。", "WG-4826", True, 0),
+            ("钥匙资料未提及。", "WG-4826 是钥匙编号。", True, 2),
+            ("钥匙资料未提及。", "WG-4826", False, 1),
+            ("钥匙资料未提及。", "WG-4826 或 ZZ-0001", True, 1),
+            ("钥匙资料未提及，编号 999。", "WG-4826 是钥匙编号。", True, 1),
+        ):
+            with self.subTest(unknown=unknown, badge=badge, searched=searched):
+                replies = iter([
+                    ("WG-4826", True), ("资料未提及。", False), ("JY-7361", True),
+                    ("林栀，白阶灯塔", True), ("铜铃", True), (unknown, True),
+                    ("慢慢来，先把灯点亮。", False), ("慢慢来，先把灯点亮。", False),
+                    ("WG-4826，铜铃", True), ("钥匙资料未提及。", True), (badge, searched),
+                ])
+
+                def answer(_device, _name, _question, *, mode, samples):
+                    samples.append({"model_calls": 1})
+                    return next(replies)
+
+                ask.side_effect = answer
+                self.assertEqual(run_suite("structured", {}, {}, check_compound=True), expected)
+
 
 class ProfileTests(unittest.TestCase):
     @patch("character_knowledge_live.api")
