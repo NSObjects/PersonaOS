@@ -74,7 +74,7 @@ func (h *SocketHandler) WithVoiceTextLogging(enabled bool) *SocketHandler {
 }
 
 // WithVisionConfig wires the authoritative published snapshot reader.
-// Vision negotiation requires this reader and a trusted public WSS endpoint.
+// Vision negotiation requires this reader and a trusted device WebSocket endpoint.
 func (h *SocketHandler) WithVisionConfig(load func(context.Context, int64) (catalog.PublishedDeviceConfig, error), websocketURL string) *SocketHandler {
 	h.visionConfig = load
 	h.visionURL = websocketURL

@@ -2,7 +2,6 @@ package devicehttp
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -17,12 +16,12 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/device/vision"
 )
 
-// TestPhysicalVision is a LAN-only acceptance run. The board must trust this
-// fixture's certificate. Never write JPEGs, audio, credentials or MACs to logs.
+// TestPhysicalVision is a LAN-only acceptance run. It uses HTTP and WS.
+// Never write JPEGs, audio, credentials or MACs to logs.
 func TestPhysicalVision(t *testing.T) {
 	addr := os.Getenv("PERSONAOS_TEST_VISION_ADDR")
 	if addr == "" {
-		t.Skip("requires a physical camera, test certificate and private LAN")
+		t.Skip("requires a physical camera and private LAN")
 	}
 	ip, err := netip.ParseAddrPort(addr)
 	if err != nil || !ip.Addr().Is4() || !ip.Addr().IsPrivate() || ip.Port() == 0 {
@@ -37,11 +36,10 @@ func TestPhysicalVision(t *testing.T) {
 	f.apply(1, false)
 	h.WithVisionConfig(func(context.Context, int64) (catalog.PublishedDeviceConfig, error) {
 		return *f.snapshot.Load(), nil
-	}, "wss://"+addr+deviceSocketPath)
+	}, "ws://"+addr+deviceSocketPath)
 	var uploads atomic.Int64
 	server := &http.Server{
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == uploadTestPath {
 				uploads.Add(1)
@@ -56,7 +54,7 @@ func TestPhysicalVision(t *testing.T) {
 	// Shutdown closes the listener, Disconnect retires the hijacked WebSocket.
 	done := make(chan error, 1)
 	go func() {
-		done <- server.ServeTLS(listener, os.Getenv("PERSONAOS_TEST_VISION_CERT"), os.Getenv("PERSONAOS_TEST_VISION_KEY"))
+		done <- server.Serve(listener)
 	}()
 	defer func() {
 		h.Disconnect(7)
@@ -67,7 +65,7 @@ func TestPhysicalVision(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	t.Logf("waiting for board at https://%s/api/device/ota", addr)
+	t.Logf("waiting for board at http://%s/api/device/ota", addr)
 	waitVisionStatus(t, h, 1, vision.SyncStopped, 5*time.Minute)
 	checkVisionCycles(t, f, &uploads)
 	h.Disconnect(7)

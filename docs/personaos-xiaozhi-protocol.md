@@ -91,13 +91,13 @@ request_id 与 conversation_id 为 1–128 字节 ASCII 字母/数字/下划线/
 
 V2 realtime 静默达到原有空闲阈值（且无活跃回复）、ASR 普通故障或回复容量不足时，服务端先取消当前语音上下文、隔离旧输出并停止接收音频，再发送 `conversation/end_requested`。固件校验当前 conversation_id，停止录音/播放、清除待发送与待播放数据，然后发送带新 request_id 的 `conversation/end` 并等待 `ended` ACK；在此之前不得发起新的 start。该通知不代表 WebSocket 关闭，heartbeat 和视觉继续运行。已结束/旧 ID 通知不影响新会话；旧 request ACK 只用于对应请求。若 end 未完成，服务端保持语音禁用，不恢复录音；固件应在 ACK 超时时重连。设备鉴权失败或不可恢复的传输故障仍关闭连接。旧客户端保留原 realtime 断连行为。
 
-OTA 的 websocket 对象中 `session_v2` 为整数 0/1（NVS 键最长 15 字节，不能使用 17 字节的 `device_session_v2`；Hello 能力名不变）（显式 0 可清除旧提示）；服务端仅在语音识别和回复 runtime 均已接入时返回 1。新固件启动时仅将该字段作为探测提示，必须等 hello 回显 `features.device_session_v2=true` 后才进入长连接模式；未回显则回退原按需音频连接。旧固件不声明此能力，仍走原生命周期。`vision_jpeg` 仅在双方支持 V2、设备声明此能力、服务端已接入发布配置读取且存在可派生 HTTPS 上传地址的可信 WSS 配置时回显。协商成功不等于授权采集：关闭状态也协商，设备等候 `vision/config` 后才启动；发布开启后无需重连。明文 WS 保留语音 V2，不协商视觉。
+OTA 的 websocket 对象中 `session_v2` 为整数 0/1（NVS 键最长 15 字节，不能使用 17 字节的 `device_session_v2`；Hello 能力名不变）（显式 0 可清除旧提示）；服务端仅在语音识别和回复 runtime 均已接入时返回 1。新固件启动时仅将该字段作为探测提示，必须等 hello 回显 `features.device_session_v2=true` 后才进入长连接模式；未回显则回退原按需音频连接。旧固件不声明此能力，仍走原生命周期。`vision_jpeg` 仅在双方支持 V2、设备声明此能力、服务端已接入发布配置读取且存在可派生上传地址的 WebSocket 配置时回显。协商成功不等于授权采集：关闭状态也协商，设备等候 `vision/config` 后才启动；发布开启后无需重连。局域网使用 `ws://192.168.1.125:9322/api/device/ws` 时，板端与服务端都派生 `http://192.168.1.125:9322/api/device/vision/frame`。请将示例 IP 替换为运行 PersonaOS 的电脑的局域网 IPv4 地址。
 
 ## JPEG 上传与授权
 
 设备应通过已协商连接收到的 `vision/config` 确认当前授权。服务端每次等候 ACK 3 秒，总共最多发 3 次。设备只接受新版本或相同配置的重发，按相同 session_id 和 revision 回应 `running`、`stopped` 或 `error`。重连后等待新配置。断开、升级或禁用时立即停止取帧和上传，丢弃在途帧，不恢复旧配置。运行中发生致命错误时，同一版本可以从 running 转为 error，迟到的 running 不会清除错误。仅收到配置不能证明画面已送达。
 
-启用后按 `interval_ms` 发送原始 JPEG，默认 1000 毫秒，范围 500–5000 毫秒。使用与可信 WSS 同源的 HTTPS `upload_url`，禁止跟随重定向。标准地址为 `POST /api/device/vision/frame`，保留部署路径前缀。WebSocket、上传、管理员预览和 Agent 必须落在同一服务进程。
+启用后按 `interval_ms` 发送原始 JPEG，默认 1000 毫秒，范围 500–5000 毫秒。`upload_url` 必须与配置的 WebSocket 地址具有相同的主机、端口和路径前缀。WS 在私网或回环 IPv4 字面地址上使用 HTTP，WSS 使用 HTTPS。禁止跟随重定向。标准地址为 `POST /api/device/vision/frame`，保留部署路径前缀。WebSocket、上传、管理员预览和 Agent 必须落在同一服务进程。
 
 | 请求头 | 值 |
 | --- | --- |
@@ -107,7 +107,7 @@ OTA 的 websocket 对象中 `session_v2` 为整数 0/1（NVS 键最长 15 字节
 | X-Frame-Sequence | 连接内严格递增的正 uint64，切换配置不重置 |
 | Content-Type、Content-Length | `image/jpeg` 和准确字节数，不使用分块传输、压缩或 multipart |
 
-每设备限一帧在途，最长边 640、最短边 480 像素以内，最多 512 KiB。服务端允许网络抖动造成的两帧短时聚集，持续上传速率上限为发布采集频率的两倍。可复用 HTTPS 连接。204 表示已接收。400 表示格式错误，413 表示字节超限。401、403、409 分别表示认证、授权或会话/版本/序号失效，停止并等待有效授权。429 或 5xx 时退避并丢弃旧帧。禁止积压或补发图片。管理员通过设备实例读取权限访问 `GET /api/device-instances/:id/vision/status` 和 `GET /api/device-instances/:id/vision/frame`。无可用帧时后者返回 404，两者均禁止缓存。
+每设备限一帧在途，最长边 640、最短边 480 像素以内，最多 512 KiB。服务端允许网络抖动造成的两帧短时聚集，持续上传速率上限为发布采集频率的两倍。可复用上传连接。204 表示已接收。400 表示格式错误，413 表示字节超限。401、403、409 分别表示认证、授权或会话/版本/序号失效，停止并等待有效授权。429 或 5xx 时退避并丢弃旧帧。禁止积压或补发图片。管理员通过设备实例读取权限访问 `GET /api/device-instances/:id/vision/status` 和 `GET /api/device-instances/:id/vision/frame`。无可用帧时后者返回 404，两者均禁止缓存。
 
 ## 设备视觉问答
 
@@ -117,7 +117,7 @@ OTA 的 websocket 对象中 `session_v2` 为整数 0/1（NVS 键最长 15 字节
 python scripts/build.py espressif/esp32-s3-korvo-2-v3.0 --name esp32s3-korvo2-v3-vision --language zh-CN
 ```
 
-视觉版要求设备 Bearer 凭据、可信 WSS 地址和已初始化的摄像头。OV3660 使用硬件 JPEG。实测 PID 0x364c 属于 OV3640，硬件 JPEG 取帧超时，该型号改用 VGA RGB565 并在板端编码 JPEG。屏幕 CAM 标识表示后台采集任务已开启，限流退避期间仍会显示。禁用会撤销采集授权，正在执行的驱动或网络调用可能需要等待超时才能释放资源。传感器可能仍向驱动内部缓冲区送帧，关闭采集不代表物理断电。
+视觉版要求设备 Bearer 凭据、可信 WebSocket 地址和已初始化的摄像头。OV3660 使用硬件 JPEG。实测 PID 0x364c 属于 OV3640，硬件 JPEG 取帧超时，该型号改用 VGA RGB565 并在板端编码 JPEG。屏幕 CAM 标识表示后台采集任务已开启，限流退避期间仍会显示。禁用会撤销采集授权，正在执行的驱动或网络调用可能需要等待超时才能释放资源。传感器可能仍向驱动内部缓冲区送帧，关闭采集不代表物理断电。
 
 在设备类型中确认摄像头能力，开启视觉、设置间隔并应用配置。设备需同时协商 V2 与 JPEG，并按收到的配置上传。管理员的设备详情可查看配置同步状态、最近帧和本次连接当前版本的计数。拒绝计数仅统计请求头解析及设备认证通过、可归属当前会话和版本的上传失败。最近错误为 HTTP 状态码。过期时保留最近一次接收的序号、时间、尺寸及字节数，清除图像数据。切换版本后重置展示统计，帧序号仍须在同一连接内递增。
 
