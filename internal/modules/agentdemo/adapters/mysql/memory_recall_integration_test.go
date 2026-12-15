@@ -25,6 +25,7 @@ func assertEntrySearchMySQL(t *testing.T, store *memorymysql.Store, scope, other
 	}{
 		{scope: other, keyword: recallPaintingKeyword},
 		{scope: scope, keyword: "陶艺"},
+		{scope: scope, keyword: "的"},
 		{scope: scope, keyword: "%"},
 		{scope: scope, keyword: "' OR 1=1 --"},
 	} {

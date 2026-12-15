@@ -23,13 +23,19 @@ func (s *Store) SearchEntries(ctx context.Context, scope memory.Scope, keywords 
 	conditions := make([]string, 0, len(keywords))
 	args := make([]any, 0, len(keywords))
 	for _, keyword := range keywords {
+		normalized := strings.ReplaceAll(keyword, "的", "")
+		if normalized == "" {
+			conditions = append(conditions, "LOCATE(?, content) > 0")
+			args = append(args, keyword)
+			continue
+		}
 		// Chinese memory questions often attach the structural particle 的
 		// differently from the published summary, such as 半年目标 and
 		// 半年的目标. Compare the original text first, then a bounded
 		// particle-normalized form while keeping all values parameterized.
 		conditions = append(conditions,
-			"(LOCATE(?, content) > 0 OR LOCATE(REPLACE(?, '的', ''), REPLACE(content, '的', '')) > 0)")
-		args = append(args, keyword, keyword)
+			"(LOCATE(?, content) > 0 OR LOCATE(?, REPLACE(content, '的', '')) > 0)")
+		args = append(args, keyword, normalized)
 	}
 	var rows []memoryEntryModel
 	if err := s.db.WithContext(ctx).Where(scopePredicate, scope.OwnerID, scope.CharacterID).
