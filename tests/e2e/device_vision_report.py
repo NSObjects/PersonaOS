@@ -70,12 +70,12 @@ def report(manifest):
             if audible is None or first_text_ms is None:
                 group["missing"] += 1
                 continue
-            for series, value in zip(timings[kind], (first_text_ms, audible, trace["duration_ms"]), strict=True):
+            for series, value in zip(timings[kind], (first_text_ms, audible, trace["duration_ms"])):
                 series.append(value)
             group["correct"] += result == "correct" and (kind == "ordinary" or images > 0)
     for kind, group in counts.items():
         print(f"{kind}: {group}")
-        for name, samples in zip(("reply_first_text", "audible_reply", "turn_duration"), timings[kind], strict=True):
+        for name, samples in zip(("reply_first_text", "audible_reply", "turn_duration"), timings[kind]):
             if samples:
                 print(f"  {name} ms, n={len(samples)} p50={percentile(samples, .5):.1f} "
                       f"p95={percentile(samples, .95):.1f}")
