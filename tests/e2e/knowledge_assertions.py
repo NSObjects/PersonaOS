@@ -26,6 +26,34 @@ def assert_unknown_identifier(reply):
     assert not NUMBER.search(reply), reply
 
 
+def assess_workstation_sleeves(reply):
+    """Check both codes and reserve ambiguous attribution for review."""
+    expected = {"甲型": "RA-172", "乙型": "RB-391"}
+    answer = re.sub(r"(?m)^\s*(?:[12][.)、]|[-*]\s+)\s*", "", reply).replace("**", "")
+    codes = re.findall(r"(?<![A-Za-z0-9-])[A-Za-z]+-\d+(?![A-Za-z0-9-])", answer)
+    assert set(codes) == set(expected.values()), reply
+    assert not NUMBER.search(answer.replace("RA-172", "").replace("RB-391", "")), reply
+
+    # Only clear model-to-sleeve pairs can pass automatically. Explanations,
+    # negations and implicit ordering require a reader to judge the meaning.
+    pairs = {}
+    needs_review = False
+    for clause in re.split(r"[，,；;。\n]+", answer.strip().rstrip("。.!！")):
+        match = re.fullmatch(
+            r"(甲型|乙型)(?:工作站)?的?(?:封套|收据保护袋)?(?:编号|代号)?(?:是|为)?[:：]?(RA-172|RB-391)",
+            re.sub(r"\s+", "", clause),
+        )
+        if not match:
+            needs_review = True
+            continue
+        model, code = match.groups()
+        assert expected[model] == code, reply
+        if model in pairs:
+            needs_review = True
+        pairs[model] = code
+    return not needs_review and pairs == expected
+
+
 def assert_mixed_workstation_identifiers(reply):
     """Require separate evidence for the known sleeve and unknown key."""
     sleeve_code = "RA-172"

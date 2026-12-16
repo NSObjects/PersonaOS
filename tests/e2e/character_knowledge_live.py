@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 from knowledge_assertions import (
-    MIST_BADGE, REEF_BADGE, assess_paraphrased_badge, assess_unknown_key,
+    MIST_BADGE, REEF_BADGE, assess_paraphrased_badge, assess_unknown_key, assess_workstation_sleeves,
     assert_mixed_workstation_identifiers, assert_unknown_identifier,
 )
 from voice_live import api, request
@@ -278,15 +278,20 @@ def run_workstation_suite(mode, manual):
     })
     device_id = apply_device(f"workstation_{mode}", character, manual)
     samples = []
-    failed = False
+    status = 0
     for question in (
         "两台设备的收据保护袋上分别写的是什么代号？甲型，乙型。",
         "What are the receipt sleeve identifiers for workstation models 甲型 and 乙型?",
     ):
         reply, searched = ask(device_id, name, question, mode=mode, samples=samples)
-        if not searched or "RA-172" not in reply or "RB-391" not in reply or "RC-264" in reply:
-            print(f"{mode}: workstation cross-source answer failed: {reply}", flush=True)
-            failed = True
+        try:
+            assert searched, reply
+            if not assess_workstation_sleeves(reply):
+                print(f"{mode}: review workstation sleeve attribution: {reply}", flush=True)
+                status = merge_status(status, 2)
+        except AssertionError as exc:
+            print(f"{mode}: workstation cross-source answer failed: {exc}", flush=True)
+            status = 1
 
     reply, searched = ask(device_id, name, "丙型工作站的钥匙编号是多少？", mode=mode, samples=samples)
     try:
@@ -294,7 +299,7 @@ def run_workstation_suite(mode, manual):
         assert_unknown_identifier(reply)
     except AssertionError as exc:
         print(f"{mode}: workstation unknown identifier failed: {exc}", flush=True)
-        failed = True
+        status = 1
 
     reply, searched = ask(
         device_id, name, "甲型工作站的封套编号是多少？丙型工作站的钥匙编号是多少？",
@@ -305,8 +310,8 @@ def run_workstation_suite(mode, manual):
         assert_mixed_workstation_identifiers(reply)
     except AssertionError as exc:
         print(f"{mode}: workstation mixed evidence answer failed: {exc}", flush=True)
-        failed = True
-    return int(failed)
+        status = 1
+    return status
 
 
 def main():
@@ -347,7 +352,7 @@ def main():
         print("FAIL: knowledge grounding or recall", flush=True)
         raise SystemExit(1)
     if 2 in outcomes:
-        print("REVIEW REQUIRED: check grounding, concision or badge attribution", flush=True)
+        print("REVIEW REQUIRED: check grounding, concision or identifier attribution", flush=True)
         raise SystemExit(2)
     print("PASS: source traceability, character persona, episode facts, unknown facts and corpus isolation", flush=True)
 

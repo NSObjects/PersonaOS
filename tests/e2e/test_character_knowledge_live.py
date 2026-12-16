@@ -113,6 +113,41 @@ class UnknownKeyStatusTests(unittest.TestCase):
                 self.assertEqual(run_suite("structured", {}, {}, check_compound=True), expected)
 
 
+class WorkstationTests(unittest.TestCase):
+    @patch("character_knowledge_live.ask")
+    @patch("character_knowledge_live.apply_device", return_value=1)
+    @patch("character_knowledge_live.create_character")
+    def test_sleeve_attribution(self, _create, _apply, ask):
+        from character_knowledge_live import run_workstation_suite
+
+        direct = "甲型：RA-172；乙型：RB-391。"
+        ambiguous = "甲型和乙型分别为 RA-172 和 RB-391。"
+        swapped = "甲型：RB-391；乙型：RA-172。"
+        for first, second, searched, expected in (
+            (direct, "甲型封套编号为 RA-172，乙型为 RB-391。", True, 0),
+            ("- 乙型工作站封套编号：**RB-391**\n- 甲型工作站封套编号：**RA-172**", direct, True, 0),
+            (direct, direct, False, 1),
+            (direct, "甲型：RA-172", True, 1),
+            (direct, "甲型：RA-172，乙型：RB-391，丙型：RC-264。", True, 1),
+            (direct, "甲型：RA-172，乙型：RB-391，备用编号 999。", True, 1),
+            (direct, "1. 甲型：RA-172\n2. 乙型：RB-391", True, 0),
+            (direct, "甲型：RA-172，乙型：RB-391。手册按用途称为封套。", True, 2),
+            (swapped, ambiguous, True, 1),
+            (ambiguous, swapped, True, 1),
+            (direct, direct + "备用 ZZ-999。", True, 1),
+            ("甲型为 XRA-172，乙型为 RB-3910。", direct, True, 1),
+            (direct, "甲型不是 RA-172，乙型也不是 RB-391。", True, 2),
+            ("甲型的钥匙为 RA-172，乙型的钥匙为 RB-391。", direct, True, 2),
+            (ambiguous, direct, True, 2),
+        ):
+            with self.subTest(first=first, second=second, searched=searched):
+                ask.side_effect = [
+                    (first, searched), (second, True), ("丙型钥匙编号资料未提及。", True),
+                    ("甲型封套编号为 RA-172。丙型钥匙编号资料未提及。", True),
+                ]
+                self.assertEqual(run_workstation_suite("structured", {}), expected)
+
+
 class ProfileTests(unittest.TestCase):
     @patch("character_knowledge_live.api")
     def test_character_modes(self, api):
