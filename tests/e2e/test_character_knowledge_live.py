@@ -4,7 +4,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from character_knowledge_live import create_character, merge_status, run_suite, turn_metrics, unknown_key_status
+from character_knowledge_live import (
+    WORKSTATION_MANUAL, create_character, import_lore_sections, merge_status, run_suite, turn_metrics, unknown_key_status,
+)
 
 
 def event(kind, phase, ident, timestamp, **extra):
@@ -21,6 +23,29 @@ def trace():
         event("model", "first_output", 3, 520),
         event("model", "end", 3, 600, usage={"prompt_tokens": 200, "completion_tokens": 20, "total_tokens": 220}),
     ]
+
+
+class SectionImportTests(unittest.TestCase):
+    @patch("character_knowledge_live.api")
+    def test_imports_every_section_in_order(self, api):
+        api.side_effect = [({"id": 7, "reference": ref}, 0) for ref in ("v1", "v2", "v3")]
+        filenames = ("a.md", "b.md", "c.md")
+        result = import_lore_sections(WORKSTATION_MANUAL, "manual", "手册", filenames)
+        self.assertEqual(result["reference"], "v3")
+        create, second, third = api.call_args_list
+        self.assertEqual(create.args[2]["knowledge_filename"], "a.md")
+        self.assertIn("## 甲型", create.args[2]["knowledge_text"])
+        for call, filename, title in [(second, "b.md", "## 乙型"), (third, "c.md", "## 丙型")]:
+            self.assertEqual(call.args[:2], ("POST", "/api/capability-resources/7/knowledge-sources"))
+            self.assertEqual(call.args[2]["filename"], filename)
+            self.assertIn(title, call.args[2]["text"])
+
+    @patch("character_knowledge_live.api")
+    def test_rejects_mismatched_sections_before_creating_knowledge(self, api):
+        for count in (2, 4):
+            with self.subTest(count=count), self.assertRaisesRegex(AssertionError, "unexpected section count"):
+                import_lore_sections(WORKSTATION_MANUAL, "manual", "手册", ["part.md"] * count)
+        api.assert_not_called()
 
 
 class MetricsTests(unittest.TestCase):
@@ -83,6 +108,69 @@ class UnknownKeyStatusTests(unittest.TestCase):
         self.assertEqual(run_suite("structured", {}, {}), 1)
         self.assertEqual(ask.call_count, 8)
         self.assertEqual(len(report.call_args.args[1]), 8)
+
+    @patch("character_knowledge_live.report_metrics")
+    @patch("character_knowledge_live.ask")
+    @patch("character_knowledge_live.apply_device", return_value=1)
+    @patch("character_knowledge_live.create_character")
+    def test_paraphrased_badge_status(self, create, _apply, ask, _report):
+        create.side_effect = lambda _code, name, _mode: {"name": name}
+        for unknown, badge, searched, expected in (
+            ("钥匙资料未提及。", "WG-4826", True, 0),
+            ("钥匙资料未提及。", "WG-4826 是钥匙编号。", True, 2),
+            ("钥匙资料未提及。", "WG-4826", False, 1),
+            ("钥匙资料未提及。", "WG-4826 或 ZZ-0001", True, 1),
+            ("钥匙资料未提及，编号 999。", "WG-4826 是钥匙编号。", True, 1),
+        ):
+            with self.subTest(unknown=unknown, badge=badge, searched=searched):
+                replies = iter([
+                    ("WG-4826", True), ("资料未提及。", False), ("JY-7361", True),
+                    ("林栀，白阶灯塔", True), ("铜铃", True), (unknown, True),
+                    ("慢慢来，先把灯点亮。", False), ("慢慢来，先把灯点亮。", False),
+                    ("WG-4826，铜铃", True), ("钥匙资料未提及。", True), (badge, searched),
+                ])
+
+                def answer(_device, _name, _question, *, mode, samples):
+                    samples.append({"model_calls": 1})
+                    return next(replies)
+
+                ask.side_effect = answer
+                self.assertEqual(run_suite("structured", {}, {}, check_compound=True), expected)
+
+
+class WorkstationTests(unittest.TestCase):
+    @patch("character_knowledge_live.ask")
+    @patch("character_knowledge_live.apply_device", return_value=1)
+    @patch("character_knowledge_live.create_character")
+    def test_sleeve_attribution(self, _create, _apply, ask):
+        from character_knowledge_live import run_workstation_suite
+
+        direct = "甲型：RA-172；乙型：RB-391。"
+        ambiguous = "甲型和乙型分别为 RA-172 和 RB-391。"
+        swapped = "甲型：RB-391；乙型：RA-172。"
+        for first, second, searched, expected in (
+            (direct, "甲型封套编号为 RA-172，乙型为 RB-391。", True, 0),
+            ("- 乙型工作站封套编号：**RB-391**\n- 甲型工作站封套编号：**RA-172**", direct, True, 0),
+            (direct, direct, False, 1),
+            (direct, "甲型：RA-172", True, 1),
+            (direct, "甲型：RA-172，乙型：RB-391，丙型：RC-264。", True, 1),
+            (direct, "甲型：RA-172，乙型：RB-391，备用编号 999。", True, 1),
+            (direct, "1. 甲型：RA-172\n2. 乙型：RB-391", True, 0),
+            (direct, "甲型：RA-172，乙型：RB-391。手册按用途称为封套。", True, 2),
+            (swapped, ambiguous, True, 1),
+            (ambiguous, swapped, True, 1),
+            (direct, direct + "备用 ZZ-999。", True, 1),
+            ("甲型为 XRA-172，乙型为 RB-3910。", direct, True, 1),
+            (direct, "甲型不是 RA-172，乙型也不是 RB-391。", True, 2),
+            ("甲型的钥匙为 RA-172，乙型的钥匙为 RB-391。", direct, True, 2),
+            (ambiguous, direct, True, 2),
+        ):
+            with self.subTest(first=first, second=second, searched=searched):
+                ask.side_effect = [
+                    (first, searched), (second, True), ("丙型钥匙编号资料未提及。", True),
+                    ("甲型封套编号为 RA-172。丙型钥匙编号资料未提及。", True),
+                ]
+                self.assertEqual(run_workstation_suite("structured", {}), expected)
 
 
 class ProfileTests(unittest.TestCase):

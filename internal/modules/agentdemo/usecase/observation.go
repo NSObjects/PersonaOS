@@ -31,6 +31,8 @@ type ExecutionEvent struct {
 	FinishReason    string                 `json:"finish_reason,omitempty"`
 	Vision          *ViewMetrics           `json:"vision,omitempty"`
 	ControlDecision *DeviceControlDecision `json:"control_decision,omitempty"`
+	// VisionToolEnabled records the resolved camera capability on prompt completion.
+	VisionToolEnabled bool `json:"vision_tool_enabled,omitempty"`
 }
 
 const (

@@ -54,7 +54,7 @@ func TestVisionNegotiationRequiresTrustedURL(t *testing.T) {
 	}
 	f.h.visionURL = "ws://persona.example/api/device/ws"
 	if f.h.visionReady() {
-		t.Fatal("plain WS enabled camera negotiation")
+		t.Fatal("public WS enabled camera negotiation")
 	}
 }
 
@@ -73,6 +73,11 @@ func openVisionWireFixture(t *testing.T) *visionWireFixture {
 
 func openVisionWireFixtureWithReply(t *testing.T, reply deviceReply) *visionWireFixture {
 	t.Helper()
+	return dialVisionFixture(t, reply, "wss")
+}
+
+func dialVisionFixture(t *testing.T, reply deviceReply, scheme string) *visionWireFixture {
+	t.Helper()
 	token, hash, err := domain.NewCredential()
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +85,7 @@ func openVisionWireFixtureWithReply(t *testing.T, reply deviceReply) *visionWire
 	device := domain.Instance{ID: 1, MAC: uploadTestMAC, DeviceTypeID: 2, Enabled: true, TokenHash: hash}
 	e := echo.New()
 	f := &visionWireFixture{headers: make(http.Header), server: httptest.NewUnstartedServer(e)}
-	socketURL := "wss://" + f.server.Listener.Addr().String() + deviceSocketPath
+	socketURL := scheme + "://" + f.server.Listener.Addr().String() + deviceSocketPath
 	initial := visionPublishedFixture(2, 1, false)
 	f.snapshot.Store(&initial)
 	f.h = NewSocket(func(_ context.Context, mac, secret string) (domain.Instance, error) {
@@ -94,13 +99,18 @@ func openVisionWireFixtureWithReply(t *testing.T, reply deviceReply) *visionWire
 			return *f.snapshot.Load(), nil
 		}, socketURL)
 	RegisterSocket(e.Group("/api"), f.h)
-	f.server.StartTLS()
+	dialer := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
+	if scheme == "ws" {
+		f.server.Start()
+	} else {
+		f.server.StartTLS()
+		dialer.TLSClientConfig = f.tlsConfig()
+	}
 	t.Cleanup(f.server.Close)
 	f.headers.Set(xiaozhi.DeviceIDHeader, device.MAC)
 	f.headers.Set(xiaozhi.ClientIDHeader, "vision-wire-fixture")
 	f.headers.Set("Protocol-Version", "1")
 	f.headers.Set("Authorization", "Bearer "+token)
-	dialer := websocket.Dialer{TLSClientConfig: f.tlsConfig(), HandshakeTimeout: 3 * time.Second}
 	conn, resp, err := dialer.DialContext(t.Context(), socketURL, f.headers)
 	if err != nil {
 		if resp != nil {
@@ -151,7 +161,7 @@ func (f *visionWireFixture) expectConfig(t *testing.T, id string, revision uint6
 }
 
 func TestVisionWireEnableDisableWithoutConversation(t *testing.T) {
-	f := openVisionWireFixture(t)
+	f := dialVisionFixture(t, testReply, "ws")
 	hello := readSessionTestHello(t, f.conn, &xiaozhi.HelloFeatures{DeviceSessionV2: true, VisionJPEG: true})
 	if hello.Features == nil || !hello.Features.VisionJPEG {
 		t.Fatal("vision support was not negotiated")
@@ -160,7 +170,7 @@ func TestVisionWireEnableDisableWithoutConversation(t *testing.T) {
 	f.expectConfig(t, id, 1, false)
 	f.apply(2, true)
 	f.expectConfig(t, id, 2, true)
-	// Send an actual raw JPEG over HTTPS while the voice session stays idle.
+	// Send an actual raw JPEG over HTTP while the voice session stays idle.
 	f.uploadJPEG(t, id, "1", registryJPEG(t))
 	status, jpeg, err := f.h.ReadVision(t.Context(), 1, true)
 	if err != nil || !status.Frame.Fresh || len(jpeg) == 0 {

@@ -55,6 +55,8 @@ PersonaOS 提供 AI 角色交互的后台配置与网页 Demo。管理员可为�
 docker compose up mysql
 ```
 
+真机接入时，将 `ECHO_ADMIN_SYSTEM_PORT` 和 `ECHO_ADMIN_DEVICE_OTA_WEBSOCKET_URL` 指向本机同一个局域网 IPv4 和端口。语音与视觉共用 WS，OTA 和 JPEG 上传使用 HTTP。详见[设备配置](configs/README.md)。
+
 再启动 API：
 
 ```bash

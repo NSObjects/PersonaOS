@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +23,8 @@ import (
 const visionWireTool = "get_current_view"
 
 type visionWireModel struct {
-	encoded string
+	encoded  string
+	ordinary bool
 }
 
 func (m visionWireModel) Generate(context.Context, []*schema.AgenticMessage, ...model.Option) (*schema.AgenticMessage, error) {
@@ -31,11 +33,12 @@ func (m visionWireModel) Generate(context.Context, []*schema.AgenticMessage, ...
 
 func (m visionWireModel) Stream(_ context.Context, messages []*schema.AgenticMessage, options ...model.Option) (*schema.StreamReader[*schema.AgenticMessage], error) {
 	msg := &schema.AgenticMessage{Role: schema.AgenticRoleTypeAssistant}
-	if m.encoded == "" {
-		if slices.ContainsFunc(model.GetCommonOptions(nil, options...).Tools, func(info *schema.ToolInfo) bool {
+	if m.encoded == "" || m.ordinary {
+		offered := slices.ContainsFunc(model.GetCommonOptions(nil, options...).Tools, func(info *schema.ToolInfo) bool {
 			return info.Name == visionWireTool
-		}) {
-			return nil, errors.New("disabled camera tool was offered")
+		})
+		if offered != (m.encoded != "") {
+			return nil, errors.New("camera tool availability disagrees with the published configuration")
 		}
 		msg.ContentBlocks = append(msg.ContentBlocks, schema.NewContentBlock(&schema.AssistantGenText{Text: "你好。"}))
 	} else if last := messages[len(messages)-1]; slices.ContainsFunc(last.ContentBlocks, func(block *schema.ContentBlock) bool { return block.FunctionToolResult != nil }) {
@@ -78,9 +81,11 @@ func TestVisionWireDeliversJPEGToVoiceAgent(t *testing.T) {
 	jpeg := registryJPEG(t)
 	encoded := base64.StdEncoding.EncodeToString(jpeg)
 	var f *visionWireFixture
+	var replies atomic.Int32
 	config := visionWireConfig{current: func() catalog.PublishedDeviceConfig { return *f.snapshot.Load() }}
 	reply := func(ctx context.Context, in agent.ChatInput, emit func(audio.Chunk) error) (agent.ChatOutput, error) {
-		modelFixture := visionWireModel{}
+		// The second question exercises an enabled camera without invoking it.
+		modelFixture := visionWireModel{ordinary: replies.Add(1) == 2}
 		if config.current().Capabilities.Vision.Enabled {
 			modelFixture.encoded = encoded
 		}
@@ -108,6 +113,7 @@ func TestVisionWireDeliversJPEGToVoiceAgent(t *testing.T) {
 	start := xiaozhi.SessionControl{Type: xiaozhi.SessionConversation, State: xiaozhi.SessionStart, SessionID: id, RequestID: "start-camera"}
 	assertNegotiatedControl(t, f.conn, start, xiaozhi.SessionStarted)
 	assertNegotiatedVoiceReply(t, f.conn, id)
+	assertNegotiatedVoiceReply(t, f.conn, id)
 
 	f.apply(3, false)
 	f.expectConfig(t, id, 3, false)
@@ -118,15 +124,21 @@ func TestVisionWireDeliversJPEGToVoiceAgent(t *testing.T) {
 func assertVisionWireTraces(t *testing.T, f *visionWireFixture, encoded string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		return len(f.h.traces.list(1)) == 2
-	}, time.Second, 10*time.Millisecond, "want two finished voice traces")
+		return len(f.h.traces.list(1)) == 3
+	}, time.Second, 10*time.Millisecond, "want three finished voice traces")
 	traces := f.h.traces.list(1)
-	if traces[0].Turn <= traces[1].Turn {
-		t.Fatalf("got turns %d, %d, want descending order", traces[0].Turn, traces[1].Turn)
-	}
 	for i, trace := range traces {
+		if want := uint64(len(traces) - i); trace.Turn != want {
+			t.Fatalf("trace %d got turn %d, want %d", i, trace.Turn, want)
+		}
 		if trace.Failure != nil || trace.DownlinkPackets != 2 || trace.DroppedEvents != 0 {
 			t.Fatalf("trace %d failed: %+v", i, trace)
+		}
+		offered := slices.ContainsFunc(trace.Events, func(event agent.ExecutionEvent) bool {
+			return event.Kind == "prompt" && event.Phase == "end" && event.VisionToolEnabled
+		})
+		if want := trace.Turn <= 2; offered != want {
+			t.Fatalf("turn %d camera tool offered = %t, want %t", trace.Turn, offered, want)
 		}
 		reads := 0
 		for _, event := range trace.Events {
@@ -141,7 +153,10 @@ func assertVisionWireTraces(t *testing.T, f *visionWireFixture, encoded string) 
 			}
 			reads++
 		}
-		want := i
+		want := 0
+		if trace.Turn == 1 {
+			want = 1
+		}
 		if reads != want {
 			t.Fatalf("trace %d got %d valid camera reads, want %d", i, reads, want)
 		}

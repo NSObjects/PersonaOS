@@ -14,6 +14,7 @@ def event(kind, name, phase, event_id, time, **fields):
 
 def device_trace(turn, *, outcome=None, dropped=0):
     events = [event("audio", "Spoken reply text", "start", 1, 200),
+              event("prompt", "Prompt Compiler", "end", 5, 210, vision_tool_enabled=True),
               event("model", "AgenticModel", "first_output", 2, 250),
               event("audio", "Spoken reply text", "first_output", 1, 350)]
     if outcome:
@@ -34,6 +35,8 @@ class DeviceVisionReportTest(unittest.TestCase):
         cases = (
             ("eight correct", 10, 8, False, False, False, True),
             ("seven correct", 10, 7, False, False, False, False),
+            ("vision off", 10, 8, False, False, False, False),
+            ("old export", 10, 8, False, False, False, False),
             ("nine ordinary", 9, 8, False, False, False, False),
             ("unnecessary call", 10, 8, True, False, False, False),
             ("missing trace", 10, 8, False, True, False, False),
@@ -51,7 +54,14 @@ class DeviceVisionReportTest(unittest.TestCase):
                     if (extra_call and turn == 10) or (no_image and turn == 0):
                         outcome = "unavailable"
                     trace_path = root / f"trace-{turn}.json"
-                    trace_path.write_text(json.dumps(device_trace(turn + 1, outcome=outcome)))
+                    data = device_trace(turn + 1, outcome=outcome)
+                    if turn == 10 and label in {"vision off", "old export"}:
+                        prompt = data["events"][1]
+                        if label == "vision off":
+                            prompt["vision_tool_enabled"] = False
+                        else:
+                            del prompt["vision_tool_enabled"]
+                    trace_path.write_text(json.dumps(data))
                     trace = "" if missing and turn == 10 else trace_path.name
                     rows.append(f"{turn},{kind},{result},{trace},1000,1520")
                 manifest = root / "trials.csv"
