@@ -104,9 +104,11 @@ Agent 按需调用 `search_knowledge`，以当前快照中的已授权版本过�
 
 验证角色间的隔离时，给另一角色单独绑定知识库，设置一个不同的徽章识别号。分别用两个角色的型号询问同一问题，核对各自的回答和检索轨迹。付费 CI 使用真实 Eino、Redis 和 Ark Embedding 执行这组检查。 [Demo live voice 工作流](../.github/workflows/demo-live-voice.yml)
 
-## 待接入
+## 设备视觉与动作
 
-真实设备动作和视觉感知尚未接入。
+设备类型发布配置启用视觉后，已协商摄像头能力的 ESP32 会通过设备长连接上传有界 JPEG。设备语音轮次可按需调用 `get_current_view` 读取本设备最近一帧，图片通过 Responses 原生多模态 ToolResult 发送，普通问答不会附带图片。真实 Ark 视觉链路可在 [Demo live voice 工作流](../.github/workflows/demo-live-voice.yml) 中选择 `target=ark-vision`，使用 `PERSONAOS_EMBEDDING_API_KEY` 运行五张合成色卡验证。
+
+动作和表情仍按设备 Skill 与能力快照授权执行。服务端和模拟设备验收已覆盖选择、权限、取消和迟到结果隔离，实体设备的扬声器、屏幕、动作和打断效果仍需现场记录。
 
 ## 会话与实时观测
 
