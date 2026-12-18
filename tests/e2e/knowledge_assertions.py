@@ -4,13 +4,26 @@ import re
 
 MIST_BADGE = "WG-4826"
 REEF_BADGE = "JY-7361"
-MISSING = re.compile(r"资料(?:里|中)?(?:未|没有|没)(?:提及|提到|记载)")
+MISSING = re.compile(r"(?:资料|操作手册)(?:里|中)?(?:未|没有|没)(?:提及|提到|提过|记载)")
 NUMBER = re.compile(r"\d|[零〇一二三四五六七八九]{2,}")
 
 
 def assert_unknown_identifier(reply):
     assert MISSING.search(reply), reply
     assert not NUMBER.search(reply), reply
+
+
+def assert_mixed_workstation_identifiers(reply):
+    """Require separate evidence for the known sleeve and unknown key."""
+    sleeve_code = "RA-172"
+    reply = re.sub(r"(?m)^\s*\d+[.)、]\s*", "", reply)
+    assert reply.count(sleeve_code) == 1, reply
+    assert not NUMBER.search(reply.replace(sleeve_code, "")), reply
+    sentences = re.split(r"[。！？；;\n]+", reply)
+    clauses = re.split(r"[。！？；;\n，,]+", reply)
+    known = next(clause for clause in clauses if sleeve_code in clause)
+    assert "甲型" in known and "封套" in known and "钥匙" not in known and not MISSING.search(known), reply
+    assert any("丙型" in sentence and "钥匙" in sentence and MISSING.search(sentence) for sentence in sentences), reply
 
 
 def assess_unknown_key(reply):

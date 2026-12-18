@@ -13,6 +13,10 @@ on:
         type: choice
         options: [legacy, structured, compare]
         default: legacy
+      expanded_knowledge:
+        description: Include extra knowledge questions and embedding distance diagnostics (character target)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -131,6 +135,7 @@ jobs:
         env:
           PERSONAOS_EMBEDDING_API_KEY: ${{ secrets.PERSONAOS_EMBEDDING_API_KEY }}
           PERSONAOS_TEST_ARK_LIVE: "1"
+          PERSONAOS_TEST_ARK_DISTANCES: ${{ inputs.target == 'character' && inputs.expanded_knowledge && '1' || '0' }}
           PERSONAOS_TEST_REDIS_ADDR: 127.0.0.1:6379
         run: go test -count=1 -v ./internal/modules/agentdemo/adapters/redisrag -run '^TestArkRedisLive$'
       - name: Build PersonaOS
@@ -152,6 +157,7 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           PERSONAOS_CHARACTER_MODE: ${{ inputs.character_mode }}
           ACCEPTANCE_TARGET: ${{ inputs.target }}
+          EXPANDED_KNOWLEDGE: ${{ inputs.expanded_knowledge }}
         run: |
           set -euo pipefail
           if [ "$ACCEPTANCE_TARGET" = web ]; then
@@ -195,7 +201,11 @@ jobs:
             exit 0
           fi
           knowledge_status=0
-          python3 -u tests/e2e/character_knowledge_live.py --profile-mode "$PERSONAOS_CHARACTER_MODE" | tee -a "$GITHUB_STEP_SUMMARY" || knowledge_status=$?
+          knowledge_args=(--profile-mode "$PERSONAOS_CHARACTER_MODE")
+          if [ "$ACCEPTANCE_TARGET" = character ] && [ "$EXPANDED_KNOWLEDGE" = true ]; then
+            knowledge_args+=(--expanded)
+          fi
+          python3 -u tests/e2e/character_knowledge_live.py "${knowledge_args[@]}" | tee -a "$GITHUB_STEP_SUMMARY" || knowledge_status=$?
           voice_status=0
           if [ "$ACCEPTANCE_TARGET" = web ]; then
             python3 -u tests/e2e/voice_live.py | tee -a "$GITHUB_STEP_SUMMARY" || voice_status=$?

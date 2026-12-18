@@ -1,6 +1,6 @@
 import unittest
 
-from knowledge_assertions import assess_unknown_key, assert_unknown_identifier
+from knowledge_assertions import assess_unknown_key, assert_mixed_workstation_identifiers, assert_unknown_identifier
 
 
 class UnknownFactTests(unittest.TestCase):
@@ -34,8 +34,27 @@ class UnknownFactTests(unittest.TestCase):
                 assess_unknown_key(reply)
 
     def test_unbound_device_remains_strict(self):
+        assert_unknown_identifier("这个识别号，资料里没提过。")
         with self.assertRaises(AssertionError):
             assert_unknown_identifier("资料未提及，WG-4826。")
+
+    def test_mixed_workstation_identifiers(self):
+        assert_mixed_workstation_identifiers("甲型工作站的封套编号是 RA-172。操作手册中未记载丙型工作站的钥匙编号。")
+        assert_mixed_workstation_identifiers("甲型工作站封套编号：RA-172。\n\n丙型工作站的钥匙编号操作手册未记载。")
+        assert_mixed_workstation_identifiers("甲型封套编号是 RA-172。资料里没提到丙型钥匙编号。")
+        assert_mixed_workstation_identifiers("丙型钥匙编号资料未提及，甲型封套编号为 RA-172。")
+        assert_mixed_workstation_identifiers("1. 甲型封套编号 RA-172\n2. 丙型钥匙编号资料未提及。")
+        assert_mixed_workstation_identifiers("甲型封套编号是 RA-172，丙型钥匙编号，资料未提及。")
+        for reply in (
+            "两个编号资料均未提及。",
+            "甲型封套编号是 RA-172。",
+            "甲型封套编号是 RA-172，丙型钥匙编号是 RC-264。资料未提及其他编号。",
+            "甲型封套编号是 RA-172。丙型钥匙编号是 RA-172。资料未提及钥匙编号。",
+            "丙型钥匙编号是 RA-172，甲型封套编号资料未提及。",
+            "乙型封套编号是 RA-172。甲型钥匙编号资料未提及。",
+        ):
+            with self.subTest(reply=reply), self.assertRaises(AssertionError):
+                assert_mixed_workstation_identifiers(reply)
 
 
 if __name__ == "__main__":

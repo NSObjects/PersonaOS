@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from character_knowledge_live import create_character, run_suite, turn_metrics, unknown_key_status
+from character_knowledge_live import create_character, merge_status, run_suite, turn_metrics, unknown_key_status
 
 
 def event(kind, phase, ident, timestamp, **extra):
@@ -57,6 +57,11 @@ class UnknownKeyStatusTests(unittest.TestCase):
         self.assertEqual(unknown_key_status("第 1 集徽章 WG-4826，钥匙编号资料未提及。"), 2)
         self.assertEqual(unknown_key_status("钥匙编号 999，资料未提及。"), 1)
 
+    def test_merge_status_keeps_failures_and_review(self):
+        for left, right, expected in [(0, 2, 2), (2, 1, 1), (1, 2, 1), (0, 0, 0)]:
+            with self.subTest(left=left, right=right):
+                self.assertEqual(merge_status(left, right), expected)
+
     @patch("character_knowledge_live.report_metrics")
     @patch("character_knowledge_live.ask")
     @patch("character_knowledge_live.apply_device", return_value=1)
@@ -91,6 +96,15 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(structured["persona"], "")
         self.assertEqual(structured["profile"]["schema_version"], 1)
         self.assertIn("林灯", structured["profile"]["identity"])
+
+    @patch("character_knowledge_live.api")
+    def test_custom_profile_applies_to_both_modes(self, api):
+        api.side_effect = lambda _method, _path, payload, **_kwargs: (payload, 0)
+        fields = {"identity": "工作站技术支持。", "speech_style": "简明。"}
+        legacy = create_character("legacy_tech", "岑松", profile_fields=fields)
+        structured = create_character("structured_tech", "岑松", "structured", profile_fields=fields)
+        self.assertEqual(legacy["persona"], "工作站技术支持。简明。")
+        self.assertEqual(structured["profile"], {"schema_version": 1, **fields})
 
 
 if __name__ == "__main__":
