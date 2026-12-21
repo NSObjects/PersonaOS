@@ -1,0 +1,126 @@
+name: MCP host tests
+
+on:
+  push:
+    paths:
+      - 'firmware/main/mcp_server.*'
+      - 'firmware/main/cjson_utils.h'
+      - 'firmware/main/boards/common/press_to_talk_mcp_tool.*'
+      - 'firmware/scripts/tests/test_mcp_server.py'
+      - 'firmware/scripts/tests/test_protocol_capabilities.py'
+      - 'firmware/main/protocols/protocol.*'
+      - 'firmware/main/protocols/websocket_protocol.*'
+      - 'firmware/main/protocols/device_session_state.h'
+      - 'firmware/main/protocols/device_session_wire.h'
+      - 'firmware/main/protocols/vision*'
+      - 'firmware/main/boards/common/camera_jpeg.h'
+      - 'firmware/scripts/tests/vision_test.cc'
+      - 'firmware/scripts/vision_stats.py'
+      - 'firmware/scripts/tests/test_vision_stats.py'
+      - 'firmware/main/protocols/device_session_transport.h'
+      - 'firmware/main/protocols/device_session_control.h'
+      - 'firmware/main/application.*'
+      - 'firmware/main/audio/audio_service.*'
+      - 'firmware/main/audio/engines/afe_audio_engine.*'
+      - 'firmware/main/audio/engines/lite_audio_engine.*'
+      - 'firmware/scripts/tests/test_silent_reply_lifecycle.py'
+      - 'firmware/scripts/tests/test_device_session_application.py'
+      - 'firmware/scripts/tests/test_device_session_inbox.py'
+      - 'firmware/scripts/tests/test_device_session_transport.py'
+      - 'firmware/scripts/tests/test_device_session_wire.py'
+      - 'firmware/scripts/tests/test_device_session_state.py'
+      - 'firmware/main/protocols/mqtt_protocol.*'
+      - 'firmware/main/ota.*'
+      - '.github/workflows/test-mcp.yml'
+  pull_request:
+    paths:
+      - 'firmware/main/mcp_server.*'
+      - 'firmware/main/cjson_utils.h'
+      - 'firmware/main/boards/common/press_to_talk_mcp_tool.*'
+      - 'firmware/scripts/tests/test_mcp_server.py'
+      - 'firmware/scripts/tests/test_protocol_capabilities.py'
+      - 'firmware/main/protocols/protocol.*'
+      - 'firmware/main/protocols/websocket_protocol.*'
+      - 'firmware/main/protocols/device_session_state.h'
+      - 'firmware/main/protocols/device_session_wire.h'
+      - 'firmware/main/protocols/vision*'
+      - 'firmware/main/boards/common/camera_jpeg.h'
+      - 'firmware/scripts/tests/vision_test.cc'
+      - 'firmware/scripts/vision_stats.py'
+      - 'firmware/scripts/tests/test_vision_stats.py'
+      - 'firmware/main/protocols/device_session_transport.h'
+      - 'firmware/main/protocols/device_session_control.h'
+      - 'firmware/main/application.*'
+      - 'firmware/main/audio/audio_service.*'
+      - 'firmware/main/audio/engines/afe_audio_engine.*'
+      - 'firmware/main/audio/engines/lite_audio_engine.*'
+      - 'firmware/scripts/tests/test_silent_reply_lifecycle.py'
+      - 'firmware/scripts/tests/test_device_session_application.py'
+      - 'firmware/scripts/tests/test_device_session_inbox.py'
+      - 'firmware/scripts/tests/test_device_session_transport.py'
+      - 'firmware/scripts/tests/test_device_session_wire.py'
+      - 'firmware/scripts/tests/test_device_session_state.py'
+      - 'firmware/main/protocols/mqtt_protocol.*'
+      - 'firmware/main/ota.*'
+      - '.github/workflows/test-mcp.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: firmware
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install host test dependencies
+        run: |
+          sudo add-apt-repository -y universe
+          sudo apt-get update
+          sudo apt-get install -y g++ libcjson-dev libmbedtls-dev
+      - name: Test MCP dispatcher
+        env:
+          CXX: g++
+        run: python3 -B -m unittest discover -s scripts/tests -p test_mcp_server.py -v
+      - name: Test transport capability negotiation (required)
+        env:
+          CXX: g++
+        run: |
+          python3 -B - <<'PY'
+          import sys
+          import unittest
+          sys.path.insert(0, "scripts/tests")
+          suite = unittest.defaultTestLoader.loadTestsFromName("test_protocol_capabilities")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or result.testsRun == 0:
+              sys.exit("Protocol capability tests must execute without skips")
+          PY
+      - name: Test device session state (required)
+        env:
+          CXX: g++
+        run: python3 -B -m unittest discover -s scripts/tests -p test_device_session_state.py -v
+      - name: Test device session wire codec (required)
+        env:
+          CXX: g++
+          DEVICE_SESSION_WIRE_REQUIRED: '1'
+        run: python3 -B -m unittest discover -s scripts/tests -p test_device_session_wire.py -v
+      - name: Test vision telemetry summary
+        run: python3 -B -m unittest discover -s scripts/tests -p test_vision_stats.py -v
+      - name: Test transport callback epoch (required)
+        env:
+          CXX: g++
+        run: python3 -B -m unittest discover -s scripts/tests -p test_device_session_transport.py -v
+      - name: Test device session control inbox (required)
+        env:
+          CXX: g++
+        run: python3 -B -m unittest discover -s scripts/tests -p test_device_session_inbox.py -v
+      - name: Test device session application (required)
+        env:
+          CXX: g++
+        run: |
+          python3 -B -m unittest discover -s scripts/tests -p test_silent_reply_lifecycle.py -v
+          python3 -B -m unittest discover -s scripts/tests -p test_device_session_application.py -v

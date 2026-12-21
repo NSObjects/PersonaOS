@@ -35,3 +35,25 @@ go.work.sum
 
 # agent task reports
 /tasks/
+
+# ESP-IDF firmware
+/firmware/**/tmp/
+/firmware/**/components/
+/firmware/**/managed_components/
+/firmware/**/build/
+/firmware/**/dist/
+/firmware/**/.vscode/
+/firmware/**/.devcontainer/
+/firmware/**/sdkconfig.old
+/firmware/**/sdkconfig
+/firmware/**/dependencies.lock
+/firmware/**/releases/
+/firmware/**/.cache
+/firmware/**/*.pyc
+/firmware/**/*.bin
+/firmware/**/mmap_generate_*.h
+/firmware/**/.clangd
+/firmware/main/assets/lang_config.h
+
+# Local presentation and generated sharing artifacts
+/share/
