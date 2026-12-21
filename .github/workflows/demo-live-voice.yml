@@ -6,7 +6,7 @@ on:
       target:
         description: Acceptance target
         type: choice
-        options: [device, web, controls, character, persona, memory]
+        options: [device, web, controls, character, persona, memory, ark-vision]
         default: device
       character_mode:
         description: Character knowledge profile mode (web or character; compare doubles chat cases)
@@ -26,6 +26,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ark-vision:
+    if: inputs.target == 'ark-vision'
+    name: Real Ark multimodal camera tool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify five synthetic camera colors through Ark
+        env:
+          PERSONAOS_LIVE_VISION: '1'
+          PERSONAOS_LLM_API_KEY: ${{ secrets.PERSONAOS_EMBEDDING_API_KEY }}
+          PERSONAOS_LLM_MODEL: doubao-seed-2-1-pro-260915
+          PERSONAOS_LLM_BASE_URL: https://ark.cn-beijing.volces.com/api/v3
+        run: go test -count=1 -v -timeout=6m ./internal/boot -run '^TestLiveCameraColors$' | tee -a "$GITHUB_STEP_SUMMARY"
+
   live:
     if: inputs.target == 'web' || inputs.target == 'character' || inputs.target == 'persona' || inputs.target == 'memory'
     name: Real character knowledge / persona / memory / optional web voice

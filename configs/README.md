@@ -153,10 +153,10 @@ export ECHO_ADMIN_TRACING_INSECURE=true
 | 环境变量 | 用途 |
 | --- | --- |
 | `ECHO_ADMIN_DEVICE_OTA_DEFAULT_DEVICE_TYPE_ID` | 已应用配置的默认型号数字 ID |
-| `ECHO_ADMIN_DEVICE_OTA_WEBSOCKET_URL` | 板子可访问的完整地址，例如 `wss://persona.example/api/device/ws` |
+| `ECHO_ADMIN_DEVICE_OTA_WEBSOCKET_URL` | 板子可访问的完整地址，例如 `ws://192.168.1.125:9322/api/device/ws` |
 | `ECHO_ADMIN_DEVICE_OTA_PAIRING_CODE` | 写入固件 OTA 地址的配对码，使用 16 到 64 字节随机值的无填充 base64url 编码 |
 | `ECHO_ADMIN_DEVICE_OTA_CREDENTIAL_KEY` | 服务端专用密钥，使用另一组 32 到 64 字节随机值的无填充 base64url 编码 |
 
-文件中的对应配置位于 `[device_ota]`。持久保存服务端密钥，已有设备通过它拿到相同的重试凭证。配对码可以独立更换。公网使用 HTTPS 和 WSS，反向代理、访问日志和追踪应省略 OTA 查询字符串，因为它包含配对码。局域网联调可以配置 HTTP 和 WS。
+文件中的对应配置位于 `[device_ota]`。持久保存服务端密钥，已有设备通过它拿到相同的重试凭证。配对码可以独立更换。公网使用 HTTPS 和 WSS，反向代理、访问日志和追踪应省略 OTA 查询字符串，因为它包含配对码。局域网联调时将 `ECHO_ADMIN_SYSTEM_PORT` 设为电脑的私网 IPv4 和端口，例如 `192.168.1.125:9322`。视觉固件从同一地址的 WS 自动派生 HTTP 上传地址，使用设备型号的已发布视觉开关控制采集。
 
 本机可信局域网可以把 `device_ota.allow_local_without_code`（`ECHO_ADMIN_DEVICE_OTA_ALLOW_LOCAL_WITHOUT_CODE`）设为 `true`，并将板端地址改为 `http://<本机私有 IP>:<端口>/api/device/ota`。该模式要求 `system.level=1`、`system.port` 显式绑定私有或回环 IP，且 WebSocket URL 使用相同的主机和端口。板子直接连接该监听地址。正式部署保持默认值 `false`，OTA 继续校验配对码。

@@ -157,8 +157,8 @@ func physicalFixtureHandler(t *testing.T, addr, mac string, pcm []byte) (*echo.E
 		}
 		c.Response().Header().Set(echo.HeaderCacheControl, cacheControlNoStore)
 		ws := otaWebSocket{URL: "ws://" + addr + deviceSocketPath, Token: token, Version: xiaozhi.Version}
-		if c.Request().TLS != nil && handler.visionReady() {
-			ws.URL = "wss://" + addr + deviceSocketPath
+		if handler.visionReady() {
+			ws.URL = handler.visionURL
 			ws.DeviceSessionV2 = 1
 		}
 		return c.JSON(http.StatusOK, newOTAResponse(ws))
