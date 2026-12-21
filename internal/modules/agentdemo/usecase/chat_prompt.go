@@ -51,6 +51,9 @@ func compileChatPrompt(ctx context.Context, in ChatInput, active domain.Publishe
 		return result, err
 	}
 	if stage.observer != nil {
+		// Device traces redact prompt details. Preserve whether this turn had
+		// the camera tool even when the model chose to answer without it.
+		stage.event.VisionToolEnabled = input.Vision
 		stage.finish(promptDiagnosticDetail(result, active.Character.Profile != nil, budget), nil)
 	}
 	return result, nil

@@ -156,6 +156,8 @@ python3 tests/e2e/voice_latency_report.py /path/to/trials.csv --compare-vision
 trial,kind,result,trace,speech_end_ms,reply_onset_ms
 ```
 
+每个完成的普通语音轮次都须在 `prompt` 结束事件中有 `vision_tool_enabled=true`，证明这一轮已向角色提供取图工具。视觉关闭或缺少该标记的旧轨迹会计为证据不足，需要重新采样。上传状态仍需现场确认。
+
 `kind` 使用 `visual` 或 `ordinary`，`trace` 填相对于 CSV 的设备诊断 JSON 文件名。保留失败行。失败轮可省略声学时间，缺少轨迹时报告标记为证据不足。首段回复文字延迟从服务端开始生成语音回复算起，到第一段非空回复文字为止。正式回复首音依据现场声学标注。轮次总时长来自设备轨迹。
 
 ```sh
