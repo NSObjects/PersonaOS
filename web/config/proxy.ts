@@ -1,4 +1,4 @@
-const apiTarget = process.env.ECHO_ADMIN_WEB_API_TARGET || 'http://127.0.0.1:9322';
+const apiTarget = process.env.ECHO_ADMIN_WEB_API_TARGET || 'http://192.168.152.79:9322';
 
 /**
  * Local development proxy settings.
