@@ -1,6 +1,34 @@
 import unittest
 
-from knowledge_assertions import assess_unknown_key, assert_mixed_workstation_identifiers, assert_unknown_identifier
+from knowledge_assertions import (
+    assess_paraphrased_badge, assess_unknown_key, assert_mixed_workstation_identifiers, assert_unknown_identifier,
+)
+
+
+class ParaphrasedBadgeTests(unittest.TestCase):
+    def test_direct_answers(self):
+        for reply in ("WG-4826", "守灯徽章的识别号是 **WG-4826**。", "值班胸牌编号是：WG-4826。"):
+            with self.subTest(reply=reply):
+                self.assertTrue(assess_paraphrased_badge(reply))
+
+    def test_attribution_needs_review(self):
+        for reply in (
+            "值班胸牌编号资料未提及，WG-4826 是钥匙编号。",
+            "胸牌编号不是 WG-4826。",
+            "资料记载守灯徽章的编号是 WG-4826，未单独写明胸牌。",
+            "WG-4826 是钥匙编号，胸牌没写。",
+            "守灯徽章编号为 WG-4826，但我无法确认。",
+        ):
+            with self.subTest(reply=reply):
+                self.assertFalse(assess_paraphrased_badge(reply))
+
+    def test_wrong_or_additional_identifiers_fail(self):
+        for reply in (
+            "资料未提及。", "JY-7361", "WG-48260", "XWG-4826", "WG-4826A",
+            "WG-4826 和 JY-7361", "值班胸牌编号不是 WG-4826，实际编号为 ZZ-0001。",
+        ):
+            with self.subTest(reply=reply), self.assertRaises(AssertionError):
+                assess_paraphrased_badge(reply)
 
 
 class UnknownFactTests(unittest.TestCase):
