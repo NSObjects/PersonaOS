@@ -81,24 +81,9 @@ func (r Resource) WithToolConfig(raw string) (Resource, error) {
 		if strings.TrimSpace(r.Description) == "" || !resourceCodePattern.MatchString(r.Reference) {
 			return Resource{}, ErrInvalidResource
 		}
-	} else if r.isDeviceActionSkill() {
-		// Existing unbound resources remain valid metadata but cannot execute.
-		if raw != "" {
-			if _, err := ParseExecutableDeviceActionConfig(raw); err != nil {
-				return Resource{}, err
-			}
-		}
 	} else if raw != "" {
 		return Resource{}, ErrInvalidResource
 	}
 	r.ToolConfig = raw
 	return r, nil
-}
-
-func (r Resource) isDeviceActionSkill() bool {
-	if r.Kind != ResourceSkill || r.Provider != DeviceSkillProvider {
-		return false
-	}
-	kind, _, ok := ParseDeviceSkillReference(r.Reference)
-	return ok && kind == DeviceSkillAction
 }

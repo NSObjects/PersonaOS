@@ -119,27 +119,3 @@ func TestNativeMCPResponseValidation(t *testing.T) {
 		}
 	}
 }
-
-func TestNativeMCPActionAcceptance(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		payload string
-		want    bool
-		invalid bool
-	}{
-		{name: "queued", payload: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"true"}],"isError":false}}`, want: true},
-		{name: "firmware_error_text", payload: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"错误：此动作需要手部舵机支持"}],"isError":false}}`},
-		{name: "false_value", payload: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"false"}],"isError":false}}`},
-		{name: "rpc_error", payload: `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Unknown tool"}}`},
-		{name: "tool_error", payload: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"true"}],"isError":true}}`},
-		{name: "invalid_result", payload: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"true"}]}}`, invalid: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			reply := parseMCPFixture(t, tc.payload)
-			accepted, err := reply.ActionAccepted()
-			if accepted != tc.want || (err != nil) != tc.invalid {
-				t.Fatalf("accepted=%t want=%t err=%v", accepted, tc.want, err)
-			}
-		})
-	}
-}

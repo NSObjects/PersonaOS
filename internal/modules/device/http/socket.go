@@ -206,7 +206,6 @@ func (h *SocketHandler) serve(ctx context.Context, conn *websocket.Conn, device 
 	} else {
 		session.conversation = agent.NewDeviceConversation(sessionID, device.DeviceTypeID)
 	}
-	session.expressions = features.Expressions
 	session.mcpEnabled = features.Features != nil && features.Features.MCP
 	if session.mcpEnabled {
 		conn.SetReadLimit(xiaozhi.MaxMCPBytes)
@@ -256,8 +255,7 @@ func negotiate(conn *websocket.Conn, sessionV2Ready, visionReady bool) (string, 
 	if err := conn.WriteJSON(reply); err != nil {
 		return "", xiaozhi.Hello{}
 	}
-	// Preserve advertised legacy MCP/expressions, but expose only the
-	// negotiated session features to the runtime.
+	// Preserve only the negotiated session features in the runtime copy.
 	if hello.Features != nil {
 		hello.Features.DeviceSessionV2 = reply.Features != nil && reply.Features.DeviceSessionV2
 		hello.Features.VisionJPEG = reply.Features != nil && reply.Features.VisionJPEG

@@ -59,7 +59,6 @@ func (s *deviceCaptureSession) handleConversation(ctx context.Context, msg xiaoz
 
 func (s *deviceCaptureSession) openVoiceConversation(ctx context.Context, id string) {
 	s.voiceCtx, s.voiceCancel = context.WithCancel(ctx)
-	s.actionHistoryAfter.Store(s.turns.LastNumber())
 	s.realtime.mu.Lock()
 	defer s.realtime.mu.Unlock()
 	s.conversation = agent.NewDeviceConversation(id, s.deviceTypeID)
@@ -82,6 +81,5 @@ func (s *deviceCaptureSession) endVoiceConversation() {
 	s.realtime.mu.Lock()
 	defer s.realtime.mu.Unlock()
 	s.conversation = nil
-	// Do not reset the connection-wide physical action cooldown or RPC IDs.
-	// Old receipts retain diagnostic attribution, not new Agent history.
+	// Do not reset connection-wide transport state during conversation close.
 }

@@ -35,7 +35,7 @@ func compileChatPrompt(ctx context.Context, in ChatInput, active domain.Publishe
 		PublishedVersion:   active.Version,
 		Spoken:             in.spoken,
 		Vision:             in.currentView != nil,
-		ControlInstruction: replyControlInstruction(ctx, in),
+		ControlInstruction: replyControlInstruction(in),
 		Context:            runtimeContextSnapshot(ctx, in, recalled),
 		History:            trimRecentHistory(in.History),
 		CurrentMessage:     in.Message,
@@ -56,10 +56,17 @@ func compileChatPrompt(ctx context.Context, in ChatInput, active domain.Publishe
 	return result, nil
 }
 
+func replyControlInstruction(in ChatInput) string {
+	if in.controlReply == nil {
+		return ""
+	}
+	return in.controlReply.capabilities.Instruction()
+}
+
 // runtimeContextSnapshot does not perform retrieval or store data across turns.
-// Memory and device observations are authorized by their existing producers.
+// Memory and perception data are authorized by their existing producers.
 func runtimeContextSnapshot(ctx context.Context, in ChatInput, recalled string) contextregistry.Snapshot {
-	return contextregistry.NewSnapshot(recalled, deviceActionHistoryInstruction(ctx), perceptionInstruction(in.Perception))
+	return contextregistry.NewSnapshot(recalled, perceptionInstruction(in.Perception))
 }
 
 // Serialize an explicit allowlist: never serialize CompileResult itself.

@@ -77,7 +77,7 @@ func (s *conversationSession) idleFollowUpEligible(afterTurn uint64, deviceTypeI
 func validateIdleCompletion(in ChatInput, out ChatOutput) error {
 	binding := in.characterBinding
 	if binding == nil || !binding.resolved || binding.current != binding.previous ||
-		in.Remember || out.MemoryQueued || out.DeviceControls != 0 ||
+		in.Remember || out.MemoryQueued ||
 		!utf8.ValidString(out.Reply) || utf8.RuneCountInString(strings.TrimSpace(out.Reply)) > maxIdleFollowUpRunes {
 		return apperr.NewConflict("invalid idle follow-up completion")
 	}

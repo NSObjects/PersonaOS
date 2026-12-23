@@ -1530,11 +1530,6 @@ export type DemoExecutionEvent = {
     bytes: number;
     age_ms: number;
   };
-  control_decision?: {
-    kind: 'action' | 'expression';
-    reference?: string;
-    outcome: 'submitted' | 'duplicate_ignored' | 'budget_exceeded' | 'dispatch_failed' | 'unauthorized';
-  };
   usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number; completion_token_details?: { reasoning_tokens?: number } };
 };
 
@@ -1912,19 +1907,6 @@ export async function reissueDeviceInstance(id: number, deviceTypeID: number): P
   return response.data;
 }
 
-export type DeviceActionReceipt = {
-  rpc_id: number;
-  reference: string;
-  status: 'sent' | 'accepted' | 'rejected' | 'unknown';
-  first_observed_at: string;
-  updated_at: string;
-};
-
-export type DeviceControlReceipt = Omit<DeviceActionReceipt, 'rpc_id'> & {
-  kind: 'action' | 'expression';
-  rpc_id?: number;
-};
-
 export type DeviceTrace = {
   request_id: string;
   session_id: string;
@@ -1939,8 +1921,6 @@ export type DeviceTrace = {
   downlink_packets: number;
   dropped_events: number;
   events: DemoExecutionEvent[];
-  controls?: DeviceControlReceipt[];
-  actions?: DeviceActionReceipt[];
   failure?: DemoExecutionFailure;
 };
 

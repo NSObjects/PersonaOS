@@ -137,7 +137,6 @@ func (d *MCPDiscovery) discard() {
 }
 
 // Tools returns a detached complete snapshot, never a partial directory.
-// The caller still needs server-owned bindings and published authorization.
 func (d *MCPDiscovery) Tools() (map[string]MCPTool, bool) {
 	if !d.ready {
 		return nil, false

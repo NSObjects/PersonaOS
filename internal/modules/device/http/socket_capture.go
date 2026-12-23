@@ -161,12 +161,7 @@ type deviceCaptureSession struct {
 	mcpEnabled   bool
 	mcp          *xiaozhi.MCPDiscovery
 	mcpDirectory atomic.Pointer[mcpDirectory]
-	mcpActions   xiaozhi.MCPActions
-	actionMu     sync.Mutex
-	actionWindow deviceActionWindow
-	// Immutable hello capabilities; expressionTurn is protected by Turns.Emit.
-	expressions    []string
-	expressionTurn uint64
+	mcpCalls     xiaozhi.MCPCalls
 	// writeMu serializes all websocket writes so events, audio frames and
 	// close frames never interleave on the device socket.
 	writeMu sync.Mutex
@@ -183,10 +178,9 @@ type deviceCaptureSession struct {
 	readView   agent.ViewReader
 	// V2 conversation lifecycle is reader-owned. Realtime workers use the
 	// captured parent context and pin the Agent conversation at turn admission.
-	conversationState  *xiaozhi.ConversationState
-	voiceCtx           context.Context
-	voiceCancel        context.CancelFunc
-	actionHistoryAfter atomic.Uint64
+	conversationState *xiaozhi.ConversationState
+	voiceCtx          context.Context
+	voiceCancel       context.CancelFunc
 }
 
 func (s *deviceCaptureSession) run(ctx context.Context) {
@@ -199,8 +193,8 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 		}
 		s.resetRealtime(false)
 		s.turns.Close()
+		s.mcpCalls.Drain()
 		s.workers.Wait()
-		s.closeActions()
 	}()
 	s.slots = make(chan struct{}, maxCaptureWorkers)
 	s.realtime.slots = make(chan struct{}, maxCaptureWorkers)
@@ -218,9 +212,6 @@ func (s *deviceCaptureSession) run(ctx context.Context) {
 		if s.mcpEnabled {
 			now := time.Now()
 			s.expireMCPDiscovery(now)
-			if kind == websocket.TextMessage {
-				s.expireActions(now)
-			}
 		}
 		if !s.handle(ctx, kind, data) {
 			closeDeviceSocket(s.conn, websocket.ClosePolicyViolation, "invalid or unsupported device capture")

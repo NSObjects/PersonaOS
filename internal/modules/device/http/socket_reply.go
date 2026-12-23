@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/NSObjects/go-speech/audio"
+	"github.com/cloudwego/eino/components/tool"
 	"github.com/gorilla/websocket"
 	"github.com/rs/zerolog/log"
 
@@ -112,8 +113,9 @@ func (s *deviceCaptureSession) streamDeviceReply(ctx context.Context, turn *xiao
 	if s.readView != nil {
 		streamCtx = agent.WithDeviceView(streamCtx, s.readView)
 	}
-	streamCtx = agent.WithDeviceSkillResolver(streamCtx, s.skillResolver(turn))
-	streamCtx = agent.WithDeviceActionHistory(streamCtx, s.recentDeviceActions(turn))
+	streamCtx = agent.WithDeviceMCPTools(streamCtx, func() []tool.BaseTool {
+		return s.mcpTools(turn)
+	})
 	// The reply worker owns the provider and Opus encoder. The caller owns playback,
 	// cancels both on a transport failure and joins the worker before returning.
 	go s.queueDeviceReply(streamCtx, in, packets, done)

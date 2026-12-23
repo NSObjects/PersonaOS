@@ -20,7 +20,6 @@ type controlReplyOutput struct {
 	emit         func(control.Event) error
 	finish       func() error
 	bytes        int
-	deferDevice  bool
 }
 
 func readAssistantMessage(ctx context.Context, output *adk.TypedMessageVariant[*schema.AgenticMessage], emit func(string) error, correcting bool) (string, error) {
@@ -41,7 +40,6 @@ func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageV
 	var decoder control.Decoder
 	var plain strings.Builder
 	var rejected, syntax int
-	gate := deviceCommitGate{enabled: o.deferDevice}
 	deliver := func(event control.Event) error {
 		return o.deliver(ctx, event, &plain, observe)
 	}
@@ -50,14 +48,9 @@ func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageV
 		for _, event := range events {
 			if event.Kind != control.Text && !o.capabilities.Allows(event) {
 				rejected++
-				// On hardware, a final unapproved device command must not
-				// be silently dropped before dependent speech. Intermediate
-				// tool-call suffixes still go through the same commit gate.
-				if !IsDeviceReply(ctx) || !isDeviceControl(event) {
-					continue
-				}
+				continue
 			}
-			if err := gate.write(ctx, event, deliver); err != nil {
+			if err := deliver(event); err != nil {
 				return err
 			}
 		}
@@ -78,9 +71,7 @@ func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageV
 	if err := consume(decoder.Finish()); err != nil {
 		return "", err
 	}
-	if err := gate.finish(ctx, toolCalling, deliver); err != nil {
-		return "", err
-	}
+	_ = toolCalling
 	if syntax+rejected > 0 {
 		log.Warn().Int("syntax_issues", syntax).Int("unauthorized", rejected).Msg("character control recovered")
 	}
@@ -95,11 +86,6 @@ func (o *controlReplyOutput) read(ctx context.Context, output *adk.TypedMessageV
 // strips unsupported markers without executing hardware.
 func (o *controlReplyOutput) deliver(ctx context.Context, event control.Event, plain *strings.Builder, observe func(string) error) error {
 	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if isDeviceControl(event) && !o.capabilities.Allows(event) {
-		err := apperr.NewBadRequest("unapproved device control")
-		startControlDecision(ctx, event.Kind, "")(DeviceControlUnauthorized, err)
 		return err
 	}
 	if event.Kind == control.Text {

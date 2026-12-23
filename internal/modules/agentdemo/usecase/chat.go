@@ -50,17 +50,15 @@ type ChatInput struct {
 	spoken           bool
 	expressive       bool
 	controlReply     *controlReplyOutput
-	deviceControls   *deviceControlTurn
 	currentView      *viewTool
 }
 
 // ChatOutput is one real LLM reply, not a prerecorded or simulated answer.
 type ChatOutput struct {
-	DeviceTypeID   int64  `json:"device_type_id"`
-	CharacterName  string `json:"character_name"`
-	Reply          string `json:"reply"`
-	MemoryQueued   bool   `json:"memory_queued"`
-	DeviceControls int    `json:"device_controls,omitempty"`
+	DeviceTypeID  int64  `json:"device_type_id"`
+	CharacterName string `json:"character_name"`
+	Reply         string `json:"reply"`
+	MemoryQueued  bool   `json:"memory_queued"`
 }
 
 // ChatUsecase uses Eino ADK, not an application-specific orchestration framework.
@@ -179,7 +177,7 @@ func (u *ChatUsecase) runChat(ctx context.Context, in ChatInput, active domain.P
 	if err := runCtx.Err(); err != nil {
 		return "", scope, err
 	}
-	if strings.TrimSpace(reply) == "" && in.deviceControls.count() == 0 {
+	if strings.TrimSpace(reply) == "" {
 		return "", scope, apperr.New(apperr.ErrInternalServer, "Demo model returned an empty answer")
 	}
 	return reply, scope, nil
@@ -235,9 +233,6 @@ func collectAgentReply(ctx context.Context, runner *adk.TypedRunner[*schema.Agen
 	// Cancel the agent as soon as any consumer (including TTS) fails.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if controlled != nil {
-		controlled.deferDevice = toolCallingAllowed
-	}
 	opts := toolSelectionOptions(toolCallingAllowed)
 	observer := observerFrom(ctx)
 	var handler *executionCallbacks

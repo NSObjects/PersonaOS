@@ -40,9 +40,9 @@
 
 ## 验收边界
 
-保留现有 Eino、go-speech、后台角色和型号配置，适配 transport，不新增第二套 Agent。设备会话及记忆与管理员隔离。模拟器按真实固件消息顺序测试认证、hello、manual/auto、音频、取消和重连；真实设备验证另记录。设备 MCP 与 Agent MCP 是不同边界，当前不引入 Agent MCP；设备动作如需 MCP 仅在 #119 评估协议桥接。
+保留现有 Eino、go-speech、后台角色和型号配置，适配 transport，不新增第二套 Agent。设备会话及记忆与管理员隔离。模拟器按真实固件消息顺序测试认证、hello、manual/auto、音频、取消和重连；真实设备验证另记录。设备 MCP 发现出的工具只在同一认证设备会话的 Agent 回合中注入，普通 Web Agent 不可见，也不需要后台发布一个设备 Skill。
 
-原生设备 MCP 发现由连接 reader 驱动，每个 initialize/tools/list 请求拥有独立的 5 秒响应期限，最多 16 页、128 个工具；仅完整目录可以发布。超时在收到下一条消息时清理，不改变语音 socket 的读期限。同一会话内格式错误的 RPC payload 被丢弃，不关联动作、不发布目录；跨会话或超限的外层消息仍拒绝。动作响应未知时不自动重发。发现失败后本连接不自动重试。
+原生设备 MCP 发现由连接 reader 驱动，每个 initialize/tools/list 请求拥有独立的 5 秒响应期限，最多 16 页、128 个工具；仅完整目录可以发布。超时在收到下一条消息时清理，不改变语音 socket 的读期限。同一会话内格式错误的 RPC payload 被丢弃，不关联 Agent Tool、不发布目录；跨会话或超限的外层消息仍拒绝。Agent 产生工具调用后，服务端使用连接内唯一 RPC ID 发送 `tools/call`，等待匹配 result 并将其返回 Agent。调用受当前设备回合 context、超时和断连清理约束。发现失败后本连接不自动重试。
 
 ## Demo 实机接入
 
@@ -60,18 +60,18 @@
 
 当前尚未验收具体 OTA/预配流程及真实硬件连接；PersonaOS 不负责其实现。已初始化的 PersonaOS 环境需执行项目现有 access authorization upgrade 同步设备实例菜单及权限。
 
-当前下行按 24kHz 解码、60ms 帧发送，发送以单一服务端预计播放结束时间调度，初始实验基线为最多两帧（120ms，包含下一帧）的预计余量。每次成功下发后按 max(旧结束时间, 实际发送完成时间) + 60ms 更新；供给恢复后仅补足该余量，不追赶已经错过的时间点，首次有效语音文本提交 TTS 前发送一次 `tts/start`，利用合成时间让固件主任务切换 Speaking；首个完整 Opus 包可用即发送，不再固定等待 180ms 或等待第二帧。直接提供 PCM 的测试替身在首包前补发 Start。纯控制无语音文本或音频时仍不发 Start，沿用终止 Stop。原生协议没有 Speaking Ready ACK，极快首包场景仍需真机验收；不修改固件。末包后仍等待预计播放结束加 6 帧 tail，取消代际隔离、有界队列和正常收尾不变。120ms 只是实验基线，不是设备实际水位，真机需比较首音、卡顿和打断表现后确定。回合失败（provider 或运行时错误）在已发音频排空后以 `tts/stop` 收尾并保持连接，固件播完已入队音频后回到监听，下一轮唤醒继续同一会话；只有设备授权失败才断连。真实 Seed-TTS 连续合成探针已收到 111 个 20ms 包（2220ms），首次 Flush 探针失败；增加在完整 EOS/BOS 边界接受后续 Ogg 逻辑流的兼容处理后，真实探针两项均通过：连续合成 111 包（2220ms），Flush 合成 122 包（2440ms）。见 [真实探针运行 #47047683374](https://github.com/NSObjects/PersonaOS/actions/runs/47047683374)。本次未验证克隆音色。相关 CI 为 Device Seed playback (paid)，不在普通单元测试中调用付费服务。真机卡顿排查看设备轨迹的 `downlink_starves` 与 `downlink_starve_max_ms`：这些值仅统计下游等待源包的时间，不包含主动发送调度与 socket 写入等待；结合 `downlink_estimated_playout_gap_ms` 和真实录音判断卡顿，不作为设备实际播放证明。真实 ESP32 解码、流切换和尾音仍需独立验收。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作仍在后续范围。
+当前下行按 24kHz 解码、60ms 帧发送，发送以单一服务端预计播放结束时间调度，初始实验基线为最多两帧（120ms，包含下一帧）的预计余量。每次成功下发后按 max(旧结束时间, 实际发送完成时间) + 60ms 更新；供给恢复后仅补足该余量，不追赶已经错过的时间点，首次有效语音文本提交 TTS 前发送一次 `tts/start`，利用合成时间让固件主任务切换 Speaking；首个完整 Opus 包可用即发送，不再固定等待 180ms 或等待第二帧。直接提供 PCM 的测试替身在首包前补发 Start。原生协议没有 Speaking Ready ACK，极快首包场景仍需真机验收；不修改固件。末包后仍等待预计播放结束加 6 帧 tail，取消代际隔离、有界队列和正常收尾不变。120ms 只是实验基线，不是设备实际水位，真机需比较首音、卡顿和打断表现后确定。回合失败（provider 或运行时错误）在已发音频排空后以 `tts/stop` 收尾并保持连接，固件播完已入队音频后回到监听，下一轮唤醒继续同一会话；只有设备授权失败才断连。真实 Seed-TTS 连续合成探针已收到 111 个 20ms 包（2220ms），首次 Flush 探针失败；增加在完整 EOS/BOS 边界接受后续 Ogg 逻辑流的兼容处理后，真实探针两项均通过：连续合成 111 包（2220ms），Flush 合成 122 包（2440ms）。见 [真实探针运行 #47047683374](https://github.com/NSObjects/PersonaOS/actions/runs/47047683374)。本次未验证克隆音色。相关 CI 为 Device Seed playback (paid)，不在普通单元测试中调用付费服务。真机卡顿排查看设备轨迹的 `downlink_starves` 与 `downlink_starve_max_ms`：这些值仅统计下游等待源包的时间，不包含主动发送调度与 socket 写入等待；结合 `downlink_estimated_playout_gap_ms` 和真实录音判断卡顿，不作为设备实际播放证明。真实 ESP32 解码、流切换和尾音仍需独立验收。连接内多轮上下文沿用 Agent 的 5000/4000 字符高/低水位裁剪，仅成功完成的轮次进入历史。断开后不恢复历史，不启用管理员长期记忆。realtime/AEC、表情和硬件动作通过设备 MCP 工具提供。
 
 ## 共用会话执行核心
 
 设备语音回复连续 45 秒没有模型文本、TTS 输入或输出、下行音频帧发送进展时结束本轮。只要持续有进展，回复无固定总时长，也不按 PCM 累计字节数截断。超时后，服务端发送已排队的完整 Opus 帧，再以 `tts/stop` 收尾。
 
-网页与设备在识别文本进入 Agent 后共用 `conversationSession` / `ConversationTurn`，统一管理服务端历史、单轮运行、取消、事件序列和成功提交。设备只保留小智协议所需的录音/播放 generation fence；`RunWithDelivery` 在成功写出终止事件后提交历史，不代表已获得硬件播放完成 ACK。设备会话为连接私有，不冒用管理员身份，不启用管理员长期记忆。设备仍采用 Raw Opus WebSocket；网页仍采用现有录音与 NDJSON 适配，Ogg/WebM 和设备 Raw Opus 在转换为 Ogg 页流后统一进入 `recognizeOpusSource`，共用 ASR 收发、异常诊断和结束处理；`StreamReply` 自行取得统一的语音和 Agent 运行时快照。网页流式 Opus 对话通过受管理的同源 `/api/demo/voice/live` WebSocket 入口，在录音开始前预留会话轮次。小智设备则在设备 generation fence 下独立执行 ASR 和 TTS 连接预热，不等待上一轮 Agent 清理；识别完成后才预留共享会话轮次，并把已取得的识别结果交给同一个 `ConversationTurn.RunSpeech` 完成输入确认、Agent/TTS、取消及终止，不重复执行 ASR。未完成识别的设备轮次仍由设备 trace 记录，不占用 Agent 历史。非 Opus 供应商保留兼容路径，文本对话仍使用原有接口。网页每轮重新连接，设备保持长连接。固件不在本轮修改。
+网页与设备在识别文本进入 Agent 后共用 `conversationSession` / `ConversationTurn`，统一管理服务端历史、单轮运行、取消、事件序列和成功提交。设备只保留小智协议所需的录音/播放 generation fence；`RunWithDelivery` 在成功写出终止事件后提交历史，不代表已获得硬件播放完成 ACK。设备会话为连接私有，不冒用管理员身份，不启用管理员长期记忆。设备 MCP 工具只绑定当前认证设备连接和当前 Agent 回合，Web Agent 不会看到设备目录。设备仍采用 Raw Opus WebSocket；网页仍采用现有录音与 NDJSON 适配，Ogg/WebM 和设备 Raw Opus 在转换为 Ogg 页流后统一进入 `recognizeOpusSource`，共用 ASR 收发、异常诊断和结束处理；`StreamReply` 自行取得统一的语音和 Agent 运行时快照。网页流式 Opus 对话通过受管理的同源 `/api/demo/voice/live` WebSocket 入口，在录音开始前预留会话轮次。小智设备则在设备 generation fence 下独立执行 ASR 和 TTS 连接预热，不等待上一轮 Agent 清理；识别完成后才预留共享会话轮次，并把已取得的识别结果交给同一个 `ConversationTurn.RunSpeech` 完成输入确认、Agent/TTS、取消及终止，不重复执行 ASR。未完成识别的设备轮次仍由设备 trace 记录，不占用 Agent 历史。非 Opus 供应商保留兼容路径，文本对话仍使用原有接口。网页每轮重新连接，设备保持长连接。固件不在本轮修改。
 
 
 ## Device Session V2 可选协议（#205 / #120）
 
-本节为可选设备长连接协议。继续使用 wire version=1、相同认证、音频参数、MCP 和 Skill；旧 hello/语音模式不变。设备 hello 可声明 `features.device_session_v2` 与 `features.vision_jpeg`，仅收到服务端明确回显的 capability 才可使用；vision_jpeg 依赖双方 device_session_v2。服务端在相应生命周期和视觉运行时可用之前不得回显能力或 OTA 提示。
+本节为可选设备长连接协议。继续使用 wire version=1、相同认证、音频参数和 MCP；旧 hello/语音模式不变。设备 hello 可声明 `features.device_session_v2` 与 `features.vision_jpeg`，仅收到服务端明确回显的 capability 才可使用；vision_jpeg 依赖双方 device_session_v2。服务端在相应生命周期和视觉运行时可用之前不得回显能力或 OTA 提示。
 
 | 方向 | type / state | 字段（均含当前 session_id） |
 |---|---|---|

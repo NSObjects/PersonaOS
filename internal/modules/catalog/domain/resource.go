@@ -67,9 +67,6 @@ func NewResource(id int64, kind ResourceKind, code, name, description, provider,
 	if kind == ResourceVoice && provider == "" {
 		return Resource{}, ErrInvalidResource
 	}
-	if kind == ResourceSkill && provider == DeviceSkillProvider && !ValidDeviceSkillReference(reference) {
-		return Resource{}, ErrInvalidResource
-	}
 	return Resource{
 		ID: id, Kind: kind, Code: code, Name: name,
 		Description: description, Provider: provider, Reference: reference,

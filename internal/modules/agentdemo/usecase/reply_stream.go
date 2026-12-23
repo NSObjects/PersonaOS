@@ -44,12 +44,11 @@ func reportDeviceReplyProgress(ctx context.Context) error {
 }
 
 type speechReply struct {
-	reply          string
-	scope          memory.Scope
-	err            error
-	firstText      time.Duration
-	input          speechInputTiming
-	deviceControls int
+	reply     string
+	scope     memory.Scope
+	err       error
+	firstText time.Duration
+	input     speechInputTiming
 }
 
 // speechInputTiming is owned by the serialized text sender. It records only
@@ -133,7 +132,6 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 	defer cancel()
 	releaseMemory := chat.beginMemoryTurn(runCtx, &in, active.Character.ID)
 	defer releaseMemory()
-	in.deviceControls = newDeviceControlTurn(runCtx, active)
 	result, err := u.runPreparedReply(runCtx, cancel, chat, in, active, emit)
 	if err != nil {
 		return ChatOutput{}, err
@@ -142,7 +140,6 @@ func (u *VoiceUsecase) streamReply(ctx context.Context, chat *ChatUsecase, in Ch
 		return ChatOutput{}, err
 	}
 	out := chat.completeChat(in, active, result.scope, result.reply)
-	out.DeviceControls = result.deviceControls
 	return out, nil
 }
 
@@ -155,10 +152,10 @@ func (u *VoiceUsecase) runPreparedReply(ctx context.Context, cancel context.Canc
 		return speechReply{}, ctxErr
 	}
 	if err != nil {
-		if in.deviceControls == nil || errors.Is(err, context.Canceled) {
+		if errors.Is(err, context.Canceled) {
 			return speechReply{}, err
 		}
-		return runControlOnlyReply(ctx, chat, in, active, err)
+		return speechReply{}, err
 	}
 	defer release()
 	output := ttsOutputFormat(active.Voice.Provider, true)
@@ -191,28 +188,6 @@ func (u *VoiceUsecase) prepareReplySpeech(ctx context.Context, active domain.Pub
 	return duplex, release, nil
 }
 
-// runControlOnlyReply is the same Agent/Decoder pipeline, not a retry.
-// Unavailable speech is tolerated only for an actually submitted silent
-// control reply. Waiting phrases are optional and must not disable controls.
-func runControlOnlyReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active domain.PublishedDeviceConfig, speechErr error) (speechReply, error) {
-	in.expressive = false
-	stage := startExecutionStage(ctx, "audio", "Prepare TTS", "")
-	stage.finish("", speechErr)
-	result := runSpeechReply(ctx, chat, in, active, func(text string, waiting bool) error {
-		if waiting || strings.TrimSpace(text) == "" {
-			return nil
-		}
-		return speechErr
-	}, time.Now())
-	if result.err != nil {
-		return result, result.err
-	}
-	if result.deviceControls == 0 || strings.TrimSpace(result.reply) != "" {
-		return result, speechErr
-	}
-	return result, ctx.Err()
-}
-
 func (u *VoiceUsecase) replySynthesizer(provider string) (tts.DuplexSynthesizer, error) {
 	client, err := u.newSynth(provider)
 	if err != nil {
@@ -236,14 +211,6 @@ func runDuplexReply(ctx context.Context, cancel context.CancelFunc, chat *ChatUs
 	sender := startDuplexReplySender(ctx, cancel, chat, in, active, start, detail)
 	// Preserve eager handshake for ordinary replies. A device with executable
 	// controls may legitimately finish without opening a synthesis session.
-	if in.deviceControls != nil {
-		select {
-		case result := <-sender.done:
-			logDuplexReplyTiming(result, 0, 0, time.Since(start))
-			return result, result.err
-		case <-sender.needed:
-		}
-	}
 	openStage := startExecutionStage(ctx, "audio", "Open TTS", detail)
 	// Cancellation may win after the sender requests a stream, or while
 	// the stage observer runs. Avoid invoking the provider when already
@@ -430,11 +397,7 @@ func sendReplyText(ctx context.Context, chat *ChatUsecase, in ChatInput, active 
 	}
 	result := runSpeechReply(ctx, chat, in, active, send, start)
 	timing.modelDone = result.input.modelDone
-	if result.err == nil && stream == nil && result.deviceControls > 0 && strings.TrimSpace(result.reply) == "" {
-		result.err = ctx.Err()
-	} else {
-		result.err = closeSpeechInput(ctx, stream, &timing, start, result.err)
-	}
+	result.err = closeSpeechInput(ctx, stream, &timing, start, result.err)
 	stage.finish(submitted.String(), result.err)
 	result.input = timing
 	return result
@@ -462,7 +425,6 @@ func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active
 			finish: func() error { return nil },
 		}
 	}
-	in.deviceControls.attach(ctx, in.controlReply)
 	reply, scope, err := runChatWithToolFeedback(ctx, chat, in, active, func(text string) error {
 		if in.expressive {
 			text = speech.LiteralText(spokenText(text))
@@ -474,7 +436,7 @@ func runSpeechReply(ctx context.Context, chat *ChatUsecase, in ChatInput, active
 	if err == nil && !in.expressive {
 		err = send(filter.Finish(), false)
 	}
-	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: speechInputTiming{modelDone: modelDone}, deviceControls: in.deviceControls.count()}
+	return speechReply{reply: reply, scope: scope, err: err, firstText: firstText, input: speechInputTiming{modelDone: modelDone}}
 }
 
 func closeSpeechInput(ctx context.Context, stream tts.DuplexStream, timing *speechInputTiming, start time.Time, err error) error {
@@ -532,7 +494,7 @@ func serializeControlReply(ctx context.Context, feedback *voiceToolFeedback, out
 	emit, finish := output.emit, output.finish
 	output.emit = func(event control.Event) error {
 		var text string
-		if event.Kind == control.Text || event.Kind == control.Sound || isDeviceControl(event) {
+		if event.Kind == control.Text || event.Kind == control.Sound {
 			text = strings.TrimSpace(event.Value)
 		}
 		return feedback.reply(ctx, text, func() error { return emit(event) })

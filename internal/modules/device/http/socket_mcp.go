@@ -10,6 +10,10 @@ import (
 	"github.com/NSObjects/PersonaOS/internal/modules/device/protocol/xiaozhi"
 )
 
+type mcpDirectory struct {
+	tools map[string]xiaozhi.MCPTool
+}
+
 func (s *deviceCaptureSession) startMCP() bool {
 	d, request, err := xiaozhi.StartMCPDiscovery(s.sessionID, time.Now())
 	if err != nil {
@@ -36,10 +40,7 @@ func (s *deviceCaptureSession) handleMCP(data []byte) bool {
 	if err != nil {
 		return false
 	}
-	if receipt, matched := s.mcpActions.Resolve(reply, time.Now()); matched {
-		s.logActionReceipt(receipt)
-		return true
-	}
+	s.mcpCalls.Resolve(reply, time.Now())
 	requests, err := s.mcp.Advance(reply, time.Now())
 	if err != nil {
 		log.Debug().Err(err).Int64("device_id", s.deviceID).Msg("MCP discovery unavailable")
@@ -64,6 +65,7 @@ func (s *deviceCaptureSession) expireMCPDiscovery(now time.Time) {
 	if s.mcp != nil && s.mcp.Expire(now) {
 		log.Debug().Int64("device_id", s.deviceID).Msg("MCP discovery response expired")
 	}
+	s.mcpCalls.Expire(now)
 }
 
 func isMCPMessage(data []byte) bool {

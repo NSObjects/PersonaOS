@@ -117,7 +117,7 @@ type MCPResponse struct {
 }
 
 // ParseMCPResponse rejects cross-session, unsolicited request-shaped and
-// malformed envelopes. It does not accept or correlate any device action.
+// malformed envelopes. Correlation is owned by the connection-local call tracker.
 func ParseMCPResponse(data []byte, sessionID string) (MCPResponse, error) {
 	var envelope struct {
 		SessionID string          `json:"session_id"`
@@ -150,9 +150,11 @@ func ParseMCPResponse(data []byte, sessionID string) (MCPResponse, error) {
 }
 
 // MCPTool describes a discovered tool and its firmware-provided input schema.
-// Discovery does not expose this schema or tool directly to the Agent.
+// The schema is passed through to the connection-local Agent tool after it has
+// been validated by the MCP boundary.
 type MCPTool struct {
 	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema"`
 }
 
@@ -163,7 +165,7 @@ type MCPToolPage struct {
 }
 
 // ToolPage validates a successful directory response. The caller must bound
-// pagination and intersect discovered tools with approved Skill bindings.
+// pagination before exposing the complete directory to the device Agent.
 func (r MCPResponse) ToolPage() (MCPToolPage, error) {
 	var page MCPToolPage
 	if r.Error != nil || json.Unmarshal(r.Result, &page) != nil || page.Tools == nil ||
@@ -172,12 +174,29 @@ func (r MCPResponse) ToolPage() (MCPToolPage, error) {
 	}
 	seen := make(map[string]bool, len(page.Tools))
 	for _, entry := range page.Tools {
-		if !mcpToolNamePattern.MatchString(entry.Name) || !mcpObject(entry.InputSchema) || seen[entry.Name] {
+		if !mcpToolNamePattern.MatchString(entry.Name) || len(entry.Description) > MaxMCPBytes ||
+			!mcpObject(entry.InputSchema) || seen[entry.Name] {
 			return MCPToolPage{}, ErrInvalidMCP
 		}
 		seen[entry.Name] = true
 	}
 	return page, nil
+}
+
+// ToolResult returns the device's native result as a JSON string suitable for
+// an Agent tool message. MCP errors are returned as data so the Agent can
+// decide how to explain a device-side failure.
+func (r MCPResponse) ToolResult() (string, error) {
+	if r.Error != nil {
+		data, err := json.Marshal(struct {
+			Error *MCPError `json:"error"`
+		}{Error: r.Error})
+		return string(data), err
+	}
+	if !json.Valid(r.Result) {
+		return "", ErrInvalidMCPPayload
+	}
+	return string(r.Result), nil
 }
 
 // CheckInitialize verifies the legacy protocol version and tools capability.
@@ -193,31 +212,4 @@ func (r MCPResponse) CheckInitialize() error {
 		return ErrInvalidMCP
 	}
 	return nil
-}
-
-// ActionAccepted reports acceptance only for a pinned firmware action that
-// returns boolean true as a single MCP text item. Otto returns error strings
-// with isError=false for unsupported hand actions, so that flag is not enough.
-// A successful response never proves the physical motion completed.
-func (r MCPResponse) ActionAccepted() (bool, error) {
-	if r.Error != nil {
-		return false, nil
-	}
-	var result struct {
-		IsError *bool `json:"isError"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-	}
-	if json.Unmarshal(r.Result, &result) != nil || result.IsError == nil {
-		return false, ErrInvalidMCP
-	}
-	if *result.IsError {
-		return false, nil
-	}
-	if len(result.Content) != 1 || result.Content[0].Type != "text" || result.Content[0].Text == "" {
-		return false, ErrInvalidMCP
-	}
-	return result.Content[0].Text == "true", nil
 }

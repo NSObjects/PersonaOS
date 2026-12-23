@@ -8,8 +8,6 @@ type Source string
 const (
 	// SourceMemory is an already recalled owner/character memory summary.
 	SourceMemory Source = "memory"
-	// SourceDeviceActions is a trusted authenticated connection observation.
-	SourceDeviceActions Source = "device_actions"
 	// SourcePerception is optional current-turn speech perception.
 	SourcePerception Source = "perception"
 )
@@ -20,8 +18,6 @@ type Scope string
 const (
 	// ScopeOwnerCharacter identifies memory isolated by owner and character.
 	ScopeOwnerCharacter Scope = "owner_character"
-	// ScopeDeviceConnection identifies facts owned by the authenticated device connection.
-	ScopeDeviceConnection Scope = "device_connection"
 	// ScopeTurn identifies observations restricted to the current input.
 	ScopeTurn Scope = "turn"
 )
@@ -36,15 +32,14 @@ type Entry struct {
 // Snapshot is an immutable value containing only current-turn resolved data.
 // The zero value is empty. Callers must not reuse snapshots across turns.
 type Snapshot struct {
-	memory        string
-	deviceActions string
-	perception    string
+	memory     string
+	perception string
 }
 
 // NewSnapshot accepts existing bounded producer outputs. The producers remain
 // responsible for scope validation, freshness, retention and authorization.
-func NewSnapshot(memory, deviceActions, perception string) Snapshot {
-	return Snapshot{memory: memory, deviceActions: deviceActions, perception: perception}
+func NewSnapshot(memory, perception string) Snapshot {
+	return Snapshot{memory: memory, perception: perception}
 }
 
 // Legacy preserves historical instruction order. Only the compatibility
@@ -52,7 +47,6 @@ func NewSnapshot(memory, deviceActions, perception string) Snapshot {
 func (s Snapshot) Legacy() []Entry {
 	return nonempty(
 		Entry{SourceMemory, ScopeOwnerCharacter, s.memory},
-		Entry{SourceDeviceActions, ScopeDeviceConnection, s.deviceActions},
 		Entry{SourcePerception, ScopeTurn, s.perception},
 	)
 }
@@ -61,7 +55,6 @@ func (s Snapshot) Legacy() []Entry {
 // decides placement, escaping and omission; none of these entries is required.
 func (s Snapshot) Structured() []Entry {
 	return nonempty(
-		Entry{SourceDeviceActions, ScopeDeviceConnection, s.deviceActions},
 		Entry{SourcePerception, ScopeTurn, s.perception},
 		Entry{SourceMemory, ScopeOwnerCharacter, s.memory},
 	)

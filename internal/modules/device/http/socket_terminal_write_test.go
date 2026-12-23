@@ -13,6 +13,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+const traceSessionA = "trace-session-a"
+
 // Inject a failure at the real Gorilla WebSocket's underlying net.Conn,
 // after a successful upgrade. The write deadline cannot mask the fault.
 type terminalWriteFaultConn struct {

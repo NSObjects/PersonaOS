@@ -44,9 +44,6 @@ func newDeviceTurnTrace(s *deviceCaptureSession, turn *xiaozhi.Turn, mode xiaozh
 		start: time.Now(), sessionID: s.sessionID, deviceID: s.deviceID,
 		deviceTypeID: s.deviceTypeID, number: turn.Number(), mode: mode, store: s.traces,
 	}
-	if trace.store != nil {
-		trace.store.beginControls(deviceTraceKey{deviceID: trace.deviceID, sessionID: trace.sessionID, turn: trace.number})
-	}
 	return trace
 }
 
@@ -66,13 +63,6 @@ func (t *deviceTurnTrace) record(event agent.ExecutionEvent) {
 		event.Vision = nil
 		if metrics.Valid() {
 			event.Vision = &metrics
-		}
-	}
-	if event.ControlDecision != nil {
-		decision := *event.ControlDecision
-		event.ControlDecision = nil
-		if decision.Valid() {
-			event.ControlDecision = &decision
 		}
 	}
 	if event.Failure != nil {

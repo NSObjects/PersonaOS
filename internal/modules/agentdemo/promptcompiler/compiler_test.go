@@ -19,7 +19,7 @@ func TestCompileLegacyTurnPreservesOrder(t *testing.T) {
 		PublishedVersion:     9,
 		Spoken:               true,
 		ControlInstruction:   "[control]",
-		Context:              contextregistry.NewSnapshot("[memory]", "[actions]", "[perception]"),
+		Context:              contextregistry.NewSnapshot("[memory]", "[perception]"),
 		KnowledgeInstruction: "[knowledge]",
 		History:              []Message{{Role: string(schema.User), Content: "之前的问题"}, {Role: string(schema.Assistant), Content: "之前的回答"}},
 		CurrentMessage:       " 现在的问题 ",
@@ -29,7 +29,7 @@ func TestCompileLegacyTurnPreservesOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := platformInstruction + renderLegacy(in.Character) + spokenInstruction + "[control][memory][actions][perception][knowledge]"
+	want := platformInstruction + renderLegacy(in.Character) + spokenInstruction + "[control][memory][perception][knowledge]"
 	if out.Instruction != want || out.PublishedVersion != 9 || len(out.OmittedBlocks) != 0 {
 		t.Fatal("legacy instruction or metadata changed")
 	}
@@ -53,7 +53,7 @@ func structuredTurnFixture() CompileInput {
 
 func TestStructuredTurnSeparatesContextAndExamples(t *testing.T) {
 	in := structuredTurnFixture()
-	in.Context = contextregistry.NewSnapshot("memory-marker", "action-marker", "perception-marker")
+	in.Context = contextregistry.NewSnapshot("memory-marker", "perception-marker")
 	in.ControlInstruction = "[control]"
 	in.KnowledgeInstruction = "[knowledge]"
 	in.Character.Profile.Examples = []domain.DialogueExample{exampleFixture("aa", 1, "example-marker")}
@@ -61,12 +61,12 @@ func TestStructuredTurnSeparatesContextAndExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"memory-marker", "action-marker", "perception-marker", in.Character.Persona} {
+	for _, marker := range []string{"memory-marker", "perception-marker", in.Character.Persona} {
 		if strings.Contains(out.Instruction, marker) {
 			t.Fatalf("unexpected system instruction content: %q", marker)
 		}
 	}
-	if !strings.Contains(out.Instruction, "example-marker") || len(out.Messages) != 4 {
+	if !strings.Contains(out.Instruction, "example-marker") || len(out.Messages) != 3 {
 		t.Fatal("examples or context were misplaced")
 	}
 	for _, message := range out.Messages {
@@ -74,7 +74,7 @@ func TestStructuredTurnSeparatesContextAndExamples(t *testing.T) {
 			t.Fatal("runtime data must not be a system or assistant message")
 		}
 	}
-	if !reflect.DeepEqual(out.Messages[3], schema.UserAgenticMessage(in.CurrentMessage)) {
+	if !reflect.DeepEqual(out.Messages[2], schema.UserAgenticMessage(in.CurrentMessage)) {
 		t.Fatal("current user message was changed")
 	}
 	assertDiagnosticTotal(t, out)
@@ -92,7 +92,7 @@ func TestStructuredTurnBudgetKeepsCompleteHistory(t *testing.T) {
 		{Role: string(schema.User), Content: "新问题"},
 		{Role: string(schema.Assistant), Content: "新回答"},
 	}
-	in.Context = contextregistry.NewSnapshot(strings.Repeat("甲", 100), "", "")
+	in.Context = contextregistry.NewSnapshot(strings.Repeat("甲", 100), "")
 	in.InputBudgetRunes = base.InputRunes + 6
 	got, err := Compile(in)
 	if err != nil {

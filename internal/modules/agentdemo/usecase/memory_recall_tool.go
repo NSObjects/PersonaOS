@@ -56,6 +56,24 @@ func (u *ChatUsecase) resolveTurnTools(ctx context.Context, in ChatInput, active
 	if recall := u.memory.newRecallTool(in, scope, active.Tools); recall != nil {
 		tools = append(tools, recall)
 	}
+	seen := make(map[string]bool, len(tools))
+	for _, entry := range tools {
+		info, infoErr := entry.Info(ctx)
+		if infoErr == nil && info != nil {
+			seen[info.Name] = true
+		}
+	}
+	for _, entry := range deviceMCPTools(ctx) {
+		info, infoErr := entry.Info(ctx)
+		if infoErr != nil {
+			return nil, false, infoErr
+		}
+		if info == nil || info.Name == "" || seen[info.Name] {
+			continue
+		}
+		seen[info.Name] = true
+		tools = append(tools, entry)
+	}
 	return tools, knowledgeTool != nil, nil
 }
 

@@ -21,7 +21,7 @@ const kinds = (Object.keys(kindLabels) as CapabilityResourceKind[]).filter((kind
   (kind) => ({ label: kindLabels[kind], value: kind }),
 );
 
-const providerLabels: Record<string, string> = { aliyun: '阿里云', volcengine: '火山引擎', tencent: '腾讯云', builtin: '内置 Tool', http: 'HTTP Tool', device: '设备执行 Skill' };
+const providerLabels: Record<string, string> = { aliyun: '阿里云', volcengine: '火山引擎', tencent: '腾讯云', builtin: '内置 Tool', http: 'HTTP Tool' };
 const referenceLabels: Record<string, string> = { get_current_time: '当前时间', get_weather: '天气查询', web_search: '网络搜索', recall_memory: '长期记忆召回', storytelling: '故事讲述' };
 
 function defaultProvider(kind: CapabilityResourceKind): string {
@@ -122,10 +122,9 @@ const CapabilityResources: React.FC = () => {
         }}
         onFinish={async (values) => {
           const resourceKind = editing?.kind ?? values.kind;
-          const hasConfig = (resourceKind === 'tool' && values.provider === 'http') ||
-            (resourceKind === 'skill' && values.provider === 'device' && values.reference?.startsWith('action:'));
+          const hasConfig = resourceKind === 'tool' && values.provider === 'http';
           const data = { ...values, tool_config: hasConfig ? values.tool_config : '' };
-          if (resourceKind === 'skill' && values.provider !== 'device') data.provider = '';
+          if (resourceKind === 'skill') data.provider = '';
           if (resourceKind === 'knowledge_base') {
             data.provider = 'redis';
             if (knowledgeFile) {
@@ -166,7 +165,7 @@ const CapabilityResources: React.FC = () => {
             const type = editing?.kind ?? resourceKind;
             if (type === 'skill') {
               return <ProFormSelect name="provider" label="Skill 类型"
-                options={[{ label: 'Agent Skill', value: '' }, { label: '设备执行 Skill', value: 'device' }]}
+                options={[{ label: 'Agent Skill', value: '' }]}
                 fieldProps={{ onChange: () => form.setFieldsValue({ reference: '', tool_config: '' }) }} />;
             }
             if (type !== 'tool') return null;
@@ -180,13 +179,6 @@ const CapabilityResources: React.FC = () => {
         <ProFormDependency name={['kind', 'provider']}>
           {({ kind: resourceKind, provider }) => {
             const type = editing?.kind ?? resourceKind;
-            if (type === 'skill' && provider === 'device') {
-              return <ProFormText name="reference" label="设备指令引用"
-                fieldProps={{ maxLength: 75, placeholder: 'expression:happy 或 action:raise_hand' }}
-                tooltip="填写模型使用的语义引用；动作由固定 MCP 配置映射，实际执行仍需设备支持。"
-                rules={[{ required: true, message: '请输入设备指令引用' },
-                  { pattern: /^(action|expression):[a-z0-9][a-z0-9_-]{0,63}$/, message: '格式为 action:编码 或 expression:编码' }]} />;
-            }
             if (type === 'tool' || type === 'skill') {
               const choices = type === 'skill' ? runtimeOptions?.skills ?? [] :
                 (runtimeOptions?.tools ?? []).filter((item) => item.provider === (provider || 'builtin'));
@@ -246,14 +238,6 @@ const CapabilityResources: React.FC = () => {
                 message: '请输入有效 JSON',
               }]} />
           ) : null}
-        </ProFormDependency>
-        <ProFormDependency name={['kind', 'provider', 'reference']}>
-          {({ kind: resourceKind, provider, reference }) =>
-            (editing?.kind ?? resourceKind) === 'skill' && provider === 'device' && typeof reference === 'string' && reference.startsWith('action:') ? (
-              <ProFormTextArea name="tool_config" label="动作执行映射" fieldProps={{ rows: 5, maxLength: 4096 }}
-                placeholder={'{"tool":"self.otto.action","arguments":{"action":"hands_up","direction":1,"speed":1000}}'}
-                extra="当前仅支持 self.otto.action 的 hands_up/hands_down，direction 为 -1 或 1，speed 为 1000–2000。未绑定可保存，但不可发布；发布后仍需实际设备支持。" />
-            ) : null}
         </ProFormDependency>
         <ProFormTextArea name="description" label="说明" fieldProps={{ rows: 3, maxLength: 2000 }} />
         <ProFormSwitch name="enabled" label="启用" />
