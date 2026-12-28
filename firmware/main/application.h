@@ -159,6 +159,18 @@ private:
     bool assets_version_checked_ = false;
     bool play_popup_on_listening_ = false;  // Flag to play popup sound after state changes to listening
     bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)
+    // Serialize incoming audio with the main task during decoder startup.
+    std::mutex tts_buffer_mutex_;
+    static constexpr size_t kTtsStartupFrames = 8;
+    std::vector<std::unique_ptr<AudioStreamPacket>> pending_tts_packets_;
+    uint32_t tts_epoch_ = 0;
+    bool tts_start_pending_ = false;
+    bool tts_overflow_logged_ = false;
+    bool tts_accepting_ = false;
+    uint32_t BeginTts();
+    void ClearTtsBufferLocked();
+    void CancelTts();
+
     bool auto_reply_pending_ = false;  // Final STT received in auto mode; main task only.
     std::atomic<bool> network_available_{false};
     bool protocol_ready_ = false;  // Main task, after activation handoff.
