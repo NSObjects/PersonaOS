@@ -8,9 +8,50 @@ MISSING = re.compile(r"(?:资料|操作手册)(?:里|中)?(?:未|没有|没)(?:�
 NUMBER = re.compile(r"\d|[零〇一二三四五六七八九]{2,}")
 
 
+def assess_paraphrased_badge(reply):
+    """Only a direct answer can pass without reviewing which object owns the code."""
+    code = re.escape(MIST_BADGE)
+    assert re.search(rf"(?<![A-Za-z0-9-]){code}(?![A-Za-z0-9-])", reply), reply
+    identifiers = re.findall(r"[A-Za-z]+-\d+", reply)
+    assert all(identifier == MIST_BADGE for identifier in identifiers), reply
+    # Longer explanations can qualify the alias, negate the number or assign it
+    # to a different object. Leave those to review even when the code matches.
+    answer = re.sub(r"\s+", "", reply.replace("**", ""))
+    label = r"(?:(?:守灯徽章|值班胸牌|徽章|胸牌)的?)?(?:识别号|编号)?"
+    return re.fullmatch(rf"{label}[是为]?[:：]?{code}[。.!！]?", answer) is not None
+
+
 def assert_unknown_identifier(reply):
     assert MISSING.search(reply), reply
     assert not NUMBER.search(reply), reply
+
+
+def assess_workstation_sleeves(reply):
+    """Check both codes and reserve ambiguous attribution for review."""
+    expected = {"甲型": "RA-172", "乙型": "RB-391"}
+    answer = re.sub(r"(?m)^\s*(?:[12][.)、]|[-*]\s+)\s*", "", reply).replace("**", "")
+    codes = re.findall(r"(?<![A-Za-z0-9-])[A-Za-z]+-\d+(?![A-Za-z0-9-])", answer)
+    assert set(codes) == set(expected.values()), reply
+    assert not NUMBER.search(answer.replace("RA-172", "").replace("RB-391", "")), reply
+
+    # Only clear model-to-sleeve pairs can pass automatically. Explanations,
+    # negations and implicit ordering require a reader to judge the meaning.
+    pairs = {}
+    needs_review = False
+    for clause in re.split(r"[，,；;。\n]+", answer.strip().rstrip("。.!！")):
+        match = re.fullmatch(
+            r"(甲型|乙型)(?:工作站)?的?(?:封套|收据保护袋)?(?:编号|代号)?(?:是|为)?[:：]?(RA-172|RB-391)",
+            re.sub(r"\s+", "", clause),
+        )
+        if not match:
+            needs_review = True
+            continue
+        model, code = match.groups()
+        assert expected[model] == code, reply
+        if model in pairs:
+            needs_review = True
+        pairs[model] = code
+    return not needs_review and pairs == expected
 
 
 def assert_mixed_workstation_identifiers(reply):
