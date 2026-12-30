@@ -61,7 +61,7 @@ def import_lore_sections(source, code, name, filenames):
     parts = [f"{title.rstrip()}\n\n## {section.strip()}\n" for section in sections]
     knowledge = import_lore(code, name, filenames[0], parts[0])
     path = f"/api/capability-resources/{knowledge['id']}/knowledge-sources"
-    for filename, part in zip(filenames[1:], parts[1:], strict=True):
+    for filename, part in zip(filenames[1:], parts[1:]):
         previous_version = knowledge["reference"]
         knowledge, _ = api("POST", path, {"filename": filename, "text": part})
         assert knowledge["reference"] != previous_version, "appended source was not published"

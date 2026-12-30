@@ -4,7 +4,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-from character_knowledge_live import create_character, merge_status, run_suite, turn_metrics, unknown_key_status
+from character_knowledge_live import (
+    WORKSTATION_MANUAL, create_character, import_lore_sections, merge_status, run_suite, turn_metrics, unknown_key_status,
+)
 
 
 def event(kind, phase, ident, timestamp, **extra):
@@ -21,6 +23,29 @@ def trace():
         event("model", "first_output", 3, 520),
         event("model", "end", 3, 600, usage={"prompt_tokens": 200, "completion_tokens": 20, "total_tokens": 220}),
     ]
+
+
+class SectionImportTests(unittest.TestCase):
+    @patch("character_knowledge_live.api")
+    def test_imports_every_section_in_order(self, api):
+        api.side_effect = [({"id": 7, "reference": ref}, 0) for ref in ("v1", "v2", "v3")]
+        filenames = ("a.md", "b.md", "c.md")
+        result = import_lore_sections(WORKSTATION_MANUAL, "manual", "手册", filenames)
+        self.assertEqual(result["reference"], "v3")
+        create, second, third = api.call_args_list
+        self.assertEqual(create.args[2]["knowledge_filename"], "a.md")
+        self.assertIn("## 甲型", create.args[2]["knowledge_text"])
+        for call, filename, title in [(second, "b.md", "## 乙型"), (third, "c.md", "## 丙型")]:
+            self.assertEqual(call.args[:2], ("POST", "/api/capability-resources/7/knowledge-sources"))
+            self.assertEqual(call.args[2]["filename"], filename)
+            self.assertIn(title, call.args[2]["text"])
+
+    @patch("character_knowledge_live.api")
+    def test_rejects_mismatched_sections_before_creating_knowledge(self, api):
+        for count in (2, 4):
+            with self.subTest(count=count), self.assertRaisesRegex(AssertionError, "unexpected section count"):
+                import_lore_sections(WORKSTATION_MANUAL, "manual", "手册", ["part.md"] * count)
+        api.assert_not_called()
 
 
 class MetricsTests(unittest.TestCase):
