@@ -15,12 +15,17 @@ func assertEntrySearchMySQL(t *testing.T, store *memorymysql.Store, scope, other
 	if err != nil || len(hits) != 1 || hits[0].Content != entryPreferencePainting {
 		t.Fatalf("recall result=%+v err=%v", hits, err)
 	}
+	hits, err = store.SearchEntries(t.Context(), scope, []string{"喜欢的绘画"}, 1)
+	if err != nil || len(hits) != 1 || hits[0].Content != entryPreferencePainting {
+		t.Fatalf("normalized recall result=%+v err=%v", hits, err)
+	}
 	for _, target := range []struct {
 		scope   memory.Scope
 		keyword string
 	}{
 		{scope: other, keyword: recallPaintingKeyword},
 		{scope: scope, keyword: "陶艺"},
+		{scope: scope, keyword: "的"},
 		{scope: scope, keyword: "%"},
 		{scope: scope, keyword: "' OR 1=1 --"},
 	} {
